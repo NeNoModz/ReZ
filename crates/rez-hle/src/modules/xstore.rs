@@ -162,6 +162,13 @@ fn owned_ids() -> &'static [String] {
     })
 }
 
+/// Aurora-compatible declaration for the two Ultimate Edition durables only.
+/// Other explicit owned products continue to use REZ_OWNED.
+fn owns_durable(id: &str, declared: &[String], ultimate: bool) -> bool {
+    declared.iter().any(|o| o.eq_ignore_ascii_case(id))
+        || (ultimate && ["9PN4LLBR8RCH", "9PLVSSH8849X"].iter().any(|o| o.eq_ignore_ascii_case(id)))
+}
+
 /// A durable's licence is valid if the user owns it ([`owned_ids`]). Every
 /// id asked is said once, with the answer, so the ids a title asks for can
 /// be read from the log.
@@ -172,7 +179,8 @@ extern "system" fn license_for_durables_async(
     block: *mut AsyncBlock,
 ) -> HRESULT {
     let id = text(store_id).unwrap_or_default();
-    let owned = owned_ids().iter().any(|o| o.eq_ignore_ascii_case(&id));
+    let ultimate = std::env::var_os("REZ_OWNED_ADDONS").is_some_and(|v| v == "1");
+    let owned = owns_durable(&id, owned_ids(), ultimate);
     static SAID: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
     let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
     if !said.iter().any(|s| s.eq_ignore_ascii_case(&id)) {
@@ -438,3 +446,20 @@ static VTABLE: Methods<76> = Methods([
     missing::<74> as *const (),              // 0x250
     product_page_ui_async as *const (),      // 0x258
 ]);
+
+#[cfg(test)]
+mod owned_addon_tests {
+    use super::owns_durable;
+    #[test]
+    fn ultimate_declaration_is_bounded_and_explicit_ids_are_preserved() {
+        let explicit = vec!["OTHER-OWNED".to_string()];
+        for id in ["9PN4LLBR8RCH", "9plvssh8849x"] {
+            assert!(!owns_durable(id, &explicit, false));
+            assert!(owns_durable(id, &explicit, true));
+        }
+        assert!(owns_durable("other-owned", &explicit, false));
+        assert!(owns_durable("other-owned", &explicit, true));
+        assert!(!owns_durable("UNRELATED", &explicit, true));
+        assert!(!owns_durable("", &explicit, true));
+    }
+}

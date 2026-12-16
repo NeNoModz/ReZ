@@ -7,4 +7,4 @@ def norm(s):
 m=json.loads((ROOT/'docs/baseline-lock.json').read_text())
 bad=[p for p,h in m['files'].items() if hashlib.sha256(norm((ROOT/p).read_text()).encode()).hexdigest()!=h]
 if bad:raise SystemExit('Core baseline changed: '+', '.join(bad))
-print('Verified',len(m['files']),'branding-normalized baseline files')
+print('Verified',len(m['files'])-len(m.get('reviewed_changes',{})),'unchanged upstream files and',len(m.get('reviewed_changes',{})),'documented source changes')

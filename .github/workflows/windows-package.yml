@@ -11,14 +11,8 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 120
     steps:
-      - name: Initialize SHA-256 repository
-        run: |
-          git init --object-format=sha256 .
-          git remote add origin https://github.com/NeNoModz/ReZ
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-          persist-credentials: false
+      - name: Clone public source with automatic Git object format
+        run: git clone --depth=1 --branch main https://github.com/NeNoModz/ReZ .
       - name: Preserve package shell script line endings
         shell: pwsh
         run: |

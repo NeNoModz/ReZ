@@ -293,6 +293,8 @@ fn engine_mark(config: &Config, mode: &str, env: &[(String, String)], driver: &s
     let without_ultrawide = |v: &str| v.split(';').filter(|p| !p.starts_with("ULTRAWIDE=")).collect::<Vec<_>>().join(";");
     let mut env: Vec<String> = env
         .iter()
+        // Ownership is not a renderer or pipeline identity setting.
+        .filter(|(k, _)| k != "REZ_OWNED_ADDONS")
         // Of the game menu options only the screen effects are in what a preparation makes.
         .map(|(k, v)| (k, if k == "REZ_F10_START" { f10::prepared_part(v) } else { v.clone() }))
         .filter(|(k, v)| !(k.as_str() == "REZ_F10_START" && v.is_empty()))
@@ -447,6 +449,9 @@ pub struct Config {
     defaults_round: u32,
     /// Skip the intro (versions from beta.23: `REZ_SKIP_INTRO=1`); off by default.
     skip_intro: bool,
+    /// Explicit user declaration of legitimately owned Ultimate Edition content.
+    /// This is not an account or store entitlement verification.
+    owned_addons: bool,
     /// The picture the player chose for the versions from beta.23 (kept by the launcher);
     /// empty: not chosen, so [`OWN_DEFAULT_PICTURE`].
     own_picture: String,
@@ -3206,6 +3211,9 @@ fn engine_env(config: &Config, tag: &str, dir: &Path, script_text: &str, own: bo
     env.extend(fixed);
     env.extend(memory_env.into_iter().map(|(k, v)| (k.to_string(), v.to_string())));
     env.extend(f10_start.map(|s| ("REZ_F10_START".to_string(), s)));
+    // Explicit 0 also overrides a stale inherited environment setting. PLAY and PREPARE
+    // both use this function; ownership is not an F10 option.
+    env.push(("REZ_OWNED_ADDONS".into(), if config.owned_addons { "1" } else { "0" }.into()));
     env
 }
 /// The environment the launcher's preparation of `tag` runs with: exactly the one its PLAY start
@@ -4983,6 +4991,21 @@ mod f10_start_tests {
 
     fn config(f10: &[(&str, &str)]) -> Config {
         Config { f10: f10.iter().map(|(k, v)| ((*k).to_string(), (*v).to_string())).collect(), ..Config::default() }
+    }
+
+    #[test]
+    fn owned_addons_requires_an_explicit_choice_and_is_not_a_renderer_setting() {
+        let existing: Config = serde_json::from_str("{}").unwrap();
+        assert!(!existing.owned_addons);
+        let opted_in = Config { owned_addons: true, ..Config::default() };
+        let persisted: Config = serde_json::from_str(&serde_json::to_string(&opted_in).unwrap()).unwrap();
+        assert!(persisted.owned_addons);
+        let off = env(&existing, V24_START);
+        let on = env(&persisted, V24_START);
+        assert_eq!(value(&off, "REZ_OWNED_ADDONS"), Some("0"));
+        assert_eq!(value(&on, "REZ_OWNED_ADDONS"), Some("1"));
+        assert!(value(&on, "REZ_F10_START").is_none());
+        assert_eq!(engine_mark(&existing, "normal", &off, "d"), engine_mark(&persisted, "normal", &on, "d"));
     }
 
     #[test]

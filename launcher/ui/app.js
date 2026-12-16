@@ -245,6 +245,8 @@ Object.assign(STRINGS.en, {
 
 // Game menu (F10) options of the Play page (V2.4 on).
 Object.assign(STRINGS.es, {
+  'ownedAddons.label': 'Poseo el contenido de la Ultimate Edition',
+  'ownedAddons.note': 'Compatibilidad solo para contenido adquirido legítimamente. Esta selección es una declaración del usuario; no verifica compras ni cuentas.',
   'hdr.auto': 'Automático (según Windows)', 'hdr.on': 'Siempre activado', 'hdr.off': 'Desactivado (SDR)',
   'hdr.windowsOff': 'Windows no tiene el HDR activado: el juego saldrá en SDR. Actívalo en Configuración > Sistema > Pantalla.',
   'fg.needsUpscaler': 'Sin escalador no hay generación de fotogramas: esta imagen lo apaga. Elige AMD FSR o XeSS en «Más opciones del menú del juego».',
@@ -271,6 +273,8 @@ Object.assign(STRINGS.es, {
   'f10.v.blue': 'Azul', 'f10.v.red': 'Rojo', 'f10.v.amber': 'Ámbar', 'f10.v.magenta': 'Magenta', 'f10.v.white': 'Blanco', 'f10.v.en': 'English', 'f10.v.es': 'Español',
 });
 Object.assign(STRINGS.en, {
+  'ownedAddons.label': 'I own the Ultimate Edition content',
+  'ownedAddons.note': 'Compatibility for legitimately purchased content only. This is your declaration; it does not verify purchases or accounts.',
   'hdr.auto': 'Automatic (as Windows says)', 'hdr.on': 'Always on', 'hdr.off': 'Off (SDR)',
   'hdr.windowsOff': 'Windows HDR is off: the game will run in SDR. Turn it on in Settings > System > Display.',
   'fg.needsUpscaler': 'No frame generation without an upscaler: this picture turns it off. Choose AMD FSR or XeSS under \u201cMore game menu options\u201d.',
@@ -557,6 +561,7 @@ function renderSettings() {
   $('#game-dir').value = state.config.game_dir; $('#tables-path').value = state.config.tables_path;
   $('#skip-prep').checked = state.config.skip_preparation;
   $('#skip-intro').checked = !!state.config.skip_intro;
+  $('#owned-addons').checked = !!state.config.owned_addons;
   $('#cpu-build').value = state.config.cpu_build || '';
   // V2.2 on: what is not chosen here is left to the game's own menu (ray tracing: on there).
   const v22 = isV22(state.config.selected);
@@ -849,6 +854,9 @@ function wire() {
   $('#cpu-build').onchange = async (e) => { await saveConfig({ cpu_build: e.target.value }); toast(t('build.again'), 'ok'); loadReleases(); };
   $('#skip-prep').onchange = (e) => saveConfig({ skip_preparation: e.target.checked });
   $('#skip-intro').onchange = (e) => saveConfig({ skip_intro: e.target.checked });
+  $('#owned-addons').onchange = async (e) => {
+    if (!await saveConfig({ owned_addons: e.target.checked })) e.target.checked = !!state.config.owned_addons;
+  };
   $('#ray-tracing').onchange = (e) => saveConfig({ ray_tracing: e.target.checked, rt_chosen: true });
   $('#play-rt').onchange = (e) => saveConfig({ ray_tracing: e.target.checked, rt_chosen: true });
   $('#play-fg').onchange = (e) => saveConfig({ frame_generator: e.target.value });

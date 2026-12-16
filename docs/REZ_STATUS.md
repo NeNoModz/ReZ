@@ -11,3 +11,7 @@ JavaScript syntax, TOML parsing, branding-normalized core source comparison and 
 The initial CI stopped at checkout because the reported commit identifier could not be resolved by the runner; no Rust tests ran. Checkout is now explicitly by main. Owned engine executable/package names are normalized to rez. The launcher now uses a violet/blue accent palette while preserving layout. A Windows package workflow is being added; compilation and runtime validation remain pending.
 
 The branch-name checkout retry exposed the actual CI blocker: Git object-format mismatch (runner SHA-1 versus repository SHA-256). Jobs now initialize the repository with SHA-256 before checkout. No compilation or runtime test has run yet. Aurora's edition toggle was found to assert add-on ownership rather than detect it and was not imported.
+
+## Owned-content declaration
+
+REZ_OWNED_ADDONS=1 declares Aurora's two Ultimate Edition durable products owned; 0 disables that declaration. Existing REZ_OWNED explicit IDs remain supported. The launcher persists this choice, defaults Off, and passes it to Prepare and Play. This is a user declaration, not account/purchase verification. The baseline manifest now records this one intentional store-module change; 537 other protected files remain unchanged after branding normalization. Rust regression tests are added, pending execution.

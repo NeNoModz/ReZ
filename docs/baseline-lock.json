@@ -250,7 +250,7 @@
     "crates/rez-hle/src/modules/xmem/placeholder_tests/wine_sentinel.rs": "172bfb06b9dd1496672c6594ee2ea46473c3169332002662af532520f0305d49",
     "crates/rez-hle/src/modules/xnetworking.rs": "5fe848b4de5275aaeaf4c4f66f474eb6bfb90137b79c74745615d660187deef5",
     "crates/rez-hle/src/modules/xpackage.rs": "ad22c8d0345397068f6447918467218f50922a1f697b07024408cd6c2ec56a7e",
-    "crates/rez-hle/src/modules/xstore.rs": "0fa6e9c350728b9c036981443c461fb84d2a7d554d9ec854c4106d52644779ba",
+    "crates/rez-hle/src/modules/xstore.rs": "ddc58c0666f8a989b67dd633ec18d399cd73c8694f746cfe05a451470a0a56f3",
     "crates/rez-hle/src/modules/xsystem.rs": "8be7886b4e063c3ef7f36622f3d1c8701febf8aaac569f374cf5ac7dea3fdb2a",
     "crates/rez-hle/src/modules/xuser.rs": "c07a2961b0e7733e7ab279c13e3bb1d65a78f292782f1268b3e7e2eb8ab1a5eb",
     "crates/rez-hle/src/mouselook.rs": "51ec39eeec436970a2b96b072ebebfb80205f92608dcd42f1ac063dd8d325c2e",
@@ -539,5 +539,8 @@
     "shaders/replace/f841ad74ec6e7367.mesh.hlsl": "555d2b94148750a816c335de0f83813c93efa414aa32dcdfd9cdf9754898698d",
     "shaders/replace/fb515ca95d694c18.compute.hlsl": "bba75368d553a3fb5f4d8db30ec92f6b547d55ff4f0b1548f1e1f071ebf18f11",
     "shaders/replace/ffd9788ba9fec033.compute.hlsl": "d2b79ffb9eec74d366844ce1a170ba22a0774661110b64caa441775f38b747f2"
+  },
+  "reviewed_changes": {
+    "crates/rez-hle/src/modules/xstore.rs": "User-requested explicit Ultimate Edition owned-content declaration, default Off; other declared products retained."
   }
 }
