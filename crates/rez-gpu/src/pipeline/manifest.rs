@@ -60,6 +60,7 @@ const RECORD: usize = 32;
 /// runtime knobs, logging, UI/presentation toggles, stall and crash
 /// diagnostics, and this switch itself.
 const RUNTIME_ONLY: &[&str] = &[
+    "REZ_USER_DATA_PLAN", // CPU-only user-data projection; shader bytes and PSO state are identical.
     // Profile storage is independent of pipeline descriptions. The actual
     // post-processing settings are hashed separately in identity_now.
     "REZ_DATA_DIR",

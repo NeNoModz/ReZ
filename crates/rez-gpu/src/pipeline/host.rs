@@ -24,6 +24,10 @@ use crate::host::host;
 #[path = "compiler_guard.rs"]
 pub(crate) mod compiler_guard;
 
+#[path = "user_projection.rs"]
+mod user_projection;
+pub(crate) use user_projection::{UserProjectionOp, copy_constant_span, user_data_plan_enabled};
+
 /// A stream's graphics state, owned (the title's stream lives only for the
 /// creation call). Subobjects the stream leaves out keep D3D12's defaults.
 pub(crate) struct GraphicsState {
@@ -687,6 +691,8 @@ pub(crate) struct Plan {
     pub(crate) structure_user: [Option<(u8, u32)>; rez_shader::emit::sites::RTAS_VIEWS as usize],
     /// The used-resource entries read through tables.
     pub(crate) table_used: Vec<rez_shader::UsedResource>,
+    /// Ordered user-data projection, compiled only for the opt-in experiment.
+    pub(crate) user_projection: Vec<UserProjectionOp>,
     /// The tables whose user-data dword the stage reads or whose entries it
     /// names, by root parameter in order.
     pub(crate) tables: Vec<TablePlan>,
@@ -806,6 +812,13 @@ impl Plan {
             biased,
             structure_user,
             table_used,
+            user_projection: if user_data_plan_enabled() {
+                let ops = user_projection::compile(&host.user_data);
+                // Keep the scalar path if no words were coalesced.
+                if ops.len() < host.user_data.len() { ops } else { Vec::new() }
+            } else {
+                Vec::new()
+            },
             tables,
         }
     }

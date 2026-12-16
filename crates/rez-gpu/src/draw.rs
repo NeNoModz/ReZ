@@ -4818,6 +4818,55 @@ impl State {
                     Some(v) => v.as_mut_slice(),
                     None => &mut stack_values[..dwords],
                 };
+                if !plan.user_projection.is_empty() {
+                    use crate::pipeline::host::{UserProjectionOp, copy_constant_span};
+                    for op in &plan.user_projection {
+                        match op {
+                            &UserProjectionOp::Constants { slot, dword, index, count } => {
+                                let output = &mut values[index as usize..index as usize + count as usize];
+                                match self.roots_ref(compute).get(usize::from(slot)) {
+                                    Some(Root::Constants(source)) => copy_constant_span(output, Some(source), dword),
+                                    _ => {
+                                        // Preserve the generic path's missing-root diagnostic and zero fallback.
+                                        for (offset, word) in output.iter_mut().enumerate() {
+                                            *word = self.user_value(compute, slot, RootType::Constants, dword + offset as u32);
+                                        }
+                                    }
+                                }
+                            }
+                            UserProjectionOp::Value(u) => {
+                    if u.root == RootType::Other(rez_shader::emit::USER_VIEW_BIAS) {
+                        let roots = if compute { &self.compute } else { &self.graphics };
+                        let Ok(bias) = view_bias(roots, &self.upload_blocks, u.slot, |a| {
+                            Ok(self.memo.find_ref(a, 1, Asker::ViewBias)?.map(|s| (s.offset(a) & 15) as u32))
+                        }) else {
+                            if let Some(v) = heap_values {
+                                self.scratch.values = v;
+                            }
+                            self.scratch.made = made;
+                            return false;
+                        };
+                        values[u.index as usize] = bias;
+                        continue;
+                    }
+                    if let RootType::Other(kind) = u.root {
+                        values[u.index as usize] =
+                            self.host_word(compute, kind, u.slot, u.dword, memory.as_ref());
+                        continue;
+                    }
+                    let listed = if u.root == RootType::Table {
+                        made.iter().find(|m| m.0 == u.slot)
+                    } else {
+                        None
+                    };
+                    values[u.index as usize] = match listed {
+                        Some(&(_, offset)) => offset,
+                        None => self.user_value(compute, u.slot, u.root, u.dword),
+                    };
+                            }
+                        }
+                    }
+                } else {
                 for u in &t.host.user_data {
                     if u.root == RootType::Other(rez_shader::emit::USER_VIEW_BIAS) {
                         let roots = if compute { &self.compute } else { &self.graphics };
@@ -4847,6 +4896,7 @@ impl State {
                         Some(&(_, offset)) => offset,
                         None => self.user_value(compute, u.slot, u.root, u.dword),
                     };
+                }
                 }
                 // SAFETY: an open list; `values` covers the parameter.
                 unsafe { self.sent.constants(list, compute, param, values) };

@@ -39,7 +39,7 @@
     "crates/rez-gpu/src/dlss/nr/shader.hlsl": "bcf5213b723cba2fa058c8d54244e0d64d9a714670ee7c08a545bd8de897b812",
     "crates/rez-gpu/src/dlss/nr/timing.rs": "59f4e1662936dffae70d6b4e43d75c1d17dc99f6a27bad0e0d44752b03ce9ef2",
     "crates/rez-gpu/src/dlssfg.rs": "ff4aa5ffef1afa4891feebcfcc137dff6a50ff1534fc5be70e2022abe3a934f4",
-    "crates/rez-gpu/src/draw.rs": "b152f0c9075dde55a7ac17fc30b3cd2ba0e9b46d37960a9fa1d7b200197cbddf",
+    "crates/rez-gpu/src/draw.rs": "81e8434fb2be42e7b6eef0a17fc5876c77096ea50b5e69e3902b06c401868865",
     "crates/rez-gpu/src/draw/water.rs": "5e74f725e914a7d101e221f7438d6531a2e4af5d43e65583ea28284f90f7aee7",
     "crates/rez-gpu/src/drivercache.rs": "3446c721dda3705fd0fa0d4d435bda6da062c6c0da8e7d9586632dda5e817405",
     "crates/rez-gpu/src/dxgi.rs": "3a151133e1df7e61539b3ac1f796f111b03ca7a16815ae1ede3d84c3ffb1942f",
@@ -118,10 +118,10 @@
     "crates/rez-gpu/src/pipeline/cache_hardware.rs": "580f46d14930dda4778b889ab17e6c216483706996c2db6c7117ba6365af970d",
     "crates/rez-gpu/src/pipeline/compiler_guard.rs": "455106d8bd3553e5aab82d41cc42c1144c5ef2e59efc809f235ffcde4b7bbbf6",
     "crates/rez-gpu/src/pipeline/created.rs": "72adacd64c49069d7eb55ab960c1d030e70cb72395b880a16e17a1d54073708e",
-    "crates/rez-gpu/src/pipeline/host.rs": "bfe88657e532a8b93588c5b78ae7d4dcf934871d7c621e3869e3ce213100379f",
+    "crates/rez-gpu/src/pipeline/host.rs": "a0db0cb25aef2605695779091c3f194cca0d822e153f3ca2e2af0963c08b599a",
     "crates/rez-gpu/src/pipeline/make.rs": "704cbbaf6edcd8d43755c695175bfdf02cf2738c004543f0a10120eb0c466110",
     "crates/rez-gpu/src/pipeline/make/prebind.rs": "f7b57c0b207f003a8d9c641f4e3ddb5df49986312db3a4d0697b44aee1f657b0",
-    "crates/rez-gpu/src/pipeline/manifest.rs": "e6296cfb4779550675c2e85a1f49d60c89c7d74ea5a58706d7976e135499ba3b",
+    "crates/rez-gpu/src/pipeline/manifest.rs": "0862ae4d86fde24d6911d32f34d4005c48eb39f7b1c4305c3443337614bb437b",
     "crates/rez-gpu/src/pipeline/samplers.rs": "ac5af220f8442f116065090eae247f11d4993bec5189fabcbf5af311b46f2eab",
     "crates/rez-gpu/src/pix.rs": "e46caf4df11bd84a5e064ed89e6a11f6ee0bf479dddecbc41335d6aee9e22f0e",
     "crates/rez-gpu/src/planes.rs": "232e7345afc8ba13d4dae4b1591c4ad3dad5d74fd26518c0ed8c898163953915",
@@ -538,9 +538,14 @@
     "shaders/replace/f76abe011ea678b3.compute.hlsl": "1951e0843d2ac88e9332fe5bc60fdbcde3e67b9f062536c2983a787d071c15f8",
     "shaders/replace/f841ad74ec6e7367.mesh.hlsl": "555d2b94148750a816c335de0f83813c93efa414aa32dcdfd9cdf9754898698d",
     "shaders/replace/fb515ca95d694c18.compute.hlsl": "bba75368d553a3fb5f4d8db30ec92f6b547d55ff4f0b1548f1e1f071ebf18f11",
-    "shaders/replace/ffd9788ba9fec033.compute.hlsl": "d2b79ffb9eec74d366844ce1a170ba22a0774661110b64caa441775f38b747f2"
+    "shaders/replace/ffd9788ba9fec033.compute.hlsl": "d2b79ffb9eec74d366844ce1a170ba22a0774661110b64caa441775f38b747f2",
+    "crates/rez-gpu/src/pipeline/user_projection.rs": "4a42cdd83d54729800cb448aecb39f4172f0ede2899621facd8d7b5a2317eebc"
   },
   "reviewed_changes": {
-    "crates/rez-hle/src/modules/xstore.rs": "User-requested explicit Ultimate Edition owned-content declaration, default Off; other declared products retained."
+    "crates/rez-hle/src/modules/xstore.rs": "User-requested explicit Ultimate Edition owned-content declaration, default Off; other declared products retained.",
+    "crates/rez-gpu/src/draw.rs": "Experimental default-off CPU user-data projection; dynamic values, tracking and Sent::constants retained. No shader-output or pacing change intended.",
+    "crates/rez-gpu/src/pipeline/host.rs": "Default-off CPU user-data projection experiment with ordered span compiler and differential tests.",
+    "crates/rez-gpu/src/pipeline/manifest.rs": "Experimental default-off CPU user-data projection; dynamic values, tracking and Sent::constants retained. No shader-output or pacing change intended.",
+    "crates/rez-gpu/src/pipeline/user_projection.rs": "Default-off CPU user-data projection experiment with ordered span compiler and differential tests."
   }
 }

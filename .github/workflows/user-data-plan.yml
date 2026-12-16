@@ -1,0 +1,43 @@
+name: User data projection experiment
+on:
+  push:
+    branches: [experiment/user-data-plan]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - name: Clone experiment source
+        run: git clone --depth=1 --branch experiment/user-data-plan https://github.com/NeNoModz/ReZ .
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Source and projection differential tests
+        shell: pwsh
+        run: |
+          python tools/check_baseline.py
+          if ($LASTEXITCODE) { throw 'Source comparison failed' }
+          cargo test --locked -p rez-gpu --lib user_projection
+          if ($LASTEXITCODE) { throw 'Projection tests failed' }
+      - name: Build experiment engine
+        shell: pwsh
+        run: ./scripts/BUILD_AMD.ps1 -CpuTarget x86-64-v3
+      - name: Stage engine-only A/B overlay
+        shell: pwsh
+        run: |
+          $artifact = Get-ChildItem build/artifacts -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          New-Item -ItemType Directory -Force experiment-output | Out-Null
+          Copy-Item "$($artifact.FullName)/rez-engine.exe" experiment-output/rez-engine.exe
+          Copy-Item "$($artifact.FullName)/build-info.json" experiment-output/build-info.json
+          New-Item -ItemType Directory -Force experiment-output/scripts | Out-Null
+          Copy-Item scripts/engine-switches.txt experiment-output/scripts/engine-switches.txt
+          Copy-Item docs/USER_DATA_PLAN_EXPERIMENT.md experiment-output/README.md
+          Copy-Item scripts/TEST_A_USER_DATA.cmd,scripts/TEST_B_USER_DATA.cmd experiment-output/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReZ-user-data-plan-engine-only
+          path: experiment-output/
+          if-no-files-found: error
