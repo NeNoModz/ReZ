@@ -3735,8 +3735,10 @@ async fn launcher_sha(checksum: LauncherChecksum<'_>) -> Result<String, String> 
 #[test]
 fn only_stable_launcher_updates_with_matching_assets() {
     let tag = "launcher-v1000.2.3";
+    // Match a real SHA256SUMS record for this launcher's current asset name.
+    let checksum_len = format!("{}  {}\n", "ab".repeat(32), selfupdate::ASSET).len() as u64;
     let asset = |name: &str| GhAsset {
-        name: name.into(), size: 94, digest: None,
+        name: name.into(), size: if name == selfupdate::CHECKSUM { checksum_len } else { 94 }, digest: None,
         browser_download_url: format!("{GTAHUB}/releases/download/{tag}/{name}"),
     };
     let mut releases = [GhRelease {
@@ -3759,7 +3761,7 @@ fn only_stable_launcher_updates_with_matching_assets() {
     }
     releases[0].assets[1].size = 999;
     assert!(newest_launcher(&releases).is_none());
-    releases[0].assets[1].size = 94;
+    releases[0].assets[1].size = checksum_len;
     releases[0].assets[0].digest = Some("sha256:bad".into());
     assert!(newest_launcher(&releases).is_none());
     releases[0].assets.pop();
@@ -4609,10 +4611,14 @@ mod tests {
         assert_eq!(get(&on, "REZ_SKIP_INTRO"), Some("1".into()));
         assert_eq!(own_start_env(true, |_| None), [("REZ_SKIP_INTRO".to_string(), "1".to_string())]);
         assert!(!Config::default().skip_intro);
-        // The beta23 script clears only its engine's own switches, never these.
-        assert!(BETA23_SCRIPT.contains("Get-ChildItem env:REZ_*"));
+        // Historic beta23 scripts clear their original engine namespaces, not the
+        // launcher's pass-through namespace. The old cleanup prefix is intentionally
+        // preserved in the fixture rather than collapsed by the branding pass.
+        assert!(BETA23_SCRIPT.contains("Get-ChildItem env:BOGDY_*"));
         assert!(BETA23_EARLY_SCRIPT.contains("Get-ChildItem env:LARP_*"));
-        assert!(!BETA23_SCRIPT.contains("env:REZ_*") && !BETA23_SCRIPT.contains("'REZ_*'"));
+        for script in [BETA23_SCRIPT, BETA23_EARLY_SCRIPT] {
+            assert!(!script.contains("env:REZ_*") && !script.contains("'REZ_*'"));
+        }
         for k in PASSED_THROUGH {
             assert!(!BETA23_SCRIPT.contains(&format!("Remove-Item env:{k}")), "{k} cleared by the beta23 script");
         }
@@ -4679,7 +4685,16 @@ mod tests {
             env(&Config { gpu_vendor: "AMD".into(), frame_generator: frame_generator.into(), quality: quality.into(), ..Default::default() })
         };
         let unset = amd("", "");
-        assert_eq!(unset.iter().filter(|(k, _)| k.starts_with("REZ_")).count(), 0, "{unset:?}");
+        // The launcher's transport and safe default ownership are always present.
+        // No renderer choice is fixed just by opening the page.
+        let default_keys: std::collections::BTreeSet<_> = unset.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(default_keys, std::collections::BTreeSet::from([
+            "REZ_LAUNCHER_SWITCHES", "REZ_NO_AUTO_DEPS", "REZ_TEXTURE_ROOM_PERCENT", "REZ_OWNED_ADDONS",
+        ]), "{unset:?}");
+        assert_eq!(unset.len(), default_keys.len(), "duplicate environment variable");
+        assert!(has(&unset, "REZ_NO_AUTO_DEPS", "1"));
+        assert!(has(&unset, "REZ_TEXTURE_ROOM_PERCENT", "80"));
+        assert!(has(&unset, "REZ_OWNED_ADDONS", "0"));
         assert!(!unset[0].1.contains("FRAME_GENERATOR"));
         assert!(amd("fsr", "")[0].1.contains("FRAME_GENERATOR=fsr"));
         assert!(amd("xess", "")[0].1.contains("FRAME_GENERATOR=xess"));

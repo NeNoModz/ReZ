@@ -234,6 +234,13 @@ function Set-BogdyEngineEnvironment {
     if ([string]::IsNullOrWhiteSpace($TextureProfile)) { $TextureProfile = if ("$env:REZ_TEXTURE_PROFILE" -match '^[a-z-]{1,40}$') { $env:REZ_TEXTURE_PROFILE } else { 'default' } }
     # 1. The caller's own switches that the engine reads survive (issue #170); the rest is cleared.
     $engine = Get-BogdyEngineSwitch -ScriptsDirectory $PSScriptRoot
+    # Launcher transport now shares the engine prefix after the ReZ rename.
+    # Keep these inputs until their existing validators below consume them.
+    $transport = @{}
+    foreach ($key in 'REZ_LAUNCHER_SWITCHES', 'REZ_F10_START', 'REZ_NO_AUTO_DEPS') {
+        $value = [Environment]::GetEnvironmentVariable($key)
+        if ($null -ne $value) { $transport[$key] = $value }
+    }
     $kept = @{}; $dropped = [System.Collections.Generic.List[string]]::new()
     foreach ($item in @(Get-ChildItem env:REZ_* -ErrorAction SilentlyContinue)) {
         $name = $item.Name.ToUpperInvariant()
@@ -243,6 +250,7 @@ function Set-BogdyEngineEnvironment {
     }
     if ($dropped.Count) { Write-Host "Not read by this engine, dropped: $($dropped -join ' ')" }
     foreach ($name in $kept.Keys) { Set-Item "env:$name" $kept[$name] }
+    foreach ($name in $transport.Keys) { Set-Item "env:$name" $transport[$name] }
     if ($kept.Count) { Write-Host "Your switches kept: $(($kept.Keys | Sort-Object | ForEach-Object { "$_=$($kept[$_])" }) -join ' ')" }
 
     # 2. The launcher's Play page choices (validated; the engine reads every key, CHECK_SWITCHES.ps1 checks it).

@@ -31,6 +31,7 @@ jobs:
         run: |
           python tools/check_baseline.py
           if ($LASTEXITCODE) { throw 'Baseline check failed' }
+          ./scripts/TEST_REZ_ENV.ps1
           cargo test --locked -p rez-pipeline --lib
           if ($LASTEXITCODE) { throw 'Cache tests failed' }
       - name: Build engine

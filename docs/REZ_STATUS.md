@@ -15,3 +15,9 @@ The branch-name checkout retry exposed the actual CI blocker: Git object-format 
 ## Owned-content declaration
 
 REZ_OWNED_ADDONS=1 declares Aurora's two Ultimate Edition durable products owned; 0 disables that declaration. Existing REZ_OWNED explicit IDs remain supported. The launcher persists this choice, defaults Off, and passes it to Prepare and Play. This is a user declaration, not account/purchase verification. The baseline manifest now records this one intentional store-module change; 537 other protected files remain unchanged after branding normalization. Rust regression tests are added, pending execution.
+
+## Windows CI linking repair
+
+Windows source baseline and focused cache tests passed after the explicit UTF-8 correction. Workspace tests then failed at native linkage: Rust expected rez-prefixed D3D12 allocator/SEH symbols but owned shim exports retained bogdy prefixes. Both owned native shim files now match Rust declarations; allocator logic and third-party source remain unchanged. Launcher CI reported 263 passed, three failed and nine ignored; those contracts are being repaired before package verification. No runnable ZIP has been produced yet.
+
+Startup audit also found launcher transport variables sharing the engine cleanup prefix after rebranding. ENV_AMD now preserves validated-later launcher transport inputs; engine-switches includes REZ_OWNED_ADDONS. A temporary-directory PowerShell regression checks frame-generator transport, F10 options, dependency policy and owned-content On/Off before packaging. The three launcher failures are corrected without dropping their negative validations.

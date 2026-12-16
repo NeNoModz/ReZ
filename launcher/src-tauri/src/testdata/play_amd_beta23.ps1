@@ -39,7 +39,7 @@ $data = if ([string]::IsNullOrWhiteSpace($DataDirectory)) { Join-Path $home_ 'da
 New-Item -ItemType Directory -Force $LogDirectory, $cache, $data | Out-Null
 
 # Only this start's own switches reach the engine.
-Get-ChildItem env:REZ_* | ForEach-Object { Remove-Item "env:$($_.Name)" }
+Get-ChildItem env:BOGDY_* | ForEach-Object { Remove-Item "env:$($_.Name)" }
 # The cache of the engine's earlier name: kept by renaming it (its pipelines are not made again).
 $oldCache = Join-Path (Split-Path -Parent $cache) ('la' + 'rp-cache')
 if ((Test-Path -LiteralPath $oldCache) -and -not (Test-Path -LiteralPath $cache)) { Rename-Item -LiteralPath $oldCache -NewName (Split-Path -Leaf $cache) }

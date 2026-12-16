@@ -1,0 +1,25 @@
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'ENV_AMD.ps1')
+$before = @{}
+Get-ChildItem env:REZ_* | ForEach-Object { $before[$_.Name] = $_.Value }
+$root = Join-Path ([IO.Path]::GetTempPath()) ('rez-env-' + [guid]::NewGuid())
+try {
+    New-Item -ItemType Directory -Force $root | Out-Null
+    $env:REZ_LAUNCHER_SWITCHES = 'FRAME_GENERATOR=fsr;GPU_VENDOR=AMD'
+    $env:REZ_F10_START = 'frame_cap=60'
+    $env:REZ_NO_AUTO_DEPS = '1'
+    $env:REZ_OWNED_ADDONS = '1'
+    Set-BogdyEngineEnvironment -Root $root -Cache (Join-Path $root 'cache') -Data (Join-Path $root 'data') | Out-Null
+    if ($env:REZ_FRAME_GENERATOR -ne 'fsr') { throw 'Launcher frame-generation choice was lost' }
+    if ($env:REZ_F10_START -notmatch '(^|;)frame_cap=60(;|$)') { throw 'F10 start options were lost' }
+    if ($env:REZ_NO_AUTO_DEPS -ne '1') { throw 'Dependency provisioning policy was lost' }
+    if ($env:REZ_OWNED_ADDONS -ne '1') { throw 'Explicit owned-content declaration was lost' }
+    $env:REZ_OWNED_ADDONS = '0'
+    Set-BogdyEngineEnvironment -Root $root -Cache (Join-Path $root 'cache') -Data (Join-Path $root 'data') | Out-Null
+    if ($env:REZ_OWNED_ADDONS -ne '0') { throw 'Owned-content Off was lost' }
+    Write-Output 'ReZ launcher inputs survive startup environment setup'
+} finally {
+    Get-ChildItem env:REZ_* | ForEach-Object { Remove-Item "env:$($_.Name)" }
+    foreach ($key in $before.Keys) { Set-Item "env:$key" $before[$key] }
+    if (Test-Path $root) { Remove-Item $root -Recurse -Force }
+}
