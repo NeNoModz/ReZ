@@ -243,6 +243,7 @@ impl Switch {
         match self {
             // Adaptive triggers on, as the launch scripts gave before.
             Switch::DsTriggers => Some("1"),
+            Switch::Language => Some("en"),
             _ => None,
         }
     }

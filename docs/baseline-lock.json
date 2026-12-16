@@ -540,7 +540,7 @@
     "shaders/replace/fb515ca95d694c18.compute.hlsl": "bba75368d553a3fb5f4d8db30ec92f6b547d55ff4f0b1548f1e1f071ebf18f11",
     "shaders/replace/ffd9788ba9fec033.compute.hlsl": "d2b79ffb9eec74d366844ce1a170ba22a0774661110b64caa441775f38b747f2",
     "crates/rez-core/src/i18n.rs": "ca837d216b2c0dc2f3018c75adf7388d54c6fba2a010adc030b085b9dc1561b0",
-    "crates/rez-game/src/settings.rs": "a3f34ad6cf6300abdb0ff9a907eb4f619e81d209d37de943c0a83d7c96419b9e"
+    "crates/rez-game/src/settings.rs": "5081b2e998c48bcdb21eae1cd57261e496dbf321bfd5d6ea1472fbfdf8dd22d7"
   },
   "reviewed_changes": {
     "crates/rez-hle/src/modules/xstore.rs": "User-requested explicit Ultimate Edition owned-content declaration, default Off; other declared products retained.",
