@@ -115,8 +115,8 @@ fn main() {
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKPath,DATA");
         icon_resource();
         // ReZ Menu's handshake (src/menu_exports.rs), looked up by name.
-        println!("cargo:rustc-link-arg-bins=/EXPORT:rez_engine_menu_open");
-        println!("cargo:rustc-link-arg-bins=/EXPORT:rez_menu_hold");
+        println!("cargo:rustc-link-arg-bins=/EXPORT:bogdy_engine_menu_open");
+        println!("cargo:rustc-link-arg-bins=/EXPORT:bogdy_menu_hold");
     }
     replacements();
     build_id();
