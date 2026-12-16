@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=VIctory Bogdy Launcher
+Comment=Install, configure and start the VIctory Bogdy releases (experimental on Linux)
+Exec="@PROGRAM@"
+Icon=@ICON@
+Terminal=false
+Categories=Game;
