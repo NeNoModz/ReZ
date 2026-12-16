@@ -444,7 +444,11 @@ fn ours(target: Target, value: Option<f64>) {
         // The switch's value for its reader (an environment variable still
         // wins there, `rez_core::switches::var`).
         Target::Switch(switch) => {
-            let text = value.and_then(|v| choice_text(target, v)).or(switch.default_value());
+            let text = if switch == Switch::Language {
+                Some("en")
+            } else {
+                value.and_then(|v| choice_text(target, v)).or(switch.default_value())
+            };
             rez_core::switches::set(switch.var(), text);
             match switch {
                 // (Tests keep the English texts they compare with.)

@@ -259,7 +259,7 @@
     "crates/rez-hle/src/rainrange.rs": "d0906ea7a38545ba483a3d7f15e93378bbe513068d85c808267f22f879902097",
     "crates/rez-hle/src/registry.rs": "6fcc27afa184b8bebc414bf31e41e92eff366de548bbcb6a5b297d8e046a36db",
     "crates/rez-hle/src/runtime.rs": "39a2d5fbaafc16cde852c1185191c5698af8e28280e890a30a03622d9e1cb8a6",
-    "crates/rez-hle/src/settings.rs": "807301da0ac83541487cffd77351973aea46c2d1ec365991ff95caa10cff8bbb",
+    "crates/rez-hle/src/settings.rs": "0d7a941696f7e347af2f6f7c64d2ee5c9a14dde7b9a2a049d94e4f989b5aed6e",
     "crates/rez-hle/src/settings/file.rs": "989f57b91fc5a0de37a0ed4c478397413a66ad478ad3d8e50077d583e1746c06",
     "crates/rez-hle/src/settings/menu.rs": "6755766fecaf2dd98d4c3857f1ef0542ee1b3343bc5caad21467cf47087474ae",
     "crates/rez-hle/src/settings/menu/fov.rs": "491dd0c5a91479eefd458a49ccf948668a0b9253b4670b65e732a4fb8203dcea",
@@ -538,9 +538,14 @@
     "shaders/replace/f76abe011ea678b3.compute.hlsl": "1951e0843d2ac88e9332fe5bc60fdbcde3e67b9f062536c2983a787d071c15f8",
     "shaders/replace/f841ad74ec6e7367.mesh.hlsl": "555d2b94148750a816c335de0f83813c93efa414aa32dcdfd9cdf9754898698d",
     "shaders/replace/fb515ca95d694c18.compute.hlsl": "bba75368d553a3fb5f4d8db30ec92f6b547d55ff4f0b1548f1e1f071ebf18f11",
-    "shaders/replace/ffd9788ba9fec033.compute.hlsl": "d2b79ffb9eec74d366844ce1a170ba22a0774661110b64caa441775f38b747f2"
+    "shaders/replace/ffd9788ba9fec033.compute.hlsl": "d2b79ffb9eec74d366844ce1a170ba22a0774661110b64caa441775f38b747f2",
+    "crates/rez-core/src/i18n.rs": "ca837d216b2c0dc2f3018c75adf7388d54c6fba2a010adc030b085b9dc1561b0",
+    "crates/rez-game/src/settings.rs": "a3f34ad6cf6300abdb0ff9a907eb4f619e81d209d37de943c0a83d7c96419b9e"
   },
   "reviewed_changes": {
-    "crates/rez-hle/src/modules/xstore.rs": "User-requested explicit Ultimate Edition owned-content declaration, default Off; other declared products retained."
+    "crates/rez-hle/src/modules/xstore.rs": "User-requested explicit Ultimate Edition owned-content declaration, default Off; other declared products retained.",
+    "crates/rez-core/src/i18n.rs": "English-only ReZ interface and legacy language preference normalization; no renderer change.",
+    "crates/rez-game/src/settings.rs": "English-only ReZ interface and legacy language preference normalization; no renderer change.",
+    "crates/rez-hle/src/settings.rs": "English-only ReZ interface and legacy language preference normalization; no renderer change."
   }
 }

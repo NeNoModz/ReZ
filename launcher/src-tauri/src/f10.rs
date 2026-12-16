@@ -134,7 +134,6 @@ pub const F10_OPTIONS: &[Option10] = &[
     row("game", "first_person", Need::Any, OFF_ON),
     row("game", "first_person_fov", Need::Any, &["80", "90", "100", "110", "120"]),
     row("game", "weather_fix", Need::Any, OFF_ON),
-    row("other", "language", Need::Any, &["en", "es"]),
     row("other", "discord_presence", Need::Any, OFF_ON),
     row("other", "panel_scale", Need::Any, &["75%", "100%", "125%", "150%", "200%"]),
     row("controller", "ds_triggers", Need::Any, &["on", "off", "auto"]),
@@ -255,12 +254,12 @@ mod tests {
     }
 
     #[test]
-    fn should_have_a_label_in_both_languages_for_every_row() {
+    fn should_have_one_english_label_for_every_row() {
         let ui = include_str!("../../ui/app.js");
         for o in F10_OPTIONS {
             let label = format!("'f10.k.{}':", o.key);
-            assert_eq!(ui.matches(&label).count(), 2, "{label}");
-            assert_eq!(ui.matches(&format!("'f10.g.{}':", o.group)).count(), 2, "{}", o.group);
+            assert_eq!(ui.matches(&label).count(), 1, "{label}");
+            assert_eq!(ui.matches(&format!("'f10.g.{}':", o.group)).count(), 1, "{}", o.group);
         }
     }
 }

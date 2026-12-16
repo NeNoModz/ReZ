@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -17,30 +17,28 @@
       <span class="brand-text" data-tauri-drag-region>BY REZ <em>AMD PORT PC EDITION</em></span>
     </div>
     <div class="win-buttons">
-      <button id="btn-min" title="Minimizar" aria-label="Minimizar">&#xE921;</button>
-      <button id="btn-max" title="Maximizar" aria-label="Maximizar">&#xE922;</button>
-      <button id="btn-close" class="close" title="Cerrar" aria-label="Cerrar">&#xE8BB;</button>
+      <button id="btn-min" title="Minimize" aria-label="Minimize">&#xE921;</button>
+      <button id="btn-max" title="Maximize" aria-label="Maximize">&#xE922;</button>
+      <button id="btn-close" class="close" title="Close" aria-label="Close">&#xE8BB;</button>
     </div>
   </header>
 
   <div class="shell">
     <nav class="sidebar">
-      <button class="nav active" data-view="play" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg><span data-i18n="nav.play">Jugar</span></button>
-      <button class="nav" data-view="saves"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12V21l-6-4.2L6 21z"/></svg><span data-i18n="nav.saves">Partidas</span></button>
-      <button class="nav" data-view="storage"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span data-i18n="nav.storage">Almacenamiento</span></button>
-      <button class="nav" data-view="versions"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l9 4.5-9 4.5L3 8z"/><path d="M3 12.5l9 4.5 9-4.5"/><path d="M3 16.5l9 4.5 9-4.5"/></svg><span data-i18n="nav.versions">Versiones</span></button>
-      <button class="nav" data-view="pc"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12.5" rx="1.5"/><path d="M8.5 20.5h7M12 16.5v4"/></svg><span data-i18n="nav.pc">Mi PC</span></button>
-      <button class="nav" data-view="perf"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19a9 9 0 1 1 16 0"/><path d="M12 15l4.5-5"/></svg><span data-i18n="nav.perf">Rendimiento</span></button>
+      <button class="nav active" data-view="play" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg><span data-i18n="nav.play">Play</span></button>
+      <button class="nav" data-view="saves"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12V21l-6-4.2L6 21z"/></svg><span data-i18n="nav.saves">Saved games</span></button>
+      <button class="nav" data-view="storage"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span data-i18n="nav.storage">Storage</span></button>
+      <button class="nav" data-view="versions"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l9 4.5-9 4.5L3 8z"/><path d="M3 12.5l9 4.5 9-4.5"/><path d="M3 16.5l9 4.5 9-4.5"/></svg><span data-i18n="nav.versions">Versions</span></button>
+      <button class="nav" data-view="pc"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12.5" rx="1.5"/><path d="M8.5 20.5h7M12 16.5v4"/></svg><span data-i18n="nav.pc">My PC</span></button>
+      <button class="nav" data-view="perf"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19a9 9 0 1 1 16 0"/><path d="M12 15l4.5-5"/></svg><span data-i18n="nav.perf">Performance</span></button>
       <button class="nav" data-view="mods"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span data-i18n="nav.mods">Mods</span></button>
-      <button class="nav" data-view="mobile"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg><span data-i18n="nav.mobile">Móvil</span></button>
-      <button class="nav" data-view="settings"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg><span data-i18n="nav.settings">Ajustes</span></button>
-      <button class="nav" data-view="news"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M7 9h10M7 12.5h10M7 16h6"/></svg><span data-i18n="nav.news">Noticias</span></button>
+      <button class="nav" data-view="mobile"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg><span data-i18n="nav.mobile">Phone</span></button>
+      <button class="nav" data-view="settings"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg><span data-i18n="nav.settings">Settings</span></button>
+      <button class="nav" data-view="news"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M7 9h10M7 12.5h10M7 16h6"/></svg><span data-i18n="nav.news">News</span></button>
       <div class="spacer"></div>
       <button class="nav social" id="btn-discord"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-5 4v-4H4z"/></svg>Upstream Discord</button>
       <button class="nav social" id="btn-gtahub"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg>GTAHub</button>
-      <div class="lang">
-        <button data-lang="es" class="active">ES</button><button data-lang="en">EN</button>
-      </div>
+
       <div class="ver" id="launcher-version"></div>
     </nav>
 
@@ -50,8 +48,8 @@
           <div class="bar" role="progressbar" aria-labelledby="prep-text" aria-valuemin="0" aria-valuemax="100"><div id="prep-bar"></div></div>
           <pre class="fail-tail" id="prep-tail" hidden></pre>
           <div class="row-buttons">
-            <button class="ghost" id="prep-cancel" data-i18n="prep.cancel">Cancelar</button>
-            <button class="ghost" id="prep-skip" data-i18n="prep.skip">Jugar sin esperar</button>
+            <button class="ghost" id="prep-cancel" data-i18n="prep.cancel">Cancel</button>
+            <button class="ghost" id="prep-skip" data-i18n="prep.skip">Play without waiting</button>
           </div>
         </div>
       <!-- PLAY -->
@@ -59,7 +57,7 @@
         <div class="hero">
           <img class="hero-logo" src="rez-icon.png" alt="" width="96" height="96">
           <div class="hero-copy">
-            <p class="tag">BY REZ · <span data-i18n="hero.sub">Port experimental para AMD</span></p>
+            <p class="tag">BY REZ · <span data-i18n="hero.sub">Experimental AMD port</span></p>
             <h1>BY REZ AMD PORT PC EDITION</h1>
           </div>
         </div>
@@ -70,126 +68,126 @@
         <div class="panel console">
           <div class="play-panel">
             <div class="field">
-              <label for="play-version" data-i18n="play.version">Versión</label>
+              <label for="play-version" data-i18n="play.version">Version</label>
               <select id="play-version"></select>
             </div>
             <div class="field">
-              <label for="play-picture" data-i18n="play.picture">Imagen</label>
+              <label for="play-picture" data-i18n="play.picture">Picture</label>
               <select id="play-picture">
-                <option value="" data-i18n="pic.game" hidden>Como en el menú del juego (F10)</option>
-                <option value="series-s-fsr" data-i18n="pic.fsr">Series S + AMD FSR · recomendado</option>
-                <option value="1080p-to-1440p" data-i18n="pic.1440">1440p (escena 1080p)</option>
-                <option value="native-1440p" data-i18n="pic.native">1440p nativo</option>
-                <option value="1080p-fsr" data-i18n="pic.1080fsr">1440p (escena 1080p) + AMD FSR (+FG)</option>
-                <option value="series-s" data-i18n="pic.s">Series S sin FSR</option>
-                <option value="series-x" data-i18n="pic.x">Series X (por defecto del juego)</option>
+                <option value="" data-i18n="pic.game" hidden>As the in-game menu says (F10)</option>
+                <option value="series-s-fsr" data-i18n="pic.fsr">Series S + AMD FSR · recommended</option>
+                <option value="1080p-to-1440p" data-i18n="pic.1440">1440p (1080p scene)</option>
+                <option value="native-1440p" data-i18n="pic.native">Native 1440p</option>
+                <option value="1080p-fsr" data-i18n="pic.1080fsr">1440p (1080p scene) + AMD FSR (+FG)</option>
+                <option value="series-s" data-i18n="pic.s">Series S without FSR</option>
+                <option value="series-x" data-i18n="pic.x">Series X (game default)</option>
               </select>
             </div>
             <div class="field" id="play-fg-field">
-              <label for="play-fg" data-i18n="play.fg">Generación de fotogramas</label>
+              <label for="play-fg" data-i18n="play.fg">Frame generation</label>
               <select id="play-fg">
-                <option value="" data-i18n="pic.game" hidden>Como en el menú del juego (F10)</option>
+                <option value="" data-i18n="pic.game" hidden>As the in-game menu says (F10)</option>
                 <option value="fsr" data-i18n="fg.fsr">AMD FSR 2X</option>
                 <option value="xess" data-i18n="fg.xess">XeSS</option>
-                <option value="off" data-i18n="fg.off">Apagada</option>
+                <option value="off" data-i18n="fg.off">Off</option>
               </select>
-              <small class="warn-note" id="play-fg-note" role="status" data-i18n="fg.needsUpscaler" hidden></small>
+              <small class="warn-note" id="play-fg-note" role="status" data-i18n="fg.needsUpscaler" hidden>No frame generation without an upscaler: this picture turns it off. Choose AMD FSR or XeSS under “More game menu options”.</small>
             </div>
             <div class="field" id="play-quality-field">
-              <label for="play-quality" data-i18n="play.quality">Calidad de imagen</label>
+              <label for="play-quality" data-i18n="play.quality">Image quality</label>
               <select id="play-quality">
-                <option value="" data-i18n="pic.game" hidden>Como en el menú del juego (F10)</option>
-                <option value="performance" data-i18n="q.perf">Rendimiento (AMD FSR)</option>
-                <option value="quality" data-i18n="q.native">Calidad (nativa, menos FPS)</option>
+                <option value="" data-i18n="pic.game" hidden>As the in-game menu says (F10)</option>
+                <option value="performance" data-i18n="q.perf">Performance (AMD FSR)</option>
+                <option value="quality" data-i18n="q.native">Quality (native, fewer FPS)</option>
               </select>
             </div>
             <div class="field" id="play-hdr-field">
               <label for="play-hdr">HDR</label>
               <select id="play-hdr" aria-describedby="play-hdr-note">
-                <option value="" data-i18n="pic.game">Como en el menú del juego (F10)</option>
-                <option value="on" data-i18n="hdr.on">Siempre activado</option>
-                <option value="off" data-i18n="hdr.off">Desactivado (SDR)</option>
+                <option value="" data-i18n="pic.game">As the in-game menu says (F10)</option>
+                <option value="on" data-i18n="hdr.on">Always on</option>
+                <option value="off" data-i18n="hdr.off">Off (SDR)</option>
               </select>
-              <small class="warn-note" id="play-hdr-note" role="status" data-i18n="hdr.windowsOff" hidden></small>
+              <small class="warn-note" id="play-hdr-note" role="status" data-i18n="hdr.windowsOff" hidden>Windows HDR is off: the game will run in SDR. Turn it on in Settings &gt; System &gt; Display.</small>
             </div>
             <div class="field" id="play-amd-profile-field" hidden>
-              <label for="play-amd-profile" data-i18n="play.amdProfile">Perfil AMD</label>
+              <label for="play-amd-profile" data-i18n="play.amdProfile">AMD profile</label>
               <select id="play-amd-profile" aria-describedby="play-amd-profile-note">
-                <option value="" data-i18n="play.amdDefault">Estándar</option>
+                <option value="" data-i18n="play.amdDefault">Standard</option>
                 <option value="nitidez" data-i18n="play.amdNitidez">Nitidez</option>
               </select>
-              <small id="play-amd-profile-note" data-i18n="play.amdProfileNote">Texturas más nítidas, con reverberación de convolución desactivada.</small>
+              <small id="play-amd-profile-note" data-i18n="play.amdProfileNote">Sharper textures with convolution reverb disabled.</small>
             </div>
             <div class="field" id="play-vehicle-camera-field" hidden>
-              <label for="play-vehicle-camera" data-i18n="play.vehicleCamera">Centrado de cámara del vehículo</label>
+              <label for="play-vehicle-camera" data-i18n="play.vehicleCamera">Vehicle camera auto-center</label>
               <select id="play-vehicle-camera">
-                <option value="" data-i18n="play.cameraGame">Usar el ajuste de F1</option>
-                <option value="auto" data-i18n="play.cameraAuto">Automático</option>
-                <option value="on" data-i18n="play.cameraOn">Activado</option>
-                <option value="off" data-i18n="play.cameraOff">Desactivado</option>
+                <option value="" data-i18n="play.cameraGame">Use the F1 setting</option>
+                <option value="auto" data-i18n="play.cameraAuto">Automatic</option>
+                <option value="on" data-i18n="play.cameraOn">On</option>
+                <option value="off" data-i18n="play.cameraOff">Off</option>
               </select>
             </div>
             <div class="field" id="play-ultrawide-field" hidden>
-              <label for="play-ultrawide" data-i18n="play.ultrawide">Ultrapanorámico (21:9, 32:9)</label>
+              <label for="play-ultrawide" data-i18n="play.ultrawide">Ultrawide (21:9, 32:9)</label>
               <select id="play-ultrawide">
-                <option value="" data-i18n="play.ultrawideAuto">Auto: en pantallas más anchas que 16:9</option>
-                <option value="on" data-i18n="play.ultrawideOn">Sí: la forma de tu pantalla</option>
-                <option value="off" data-i18n="play.ultrawideOff">No</option>
+                <option value="" data-i18n="play.ultrawideAuto">Auto: on screens wider than 16:9</option>
+                <option value="on" data-i18n="play.ultrawideOn">On: your screen’s shape</option>
+                <option value="off" data-i18n="play.ultrawideOff">Off</option>
               </select>
-              <small data-i18n="play.ultrawideNote">Una resolución que elijas en el menú F10 se usa exacta y manda sobre la de «Imagen» hasta que cambies la imagen aquí.</small>
+              <small data-i18n="play.ultrawideNote">A resolution you pick in the F10 menu is used exactly and wins over the “Picture” one until you change the picture here.</small>
             </div>
             <label class="switch" id="play-rt-switch"><input type="checkbox" id="play-rt"><span></span><b data-i18n="s.rt">Ray tracing</b></label>
             <div class="field gpu-field" id="gpu-field" hidden>
-              <span class="label" id="gpu-label" data-i18n="gpu.label">Gráfica</span>
+              <span class="label" id="gpu-label" data-i18n="gpu.label">Graphics</span>
               <div class="gpu-pick" role="radiogroup" aria-labelledby="gpu-label">
                 <button type="button" role="radio" data-gpu="AMD" aria-checked="false">AMD</button>
                 <button type="button" role="radio" data-gpu="NVIDIA" aria-checked="false">NVIDIA</button>
               </div>
             </div>
-            <button id="btn-play" class="play" data-i18n="play.button">JUGAR</button>
+            <button id="btn-play" class="play" data-i18n="play.button">PLAY</button>
           </div>
           <p class="gpu-warn" id="gpu-warn" role="status" hidden></p>
           <div class="checks" id="checks"></div>
         </div>
         <p class="muted small own-note" id="own-note" hidden></p>
         <div class="panel">
-          <label class="switch"><input type="checkbox" id="owned-addons" aria-describedby="owned-addons-note"><span></span><b data-i18n="ownedAddons.label">Poseo el contenido de la Ultimate Edition</b></label>
-          <p class="muted small" id="owned-addons-note" data-i18n="ownedAddons.note">Compatibilidad solo para contenido adquirido legítimamente. Esta selección es una declaración del usuario; no verifica compras ni cuentas.</p>
+          <label class="switch"><input type="checkbox" id="owned-addons" aria-describedby="owned-addons-note"><span></span><b data-i18n="ownedAddons.label">I own the Ultimate Edition content</b></label>
+          <p class="muted small" id="owned-addons-note" data-i18n="ownedAddons.note">Compatibility for legitimately purchased content only. This is your declaration; it does not verify purchases or accounts.</p>
         </div>
 
         <div class="panel nv-panel" id="nv-panel" hidden>
           <h3>NVIDIA <span class="nv-card" id="nv-card"></span></h3>
           <div class="nv-grid">
             <div class="nv-item">
-              <b data-i18n="nv.upscaler">Escalado: DLSS / FSR</b>
+              <b data-i18n="nv.upscaler">Upscaler: DLSS / FSR</b>
               <p class="muted small" id="nv-upscaler-note"></p>
               <p class="nv-status" id="nv-dlss-status" role="status"></p>
               <div class="row-buttons">
-                <button class="ghost" hidden id="nv-dlss-get" data-i18n="nv.dlss.get">Descargar DLSS (NVIDIA)</button>
+                <button class="ghost" hidden id="nv-dlss-get" data-i18n="nv.dlss.get">Install DLSS</button>
 
               </div>
               <div class="bar" id="nv-dlss-bar" hidden><div></div></div>
             </div>
             <div class="nv-item">
               <div class="field">
-                <label for="nv-fg" data-i18n="play.fg">Generación de fotogramas</label>
+                <label for="nv-fg" data-i18n="play.fg">Frame generation</label>
                 <select id="nv-fg"></select>
               </div>
               <p class="muted small" id="nv-fg-note"></p>
               <div id="nv-unlock" hidden>
-                <label class="switch"><input type="checkbox" id="nv-unlock-on"><span></span><b data-i18n="nv.unlock">Desbloqueo FG RTX 30 (experimental)</b></label>
+                <label class="switch"><input type="checkbox" id="nv-unlock-on"><span></span><b data-i18n="nv.unlock">RTX 30 FG unlock (experimental)</b></label>
                 <p class="muted small" id="nv-unlock-note"></p>
               </div>
             </div>
             <div class="nv-item">
               <b data-i18n="nv.reflex">Reflex</b>
-              <p class="muted small" data-i18n="nv.reflex.note">NVIDIA Reflex (Activado / Activado + Boost) se elige en el menú F1 del juego: baja la latencia del ratón y del mando.</p>
+              <p class="muted small" data-i18n="nv.reflex.note">NVIDIA Reflex (On / On + Boost) is chosen in the game's F1 menu: it lowers mouse and pad latency.</p>
               <div id="nv-heap" hidden>
-                <b data-i18n="nv.heap">Driver NVIDIA</b>
-                <p class="muted small" data-i18n="nv.heap.note">Sube el shader heap del driver a 2048 MiB solo para este juego (evita cierres por «device lost»). Windows pedirá permiso de administrador.</p>
+                <b data-i18n="nv.heap">NVIDIA driver</b>
+                <p class="muted small" data-i18n="nv.heap.note">Raises the driver's shader heap to 2048 MiB for this game only (avoids "device lost" crashes). Windows asks for administrator permission.</p>
                 <div class="row-buttons">
-                  <button class="ghost" id="nv-heap-on" data-i18n="nv.heap.on">Optimizar driver NVIDIA (recomendado)</button>
-                  <button class="ghost" id="nv-heap-off" data-i18n="nv.heap.off">Quitar</button>
+                  <button class="ghost" id="nv-heap-on" data-i18n="nv.heap.on">Optimise NVIDIA driver (recommended)</button>
+                  <button class="ghost" id="nv-heap-off" data-i18n="nv.heap.off">Remove</button>
                 </div>
               </div>
             </div>
@@ -197,23 +195,23 @@
         </div>
 
         <details class="panel f10-panel" id="f10-panel" hidden>
-          <summary><span data-i18n="f10.title">Más opciones del menú del juego (F10)</span><span class="muted small" id="f10-count"></span></summary>
-          <p class="muted small" data-i18n="f10.note">Lo que dejes «como en el menú del juego» no se toca. Lo que elijas aquí se aplica en cada arranque; dentro del juego F10 puede cambiarlo para esa partida.</p>
+          <summary><span data-i18n="f10.title">More game menu options (F10)</span><span class="muted small" id="f10-count"></span></summary>
+          <p class="muted small" data-i18n="f10.note">What you leave “as in the game menu” is not touched. What you choose here is applied at every start; in the game F10 can change it for that session.</p>
           <div id="f10-groups"></div>
-          <div class="row-buttons"><button class="ghost" id="f10-reset" data-i18n="f10.reset">Todo como en el menú del juego</button></div>
+          <div class="row-buttons"><button class="ghost" id="f10-reset" data-i18n="f10.reset">Everything as in the game menu</button></div>
         </details>
 
         <div class="profile-panel">
-          <p class="muted small" id="profile-own" data-i18n="profile.own" hidden></p>
+          <p class="muted small" id="profile-own" data-i18n="profile.own" hidden>In this version profiles change nothing: everything is chosen in the game's own menu (F1).</p>
           <div class="field" id="profile-field">
-            <label for="profile" data-i18n="profile.label">Perfil</label>
+            <label for="profile" data-i18n="profile.label">Profile</label>
             <select id="profile"></select>
           </div>
-          <button class="ghost" id="profile-apply" data-i18n="profile.apply">Aplicar</button>
-          <button class="ghost" id="profile-save" data-i18n="profile.save">Guardar actual…</button>
-          <button class="ghost" id="profile-delete" data-i18n="profile.delete">Borrar</button>
+          <button class="ghost" id="profile-apply" data-i18n="profile.apply">Apply</button>
+          <button class="ghost" id="profile-save" data-i18n="profile.save">Save current…</button>
+          <button class="ghost" id="profile-delete" data-i18n="profile.delete">Delete</button>
           <button class="ghost" id="btn-rollback" hidden></button>
-          <button class="ghost" id="btn-last-run" data-i18n="last.button">Última partida: FPS</button>
+          <button class="ghost" id="btn-last-run" data-i18n="last.button">Last session: FPS</button>
         </div>
 
         <div class="status-grid">
@@ -225,19 +223,19 @@
       <!-- SAVES -->
       <section class="view" id="view-saves">
         <div class="view-head">
-          <h2 data-i18n="saves.title">Partidas</h2>
-          <button class="ghost" id="saves-over" data-i18n="saves.over">Empezar de cero</button>
+          <h2 data-i18n="saves.title">Saved games</h2>
+          <button class="ghost" id="saves-over" data-i18n="saves.over">Start from zero</button>
         </div>
-        <p class="muted small" data-i18n="saves.note"></p>
+        <p class="muted small" data-i18n="saves.note">Close the game before changing anything. Every change first keeps an automatic copy of everything (the last 10 stay); your own named copies are never removed on their own.</p>
         <div class="panel">
-          <h3 data-i18n="saves.now">En el juego ahora</h3>
+          <h3 data-i18n="saves.now">In the game now</h3>
           <div id="saves-slots"></div>
         </div>
         <div class="panel">
-          <h3 data-i18n="saves.copies">Copias guardadas</h3>
-          <div class="pick"><input id="saves-name" maxlength="48"><button class="ghost" id="saves-keep" data-i18n="saves.keep">Guardar copia</button></div>
-          <div class="pick"><button class="ghost" id="saves-import-dir" data-i18n="saves.importDir">Importar carpeta…</button><button class="ghost" id="saves-import-zip" data-i18n="saves.importZip">Importar .zip…</button></div>
-          <p class="muted small" data-i18n="saves.importNote"></p>
+          <h3 data-i18n="saves.copies">Kept copies</h3>
+          <div class="pick"><input id="saves-name" maxlength="48"><button class="ghost" id="saves-keep" data-i18n="saves.keep">Keep a copy</button></div>
+          <div class="pick"><button class="ghost" id="saves-import-dir" data-i18n="saves.importDir">Import folder…</button><button class="ghost" id="saves-import-zip" data-i18n="saves.importZip">Import .zip…</button></div>
+          <p class="muted small" data-i18n="saves.importNote">Bring saved games from another PC or a friend: choose their saves folder (or one holding SARC0001~… folders) or a .zip. They are kept as one more copy and your game settings stay; your current saved games are not touched until you choose “Use this one” or “Play with this”.</p>
           <div id="saves-copies"></div>
         </div>
       </section>
@@ -245,66 +243,66 @@
       <!-- STORAGE -->
       <section class="view" id="view-storage">
         <div class="view-head">
-          <h2 data-i18n="st.title">Almacenamiento</h2>
-          <button class="ghost" id="st-measure" data-i18n="st.measure">Medir otra vez</button>
+          <h2 data-i18n="st.title">Storage</h2>
+          <button class="ghost" id="st-measure" data-i18n="st.measure">Measure again</button>
         </div>
-        <p class="muted small" data-i18n="st.note"></p>
+        <p class="muted small" data-i18n="st.note">Everything is on your PC, in %LOCALAPPDATA%\ReZ. Sizes are measured in the background.</p>
         <div class="panel">
-          <h3 data-i18n="st.caches">Caché del juego</h3>
-          <p class="muted small" data-i18n="st.cachenote"></p>
+          <h3 data-i18n="st.caches">Game cache</h3>
+          <p class="muted small" data-i18n="st.cachenote">Translated shaders, pipelines and decoded textures. Deleting it frees space or fixes a damaged cache; your saved games and settings are not touched. The next start prepares the shaders again and takes much longer (once).</p>
           <div id="st-caches"></div>
         </div>
         <div class="panel">
-          <h3 data-i18n="st.saves">Partidas guardadas</h3>
-          <p class="muted small" data-i18n="st.savesnote"></p>
+          <h3 data-i18n="st.saves">Saved games</h3>
+          <p class="muted small" data-i18n="st.savesnote">The saves and the game's local storage. The launcher never deletes them: a restore first backs up the current ones and moves them aside.</p>
           <div id="st-saves"></div>
           <div class="field st-backups">
-            <label data-i18n="st.backupdir">Carpeta de copias de seguridad</label>
-            <div class="pick"><input id="st-backup-dir" readonly><button class="ghost" id="st-backup-pick" data-i18n="pick">Elegir…</button><button class="ghost" id="st-backup-default" data-i18n="st.default">Predeterminada</button></div>
+            <label data-i18n="st.backupdir">Backup folder</label>
+            <div class="pick"><input id="st-backup-dir" readonly><button class="ghost" id="st-backup-pick" data-i18n="pick">Choose…</button><button class="ghost" id="st-backup-default" data-i18n="st.default">Default</button></div>
           </div>
         </div>
         <div class="panel">
-          <h3 data-i18n="st.settings">Archivo de ajustes (menú F1)</h3>
+          <h3 data-i18n="st.settings">Settings file (F1 menu)</h3>
           <div id="st-settings"></div>
         </div>
       </section>
       <!-- VERSIONS -->
       <section class="view" id="view-versions">
         <div class="view-head">
-          <h2 data-i18n="versions.title">Versiones</h2>
+          <h2 data-i18n="versions.title">Versions</h2>
           <div class="tabs">
-            <button class="tab active" data-filter="all" data-i18n="versions.all">Todas</button>
+            <button class="tab active" data-filter="all" data-i18n="versions.all">All</button>
             <button class="tab" data-filter="release" data-i18n="versions.releases">Releases</button>
 
-            <button class="tab" data-filter="installed" data-i18n="versions.installed">Instaladas</button>
+            <button class="tab" data-filter="installed" data-i18n="versions.installed">Installed</button>
           </div>
-          <button class="ghost" id="btn-refresh" data-i18n="versions.refresh">Actualizar</button>
+          <button class="ghost" id="btn-refresh" data-i18n="versions.refresh">Refresh</button>
         </div>
-        <div id="release-list" class="release-list"><div class="muted" data-i18n="loading">Cargando…</div></div>
+        <div id="release-list" class="release-list"><div class="muted" data-i18n="loading">Loading…</div></div>
       </section>
 
       <!-- MY PC -->
       <section class="view" id="view-pc">
         <div class="view-head">
-          <h2 data-i18n="pc.title">Analizar mi PC</h2>
-          <button class="ghost" id="btn-analyse" data-i18n="pc.analyse">Analizar</button>
+          <h2 data-i18n="pc.title">Analyse my PC</h2>
+          <button class="ghost" id="btn-analyse" data-i18n="pc.analyse">Analyse</button>
         </div>
-        <p class="muted small" data-i18n="pc.note">Se lee con las herramientas de Windows (DXGI, D3D12, registro). Nada sale de tu PC.</p>
+        <p class="muted small" data-i18n="pc.note">Read with Windows' own tools (DXGI, D3D12, registry). Nothing leaves your PC.</p>
         <div class="settings-grid">
           <div class="panel">
-            <h3 data-i18n="pc.hw">Tu equipo</h3>
-            <dl class="facts" id="pc-facts"><dd class="muted" data-i18n="pc.none">Pulsa «Analizar».</dd></dl>
+            <h3 data-i18n="pc.hw">Your PC</h3>
+            <dl class="facts" id="pc-facts"><dd class="muted" data-i18n="pc.none">Press Analyse.</dd></dl>
           </div>
           <div class="panel">
-            <h3 data-i18n="pc.rec">Recomendado para tu PC</h3>
+            <h3 data-i18n="pc.rec">Recommended for your PC</h3>
             <p class="small" id="pc-tier" hidden></p>
-            <div id="pc-rec" class="rec"><div class="muted" data-i18n="pc.none">Pulsa «Analizar».</div></div>
-            <div class="row-buttons"><button class="ghost" id="btn-apply-rec" data-i18n="pc.apply" disabled>Aplicar</button></div>
-            <p class="muted small" id="pc-unmeasured" data-i18n="pc.unmeasured"></p>
+            <div id="pc-rec" class="rec"><div class="muted" data-i18n="pc.none">Press Analyse.</div></div>
+            <div class="row-buttons"><button class="ghost" id="btn-apply-rec" data-i18n="pc.apply" disabled>Apply this profile</button></div>
+            <p class="muted small" id="pc-unmeasured" data-i18n="pc.unmeasured">A recommendation, not a measurement: the port has only been tested on a Ryzen 5 3600X with an RX 9060 XT 16 GB and 48 GB of RAM. There are no numbers for other cards yet; if something runs worse, go back to "Recommended" in Settings. It changes only the picture, FSR, frame generation, filtering and the room for textures.</p>
           </div>
           <div class="panel">
-            <h3 data-i18n="pc.check">Comprobación del sistema</h3>
-            <div id="pc-checks" class="rec"><div class="muted" data-i18n="pc.none">Pulsa «Analizar».</div></div>
+            <h3 data-i18n="pc.check">System check</h3>
+            <div id="pc-checks" class="rec"><div class="muted" data-i18n="pc.none">Press Analyse.</div></div>
           </div>
         </div>
       </section>
@@ -312,17 +310,17 @@
       <!-- PERFORMANCE -->
       <section class="view" id="view-perf">
         <div class="view-head">
-          <h2 data-i18n="perf.title">Rendimiento</h2>
-          <button class="ghost" id="btn-last-run2" data-i18n="last.button">Última partida: FPS</button>
-          <button class="ghost" id="btn-report-view" data-i18n="perf.view">Ver informe</button>
-          <button class="ghost" id="btn-report-copy" data-i18n="perf.copy">Copiar</button>
-          <button class="ghost" id="btn-report-issue" data-i18n="perf.issue">Abrir issue en GTAHub</button>
-          <button class="ghost" id="btn-report-zip" data-i18n="report.zip">Crear informe (ZIP)</button>
+          <h2 data-i18n="perf.title">Performance</h2>
+          <button class="ghost" id="btn-last-run2" data-i18n="last.button">Last session: FPS</button>
+          <button class="ghost" id="btn-report-view" data-i18n="perf.view">View report</button>
+          <button class="ghost" id="btn-report-copy" data-i18n="perf.copy">Copy</button>
+          <button class="ghost" id="btn-report-issue" data-i18n="perf.issue">Open GTAHub issue</button>
+          <button class="ghost" id="btn-report-zip" data-i18n="report.zip">Create report (ZIP)</button>
         </div>
-        <p class="muted small" data-i18n="perf.note">Medido con el registro del propio juego al cerrarlo: FPS reales (mediana de ventanas de 5 s). «Escenas ligeras» = pocas llamadas de dibujo por fotograma (cinemáticas y planos cerrados). El informe no lleva tu nombre, rutas ni identificadores, y nada se envía solo.</p>
+        <p class="muted small" data-i18n="perf.note">Measured from the game's own log when it closes: real FPS (median of 5-second windows). Light scenes = few draws per frame (cutscenes and close shots). The report has no name, paths or identifiers, and nothing is sent by itself.</p>
         <div class="panel" id="perf-last"></div>
         <div class="panel">
-          <h3 data-i18n="perf.compare">Comparar instalaciones</h3>
+          <h3 data-i18n="perf.compare">Compare installations</h3>
           <div class="table-wrap"><table class="cmp" id="perf-table"></table></div>
         </div>
         <pre class="panel report" id="perf-report" hidden></pre>
@@ -330,130 +328,130 @@
 
       <!-- SETTINGS -->
       <section class="view" id="view-settings">
-        <div class="view-head"><h2 data-i18n="settings.title">Ajustes</h2></div>
+        <div class="view-head"><h2 data-i18n="settings.title">Settings</h2></div>
         <div class="settings-grid columns">
           <div class="panel">
-            <h3 data-i18n="settings.folders">Carpetas</h3>
+            <h3 data-i18n="settings.folders">Folders</h3>
             <div class="field">
-              <label data-i18n="settings.game">Carpeta del juego (con game_scarlett_master.exe)</label>
-              <div class="pick"><input id="game-dir" readonly><button class="ghost" id="pick-game" data-i18n="pick">Elegir…</button></div>
+              <label data-i18n="settings.game">Game folder (holding game_scarlett_master.exe)</label>
+              <div class="pick"><input id="game-dir" readonly><button class="ghost" id="pick-game" data-i18n="pick">Choose…</button></div>
             </div>
             <div class="field" id="tables-field">
-              <label data-i18n="settings.tables">Tablas de texturas BCPack (tuyas, no incluidas)</label>
-              <div class="pick"><input id="tables-path" readonly><button class="ghost" id="find-tables" data-i18n="findTables">Buscar</button><button class="ghost" id="pick-tables" data-i18n="pick">Elegir…</button></div>
+              <label data-i18n="settings.tables">BCPack texture tables (yours, not included)</label>
+              <div class="pick"><input id="tables-path" readonly><button class="ghost" id="find-tables" data-i18n="findTables">Find</button><button class="ghost" id="pick-tables" data-i18n="pick">Choose…</button></div>
             </div>
             <div class="row-buttons">
-              <button class="ghost" data-folder="game" data-i18n="open.game">Abrir juego</button>
-              <button class="ghost" data-folder="versions" data-i18n="open.versions">Abrir versiones</button>
-              <button class="ghost" data-folder="logs" data-i18n="open.logs">Abrir registros</button>
+              <button class="ghost" data-folder="game" data-i18n="open.game">Open game</button>
+              <button class="ghost" data-folder="versions" data-i18n="open.versions">Open versions</button>
+              <button class="ghost" data-folder="logs" data-i18n="open.logs">Open logs</button>
             </div>
           </div>
 
           <div class="panel">
-            <h3 data-i18n="g.picture">Imagen</h3>
-            <p class="muted small" id="f1-own" data-i18n="f1.own" hidden></p>
-            <div class="field"><label data-i18n="settings.fsrq">Calidad AMD FSR</label>
-              <select data-key="REZ_MENU_FSR_QUALITY"><option value="quality" data-i18n="q.quality">Calidad</option><option value="balanced" data-i18n="q.balanced">Equilibrado</option><option value="performance" data-i18n="q.performance">Rendimiento</option></select></div>
-            <div class="field"><label data-i18n="s.fsrver">Versión de AMD FSR (3.1 es más rápida en RX 6000/7000 y algo menos nítida)</label>
-              <select data-key="REZ_FSR_VERSION" data-default=""><option value="" data-i18n="fsrver.auto">Automática</option><option value="3.1" data-i18n="fsrver.31">3.1 (más rápida, más suave)</option><option value="4" data-i18n="fsrver.4">4 (más nítida)</option></select></div>
-            <div class="field"><label data-i18n="settings.fg">Generación de fotogramas (imagen con FSR). Con menos de 30 FPS reales, lo rápido puede verse doble: ponla en Apagada</label>
-              <select data-key="REZ_MENU_FRAMEGEN" data-default="2"><option value="0" data-i18n="off">Apagada</option><option value="2">2X</option></select></div>
-            <div class="field"><label data-i18n="settings.aniso">Filtrado de texturas</label>
-              <select data-key="REZ_ANISOTROPY" data-default="16"><option value="16" data-i18n="aniso.16">16x anisotrópico</option><option value="title" data-i18n="aniso.game">El del juego</option></select></div>
-            <div class="field"><label data-i18n="s.interior">Luz en interiores sin luz (la mínima de una habitación sin lámpara ni sol; fuera no cambia nada)</label>
-              <select data-key="REZ_AMBIENT_FLOOR" data-default="0"><option value="0" data-i18n="interior.game">La del juego</option><option value="low" data-i18n="interior.low">Baja</option><option value="medium" data-i18n="interior.medium">Media</option><option value="high" data-i18n="interior.high">Alta</option></select></div>
-            <label class="switch"><input type="checkbox" data-key="REZ_FULLSCREEN" data-on="1" data-off=""><span></span><b data-i18n="s.full">Pantalla completa</b></label>
-            <div class="field" id="texture-room-field"><label data-i18n="settings.room">Espacio para texturas (% de la VRAM)</label>
+            <h3 data-i18n="g.picture">Picture</h3>
+            <p class="muted small" id="f1-own" data-i18n="f1.own" hidden>In this version the picture, AMD FSR, frame generation, texture filtering, mouse, keyboard, gamepad and Discord are chosen in the game's own menu (F1) and kept beside your saved games.</p>
+            <div class="field"><label data-i18n="settings.fsrq">AMD FSR quality</label>
+              <select data-key="REZ_MENU_FSR_QUALITY"><option value="quality" data-i18n="q.quality">Quality</option><option value="balanced" data-i18n="q.balanced">Balanced</option><option value="performance" data-i18n="q.performance">Performance</option></select></div>
+            <div class="field"><label data-i18n="s.fsrver">AMD FSR version (3.1 is faster on RX 6000/7000 and a little softer)</label>
+              <select data-key="REZ_FSR_VERSION" data-default=""><option value="" data-i18n="fsrver.auto">Automatic</option><option value="3.1" data-i18n="fsrver.31">3.1 (faster, softer)</option><option value="4" data-i18n="fsrver.4">4 (sharper)</option></select></div>
+            <div class="field"><label data-i18n="settings.fg">Frame generation (FSR picture). Below 30 real FPS fast things can look double: set it to Off</label>
+              <select data-key="REZ_MENU_FRAMEGEN" data-default="2"><option value="0" data-i18n="off">Off</option><option value="2">2X</option></select></div>
+            <div class="field"><label data-i18n="settings.aniso">Texture filtering</label>
+              <select data-key="REZ_ANISOTROPY" data-default="16"><option value="16" data-i18n="aniso.16">16x anisotropic</option><option value="title" data-i18n="aniso.game">The game's own</option></select></div>
+            <div class="field"><label data-i18n="s.interior">Interior light (the least light of a room no lamp or sun lights; nothing changes out of doors)</label>
+              <select data-key="REZ_AMBIENT_FLOOR" data-default="0"><option value="0" data-i18n="interior.game">The game's</option><option value="low" data-i18n="interior.low">Low</option><option value="medium" data-i18n="interior.medium">Medium</option><option value="high" data-i18n="interior.high">High</option></select></div>
+            <label class="switch"><input type="checkbox" data-key="REZ_FULLSCREEN" data-on="1" data-off=""><span></span><b data-i18n="s.full">Fullscreen</b></label>
+            <div class="field" id="texture-room-field"><label data-i18n="settings.room">Room for textures (% of VRAM)</label>
               <input type="range" id="texture-room" min="50" max="97" step="1"><span class="value" id="texture-room-v"></span></div>
-            <div class="field" id="texture-reserve-field"><label data-i18n="settings.reserve">Reserva de VRAM (MiB)</label>
+            <div class="field" id="texture-reserve-field"><label data-i18n="settings.reserve">VRAM reserve (MiB)</label>
               <input type="range" id="texture-reserve" min="0" max="8192" step="256"><span class="value" id="texture-reserve-v"></span></div>
             <div id="mem-panel" hidden>
-              <h4 class="mem-title" data-i18n="mem.title">Memoria (VRAM y RAM)</h4>
+              <h4 class="mem-title" data-i18n="mem.title">Memory (VRAM and RAM)</h4>
               <p class="muted small" id="mem-card"></p>
-              <label class="switch"><input type="checkbox" id="mem-vram-auto"><span></span><b data-i18n="mem.auto">VRAM automática (la que decide el juego; recomendado)</b></label>
-              <div class="field"><label data-i18n="mem.vram">Objetivo de VRAM (% de la memoria de la tarjeta que puede usar el juego)</label>
+              <label class="switch"><input type="checkbox" id="mem-vram-auto"><span></span><b data-i18n="mem.auto">Automatic VRAM (the game decides; recommended)</b></label>
+              <div class="field"><label data-i18n="mem.vram">VRAM target (% of the card memory the game may use)</label>
                 <input type="range" id="mem-vram" min="50" max="95" step="1"><span class="value" id="mem-vram-v"></span></div>
-              <p class="small mem-warn" id="mem-vram-warn" data-i18n="mem.risk" hidden>Por encima del 88 % la tarjeta puede quedarse sin memoria: riesgo de cuelgue del juego o de la gráfica (pantalla negra, reinicio del controlador). Úsalo bajo tu responsabilidad.</p>
-              <div class="field"><label data-i18n="mem.kept">Texturas finas guardadas (MB; 0 = automático, 1024)</label>
+              <p class="small mem-warn" id="mem-vram-warn" data-i18n="mem.risk" hidden>Above 88 % the card can run out of memory: risk of a game or graphics hang (black screen, driver reset). Use at your own risk.</p>
+              <div class="field"><label data-i18n="mem.kept">Kept fine textures (MB; 0 = automatic, 1024)</label>
                 <input type="number" id="mem-kept" min="0" max="4096" step="128" inputmode="numeric"></div>
-              <div class="field"><label data-i18n="mem.stream">Presupuesto de streaming (MB; 0 = el del juego, solo puede bajarlo)</label>
+              <div class="field"><label data-i18n="mem.stream">Streaming budget (MB; 0 = the game’s own, can only lower it)</label>
                 <input type="number" id="mem-stream" min="0" max="16000" step="250" inputmode="numeric"></div>
-              <div class="field"><label data-i18n="mem.inflate">RAM para datos de streaming descomprimidos (MB; 0 = automático según tu RAM)</label>
+              <div class="field"><label data-i18n="mem.inflate">RAM for decompressed streaming data (MB; 0 = automatic by your RAM)</label>
                 <input type="number" id="mem-inflate" min="0" max="2048" step="128" inputmode="numeric"></div>
-              <p class="muted small" data-i18n="mem.note">Se aplican al pulsar JUGAR en V2.2 y posteriores. Valores fuera de rango no se guardan.</p>
-              <button class="ghost" id="mem-reset" data-i18n="mem.reset">Restablecer memoria</button>
+              <p class="muted small" data-i18n="mem.note">Applied when you press PLAY on V2.2 and later. Out-of-range values are not saved.</p>
+              <button class="ghost" id="mem-reset" data-i18n="mem.reset">Reset memory</button>
             </div>
             <label class="switch" id="rt-switch" style="margin-top:14px"><input type="checkbox" id="ray-tracing"><span></span><b data-i18n="s.rt">Ray tracing</b></label>
-            <p class="muted small" id="rt-note" data-i18n="settings.rtnote">Más calidad de luz, sombras y reflejos; cuesta unos 5 FPS. La primera vez prepara sus shaders.</p>
-            <p class="muted small" id="rt-wins" data-i18n="settings.rtwins" hidden>El ray tracing está activado: el modo de prueba no se usa.</p>
-            <p class="muted small" id="rt-missing" data-i18n="settings.rtmissing" hidden>La versión elegida no tiene ningún interruptor de ray tracing que el launcher pueda activar.</p>
+            <p class="muted small" id="rt-note" data-i18n="settings.rtnote">Better light, shadows and reflections; costs about 5 FPS. The first time it prepares its shaders.</p>
+            <p class="muted small" id="rt-wins" data-i18n="settings.rtwins" hidden>Ray tracing is on: the test mode is not used.</p>
+            <p class="muted small" id="rt-missing" data-i18n="settings.rtmissing" hidden>The chosen version has no ray tracing switch the launcher could turn on.</p>
           </div>
 
           <div class="panel">
-            <h3 data-i18n="g.perf">Rendimiento</h3>
-            <p class="muted small" id="cap-own" data-i18n="cap.own" hidden></p>
-            <div class="field" id="cap-field"><label data-i18n="s.cap">Límite de FPS (fotogramas reales; la generación de fotogramas muestra el doble)</label>
-              <select data-key="REZ_FPS_CAP" data-default=""><option value="" data-i18n="cap.none">Sin límite</option><option value="20">20</option><option value="24">24</option><option value="30">30</option><option value="40">40</option><option value="50">50</option><option value="60">60</option><option value="90">90</option><option value="120">120</option><option value="144">144</option></select></div>
-            <label class="switch"><input type="checkbox" data-key="REZ_FPS_LINE" data-on="1" data-off="0" data-default="on"><span></span><b data-i18n="s.fps">FPS arriba</b></label>
-            <label class="switch"><input type="checkbox" data-key="REZ_PANEL" data-on="1" data-off="0"><span></span><b data-i18n="s.panel">Panel de estadísticas</b></label>
-            <div class="field"><label data-i18n="s.build">Compilación para tu procesador</label>
-              <select id="cpu-build"><option value="" data-i18n="build.auto">Automática (recomendado)</option><option value="znver2" data-i18n="build.zen2">AMD Zen 2 o posterior</option><option value="generic" data-i18n="build.generic">Genérica (Intel y AMD anteriores)</option></select></div>
-            <label class="switch"><input type="checkbox" id="skip-intro"><span></span><b data-i18n="s.intro">Saltar intro</b></label>
-            <p class="muted small" data-i18n="s.intronote"></p>
-            <label class="switch"><input type="checkbox" id="skip-prep"><span></span><b data-i18n="s.skip">Saltar preparación de shaders</b></label>
-            <p class="muted small" data-i18n="s.skipnote"></p>
+            <h3 data-i18n="g.perf">Performance</h3>
+            <p class="muted small" id="cap-own" data-i18n="cap.own" hidden>FPS cap: in this version it is set in the game's own menu (F1).</p>
+            <div class="field" id="cap-field"><label data-i18n="s.cap">FPS limit (real frames; frame generation shows twice as many)</label>
+              <select data-key="REZ_FPS_CAP" data-default=""><option value="" data-i18n="cap.none">No limit</option><option value="20">20</option><option value="24">24</option><option value="30">30</option><option value="40">40</option><option value="50">50</option><option value="60">60</option><option value="90">90</option><option value="120">120</option><option value="144">144</option></select></div>
+            <label class="switch"><input type="checkbox" data-key="REZ_FPS_LINE" data-on="1" data-off="0" data-default="on"><span></span><b data-i18n="s.fps">FPS at the top</b></label>
+            <label class="switch"><input type="checkbox" data-key="REZ_PANEL" data-on="1" data-off="0"><span></span><b data-i18n="s.panel">Stats panel</b></label>
+            <div class="field"><label data-i18n="s.build">Build for your processor</label>
+              <select id="cpu-build"><option value="" data-i18n="build.auto">Automatic (recommended)</option><option value="znver2" data-i18n="build.zen2">AMD Zen 2 or newer</option><option value="generic" data-i18n="build.generic">Generic (Intel and older AMD)</option></select></div>
+            <label class="switch"><input type="checkbox" id="skip-intro"><span></span><b data-i18n="s.intro">Skip intro</b></label>
+            <p class="muted small" data-i18n="s.intronote">From beta23: the game starts without the intro. Off by default.</p>
+            <label class="switch"><input type="checkbox" id="skip-prep"><span></span><b data-i18n="s.skip">Skip shader preparation</b></label>
+            <p class="muted small" data-i18n="s.skipnote">Unticked, every start goes over the preparation before the game opens: with everything already kept it takes seconds.</p>
           </div>
 
           <div class="panel" id="input-panel">
-            <h3 data-i18n="g.input">Ratón, teclado y mando</h3>
-            <label class="switch"><input type="checkbox" data-key="REZ_MOUSE_CAPTURE" data-on="1" data-off="0|" data-default="on:0"><span></span><b data-i18n="s.mouse">Capturar ratón</b></label>
-            <div class="field"><label data-i18n="s.sens">Velocidad de la cámara con el ratón</label>
-              <select data-key="REZ_MOUSE_SENSITIVITY" data-default="1"><option value="0.5" data-i18n="sens.05">Baja</option><option value="1" data-i18n="sens.1">Normal</option><option value="1.5" data-i18n="sens.15">Alta</option><option value="2" data-i18n="sens.2">Muy alta</option><option value="3" data-i18n="sens.3">La más rápida</option></select></div>
-            <label class="switch"><input type="checkbox" data-key="REZ_MOUSE_INVERT_Y" data-on="1" data-off="0"><span></span><b data-i18n="s.invert">Invertir el eje Y de la cámara con el ratón</b></label>
-            <label class="switch"><input type="checkbox" data-key="REZ_IME_ENGLISH" data-on="1" data-off=""><span></span><b data-i18n="s.ime">Teclado en inglés</b></label>
-            <div class="field"><label data-i18n="key.a">Teclado: A / confirmar</label>
-              <select data-key="REZ_KEY_A"><option value="" data-i18n="key.enter">Intro (por defecto)</option><option value="32" data-i18n="key.space">Espacio</option><option value="69">E</option><option value="70">F</option></select></div>
-            <div class="field"><label data-i18n="key.b">Teclado: B / atrás</label>
-              <select data-key="REZ_KEY_B"><option value="" data-i18n="key.back">Retroceso (por defecto)</option><option value="27">Esc</option><option value="71">G</option><option value="81">Q</option></select></div>
-            <div class="field"><label data-i18n="key.x">Teclado: X</label>
-              <select data-key="REZ_KEY_X"><option value="" data-i18n="key.xdef">X (por defecto)</option><option value="82">R</option><option value="69">E</option><option value="70">F</option></select></div>
-            <div class="field"><label data-i18n="key.y">Teclado: Y</label>
-              <select data-key="REZ_KEY_Y"><option value="" data-i18n="key.ydef">Y (por defecto)</option><option value="84">T</option><option value="81">Q</option><option value="71">G</option></select></div>
-            <div class="field"><label data-i18n="pad.a">Mando: botón A</label>
-              <select data-key="REZ_PAD_A"><option value="" data-i18n="pad.adef">A (por defecto)</option><option value="B">B</option><option value="X">X</option><option value="Y">Y</option></select></div>
-            <div class="field"><label data-i18n="pad.b">Mando: botón B</label>
-              <select data-key="REZ_PAD_B"><option value="" data-i18n="pad.bdef">B (por defecto)</option><option value="A">A</option><option value="X">X</option><option value="Y">Y</option></select></div>
-            <div class="field"><label data-i18n="pad.x">Mando: botón X</label>
-              <select data-key="REZ_PAD_X"><option value="" data-i18n="pad.xdef">X (por defecto)</option><option value="A">A</option><option value="B">B</option><option value="Y">Y</option></select></div>
-            <div class="field"><label data-i18n="pad.y">Mando: botón Y</label>
-              <select data-key="REZ_PAD_Y"><option value="" data-i18n="pad.ydef">Y (por defecto)</option><option value="A">A</option><option value="B">B</option><option value="X">X</option></select></div>
+            <h3 data-i18n="g.input">Mouse, keyboard and gamepad</h3>
+            <label class="switch"><input type="checkbox" data-key="REZ_MOUSE_CAPTURE" data-on="1" data-off="0|" data-default="on:0"><span></span><b data-i18n="s.mouse">Capture the mouse</b></label>
+            <div class="field"><label data-i18n="s.sens">Mouse camera speed</label>
+              <select data-key="REZ_MOUSE_SENSITIVITY" data-default="1"><option value="0.5" data-i18n="sens.05">Low</option><option value="1" data-i18n="sens.1">Normal</option><option value="1.5" data-i18n="sens.15">High</option><option value="2" data-i18n="sens.2">Very high</option><option value="3" data-i18n="sens.3">Fastest</option></select></div>
+            <label class="switch"><input type="checkbox" data-key="REZ_MOUSE_INVERT_Y" data-on="1" data-off="0"><span></span><b data-i18n="s.invert">Invert mouse camera Y</b></label>
+            <label class="switch"><input type="checkbox" data-key="REZ_IME_ENGLISH" data-on="1" data-off=""><span></span><b data-i18n="s.ime">English keyboard</b></label>
+            <div class="field"><label data-i18n="key.a">Keyboard: A / confirm</label>
+              <select data-key="REZ_KEY_A"><option value="" data-i18n="key.enter">Enter (default)</option><option value="32" data-i18n="key.space">Space</option><option value="69">E</option><option value="70">F</option></select></div>
+            <div class="field"><label data-i18n="key.b">Keyboard: B / back</label>
+              <select data-key="REZ_KEY_B"><option value="" data-i18n="key.back">Backspace (default)</option><option value="27">Esc</option><option value="71">G</option><option value="81">Q</option></select></div>
+            <div class="field"><label data-i18n="key.x">Keyboard: X</label>
+              <select data-key="REZ_KEY_X"><option value="" data-i18n="key.xdef">X (default)</option><option value="82">R</option><option value="69">E</option><option value="70">F</option></select></div>
+            <div class="field"><label data-i18n="key.y">Keyboard: Y</label>
+              <select data-key="REZ_KEY_Y"><option value="" data-i18n="key.ydef">Y (default)</option><option value="84">T</option><option value="81">Q</option><option value="71">G</option></select></div>
+            <div class="field"><label data-i18n="pad.a">Gamepad: A button</label>
+              <select data-key="REZ_PAD_A"><option value="" data-i18n="pad.adef">A (default)</option><option value="B">B</option><option value="X">X</option><option value="Y">Y</option></select></div>
+            <div class="field"><label data-i18n="pad.b">Gamepad: B button</label>
+              <select data-key="REZ_PAD_B"><option value="" data-i18n="pad.bdef">B (default)</option><option value="A">A</option><option value="X">X</option><option value="Y">Y</option></select></div>
+            <div class="field"><label data-i18n="pad.x">Gamepad: X button</label>
+              <select data-key="REZ_PAD_X"><option value="" data-i18n="pad.xdef">X (default)</option><option value="A">A</option><option value="B">B</option><option value="Y">Y</option></select></div>
+            <div class="field"><label data-i18n="pad.y">Gamepad: Y button</label>
+              <select data-key="REZ_PAD_Y"><option value="" data-i18n="pad.ydef">Y (default)</option><option value="A">A</option><option value="B">B</option><option value="X">X</option></select></div>
           </div>
 
           <div class="panel">
-            <h3 data-i18n="g.other">Otros</h3>
+            <h3 data-i18n="g.other">Other</h3>
             <label class="switch"><input type="checkbox" data-key="REZ_DISCORD_PRESENCE" data-on="" data-off="0" data-default="on"><span></span><b data-i18n="s.discord">Discord Rich Presence</b></label>
-            <div class="field" style="margin-top:14px"><label data-i18n="settings.exp">Modo de prueba (avanzado)</label>
-              <select id="experiment"><option value="" data-i18n="exp.none">Ninguno (recomendado)</option></select></div>
-            <p class="muted small" data-i18n="settings.expnote">Activa un conjunto de opciones de la versión elegida para comparar rendimiento. Déjalo en «Ninguno» para jugar normal.</p>
+            <div class="field" style="margin-top:14px"><label data-i18n="settings.exp">Test mode (advanced)</label>
+              <select id="experiment"><option value="" data-i18n="exp.none">None (recommended)</option></select></div>
+            <p class="muted small" data-i18n="settings.expnote">Turns on a set of options of the chosen version to compare performance. Leave it on None to play normally.</p>
             <div class="row-buttons">
-              <button class="ghost" id="btn-reset" data-i18n="reset">Recomendado</button>
+              <button class="ghost" id="btn-reset" data-i18n="reset">Recommended</button>
             </div>
-            <p class="muted small" id="settings-note" data-i18n="settings.note">Son los mismos ajustes que el menú F1 dentro del juego.</p>
+            <p class="muted small" id="settings-note" data-i18n="settings.note">These are the game's F1 menu settings and the same file: what you change here shows in F1 and what you change in F1 shows here. Most apply at the next start.</p>
             <p class="muted small" id="settings-version" hidden></p>
           </div>
 
           <div class="panel">
-            <h3 data-i18n="clean.title">Liberar espacio</h3>
-            <p class="muted small" data-i18n="clean.note">Solo lo que puso el launcher: versiones no elegidas, descargas a medias y registros de más de 30 días. Nunca las cachés de shaders.</p>
+            <h3 data-i18n="clean.title">Free space</h3>
+            <p class="muted small" data-i18n="clean.note">Only what is safe to delete: versions not chosen, unfinished downloads, logs older than 30 days and preparation marks of versions that are gone. Never the saved games, the settings or the shader caches. Nothing can be deleted while the game is open.</p>
             <div id="clean-list" class="rec"></div>
             <div class="row-buttons">
-              <button class="ghost" id="clean-scan" data-i18n="clean.scan">Buscar</button>
-              <button class="ghost" id="clean-delete" data-i18n="clean.delete" disabled>Borrar lo marcado</button>
+              <button class="ghost" id="clean-scan" data-i18n="clean.scan">Find</button>
+              <button class="ghost" id="clean-delete" data-i18n="clean.delete" disabled>Delete the ticked ones</button>
             </div>
-            <h3 style="margin-top:18px" data-i18n="size.title">Cuánto ocupa cada cosa</h3>
-            <p class="muted small" data-i18n="size.note"></p>
+            <h3 style="margin-top:18px" data-i18n="size.title">What takes how much</h3>
+            <p class="muted small" data-i18n="size.note">The shader and pipeline caches are shared by every version and do not carry a version's name: the launcher cannot tell for certain which belong to a version you no longer have, so it shows them and does not delete them.</p>
             <dl class="facts" id="size-list"></dl>
-            <div class="row-buttons"><button class="ghost" id="size-scan" data-i18n="size.scan">Medir</button></div>
+            <div class="row-buttons"><button class="ghost" id="size-scan" data-i18n="size.scan">Measure</button></div>
           </div>
         </div>
       </section>
@@ -461,78 +459,78 @@
       <!-- NEWS -->
       <!-- PLAY FROM THE PHONE -->
       <section class="view" id="view-mobile">
-        <div class="view-head"><h2 data-i18n="m.title">Jugar en el móvil</h2><button class="ghost" id="m-refresh" data-i18n="m.check">Comprobar</button></div>
-        <p class="muted small" data-i18n="m.intro"></p>
+        <div class="view-head"><h2 data-i18n="m.title">Play on your phone</h2><button class="ghost" id="m-refresh" data-i18n="m.check">Check</button></div>
+        <p class="muted small" data-i18n="m.intro">The game keeps running on this PC while you see and control it from your phone. Set it up once with these steps; the ones already done turn green.</p>
         <ol class="msteps panel">
           <li class="mstep" id="mstep-1">
             <span class="mnum">1</span>
-            <div><b data-i18n="m.sun.h"></b><p data-i18n="m.sun.p"></p><div class="row-buttons"><button class="ghost" data-link="sunshine" data-i18n="m.sun.b"></button></div></div>
+            <div><b data-i18n="m.sun.h">Install Sunshine on this PC</b><p data-i18n="m.sun.p">It is free and sends the picture to the phone. The first time you open it, it asks you to create a user name and password: note them down, step 3 needs them.</p><div class="row-buttons"><button class="ghost" data-link="sunshine" data-i18n="m.sun.b">Download Sunshine</button></div></div>
           </li>
           <li class="mstep" id="mstep-2">
             <span class="mnum">2</span>
-            <div><b data-i18n="m.pad.h"></b><p data-i18n="m.pad.p"></p><div class="row-buttons"><button class="ghost" data-link="sunshine-gamepad" data-i18n="m.pad.b"></button></div></div>
+            <div><b data-i18n="m.pad.h">Turn on the virtual gamepad</b><p data-i18n="m.pad.p">For the phone’s buttons to reach the game, Sunshine needs a gamepad driver: ViGEmBus (free) or Sunshine’s own. It is a Windows driver, so installing it is your choice. Without it you see the picture, but the game gets no gamepad.</p><div class="row-buttons"><button class="ghost" data-link="sunshine-gamepad" data-i18n="m.pad.b">How to install it</button></div></div>
           </li>
           <li class="mstep" id="mstep-3">
             <span class="mnum">3</span>
-            <div><b data-i18n="m.add.h"></b><p data-i18n="m.add.p"></p><div class="mlogin"><input id="m-user" autocomplete="off" spellcheck="false" data-i18n-ph="m.user"><input id="m-pass" type="password" autocomplete="off" data-i18n-ph="m.pass"><button class="ghost" id="m-add" data-i18n="m.add.b"></button></div></div>
+            <div><b data-i18n="m.add.h">Add the game to Sunshine</b><p data-i18n="m.add.p">Type your Sunshine user name and password and press “Add”. They are not saved anywhere.</p><div class="mlogin"><input id="m-user" autocomplete="off" spellcheck="false" data-i18n-ph="m.user"><input id="m-pass" type="password" autocomplete="off" data-i18n-ph="m.pass"><button class="ghost" id="m-add" data-i18n="m.add.b">Add</button></div></div>
           </li>
           <li class="mstep" id="mstep-4">
             <span class="mnum">4</span>
-            <div><b data-i18n="m.moon.h"></b><p data-i18n="m.moon.p"></p><div class="row-buttons"><button class="ghost" data-link="moonlight" data-i18n="m.moon.b"></button></div></div>
+            <div><b data-i18n="m.moon.h">Install Moonlight on the phone</b><p data-i18n="m.moon.p">On Android or iPhone, search the store for “Moonlight Game Streaming”. It is free.</p><div class="row-buttons"><button class="ghost" data-link="moonlight" data-i18n="m.moon.b">See Moonlight</button></div></div>
           </li>
           <li class="mstep" id="mstep-5">
             <span class="mnum">5</span>
-            <div><b data-i18n="m.pin.h"></b><p data-i18n="m.pin.p"></p><div class="row-buttons"><button class="ghost" data-link="sunshine-web" data-i18n="m.pin.b"></button></div></div>
+            <div><b data-i18n="m.pin.h">Pair the phone</b><p data-i18n="m.pin.p">With the phone on the same Wi-Fi, open Moonlight and tap your PC: it shows a 4-digit PIN. Press “Enter the PIN” and type it in the “PIN” tab of Sunshine’s page (a certificate warning in the browser is normal: it is your own PC).</p><div class="row-buttons"><button class="ghost" data-link="sunshine-web" data-i18n="m.pin.b">Enter the PIN</button></div></div>
           </li>
           <li class="mstep" id="mstep-6">
             <span class="mnum">6</span>
-            <div><b data-i18n="m.go.h"></b><p data-i18n="m.go.p"></p></div>
+            <div><b data-i18n="m.go.h">Play!</b><p data-i18n="m.go.p">In Moonlight, tap “BY REZ AMD PORT PC EDITION”. The game opens on the PC by itself, with the version and settings of “Play”. Closing the game ends the connection. Play that version once on the PC first, so it prepares its shaders.</p></div>
           </li>
         </ol>
         <div class="panel rec">
-          <div class="item"><b data-i18n="m.fps.h"></b><p data-i18n="m.fps.p"></p></div>
-          <div class="item"><b data-i18n="m.touch.h"></b><p data-i18n="m.touch.p"></p></div>
-          <div class="item"><b data-i18n="m.away.h"></b><p data-i18n="m.away.p"></p></div>
+          <div class="item"><b data-i18n="m.fps.h">Does it cost FPS?</b><p data-i18n="m.fps.p">Only while you play on the phone: sending the video costs something. When you do not use it, the game runs exactly the same.</p></div>
+          <div class="item"><b data-i18n="m.touch.h">Touch screen</b><p data-i18n="m.touch.p">Moonlight can show buttons on the screen. They work for walking around and menus; for driving or aiming, a Bluetooth gamepad is better.</p></div>
+          <div class="item"><b data-i18n="m.away.h">Away from home</b><p data-i18n="m.away.p">Start on your own Wi-Fi. Playing from elsewhere needs a VPN such as Tailscale; do not open router ports.</p></div>
         </div>
       </section>
 
       <section class="view" id="view-mods">
         <div class="view-head"><h2 data-i18n="mods.title">Mods</h2></div>
         <div class="panel rec">
-          <div class="item warn"><b data-i18n="mods.menu"></b><p data-i18n="mods.intro"></p><p data-i18n="mods.warn"></p></div>
-          <div class="item"><b data-i18n="mods.choice"></b>
+          <div class="item warn"><b data-i18n="mods.menu">Mod menu (story mode)</b><p data-i18n="mods.intro">Optional and off by default. ReZ Menu (with the ReZ look, keys that don't clash with the engine). The launcher uses the menu included in V2.4, checks its SHA-256 and puts only the chosen one in the game when you press Play. Opens with F2.</p><p data-i18n="mods.warn">Warning: story mode only, at your own risk, never online. A trainer can affect your saved games: back them up (Saves page) before using it.</p></div>
+          <div class="item"><b data-i18n="mods.choice">Menu in the game</b>
             <div class="row-buttons" role="radiogroup" id="mods-choice">
-              <label><input type="radio" name="mods-choice" value="off"> <span data-i18n="mods.off.name"></span></label>
+              <label><input type="radio" name="mods-choice" value="off"> <span data-i18n="mods.off.name">Off</span></label>
               <label><input type="radio" name="mods-choice" value="bogdy"> ReZ Menu</label>
             </div>
             <p id="mods-status" class="muted small"></p>
           </div>
-          <div class="item"><b>ReZ Menu</b> <span class="muted small" data-i18n="mods.bogdy.by"></span><p id="mods-bogdy" class="muted small"></p>
+          <div class="item"><b>ReZ Menu</b> <span class="muted small" data-i18n="mods.bogdy.by">by ReZ (MIT)</span><p id="mods-bogdy" class="muted small"></p>
             <div class="row-buttons">
-              <button class="ghost" id="mods-install-bogdy" data-i18n="mods.install"></button>
-              <button class="ghost" id="mods-uninstall-bogdy" data-i18n="mods.uninstall"></button>
+              <button class="ghost" id="mods-install-bogdy" data-i18n="mods.install">Install / update</button>
+              <button class="ghost" id="mods-uninstall-bogdy" data-i18n="mods.uninstall">Uninstall</button>
               <button class="ghost" data-link="rez-menu">GTAHub</button>
             </div>
           </div>
-          <div class="item"><b data-i18n="mods.credits"></b>
-            <p class="small" data-i18n="mods.credits.p"></p>
+          <div class="item"><b data-i18n="mods.credits">Credits and licences</b>
+            <p class="small" data-i18n="mods.credits.p">Third-party credits and licences are in the NOTICE.md file beside the launcher and in “View licences”.</p>
             <div class="row-buttons">
-              <button class="ghost" id="mods-lic-bogdy" data-i18n="mods.lic.bogdy"></button>
+              <button class="ghost" id="mods-lic-bogdy" data-i18n="mods.lic.bogdy">View licences (ReZ Menu)</button>
             </div>
           </div>
         </div>
       </section>
       <section class="view" id="view-news">
-        <div class="view-head"><h2 data-i18n="news.title">Noticias</h2></div>
-        <div class="panel news" id="news"><div class="muted" data-i18n="loading">Cargando…</div></div>
+        <div class="view-head"><h2 data-i18n="news.title">News</h2></div>
+        <div class="panel news" id="news"><div class="muted" data-i18n="loading">Loading…</div></div>
       </section>
     </main>
   </div>
 
   <dialog id="fps-dialog" class="panel">
-    <h3 data-i18n="last.title">Última partida</h3>
+    <h3 data-i18n="last.title">Last session</h3>
     <div id="fps-body" class="rec"></div>
-    <div class="row-buttons"><button class="ghost" id="fps-close" data-i18n="close">Cerrar</button></div>
+    <div class="row-buttons"><button class="ghost" id="fps-close" data-i18n="close">Close</button></div>
   </dialog>
 
   <dialog id="text-dialog" class="panel">
@@ -540,8 +538,8 @@
       <label id="text-dialog-label" for="text-dialog-input"></label>
       <input id="text-dialog-input" type="text" maxlength="64" autocomplete="off">
       <div class="row-buttons">
-        <button class="ghost" value="cancel" formnovalidate data-i18n="prep.cancel">Cancelar</button>
-        <button class="primary" value="ok" data-i18n="profile.ok">Guardar</button>
+        <button class="ghost" value="cancel" formnovalidate data-i18n="prep.cancel">Cancel</button>
+        <button class="primary" value="ok" data-i18n="profile.ok">Save</button>
       </div>
     </form>
   </dialog>

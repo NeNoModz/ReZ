@@ -44,7 +44,7 @@ fn find_index(tag: &str) -> Option<usize> {
 }
 
 pub fn languages() -> impl Iterator<Item = (&'static str, &'static str)> {
-    CATALOGS.iter().map(|locale| (locale.tag, locale.name))
+    std::iter::once((CATALOGS[ENGLISH].tag, CATALOGS[ENGLISH].name))
 }
 
 pub fn language_tag(tag: &str) -> Option<&'static str> {
@@ -70,24 +70,14 @@ fn select_index<T: AsRef<str>>(
     idx.unwrap_or(ENGLISH)
 }
 
-pub fn initialize(explicit: Option<&str>) {
-    let specified = explicit.map(str::trim).filter(|tag| !tag.is_empty());
-    let env = specified.is_none().then(|| std::env::var(LANGUAGE).ok()).flatten();
-    let system = std::iter::once_with(system_languages).flatten();
-    let idx = select_index(specified, env.as_deref(), system);
-    SELECTED.store(idx, Ordering::Release);
+/// ReZ displays English regardless of old saved values or the OS locale.
+pub fn initialize(_explicit: Option<&str>) {
+    SELECTED.store(ENGLISH, Ordering::Release);
 }
 
-/// Switches the active language at runtime (for example from the F10 settings menu).
-/// Passing `None`, `"auto"`, or `"system"` falls back to the OS language.
-pub fn set_language(tag: Option<&str>) {
-    let idx = match tag.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(t) if !t.eq_ignore_ascii_case("auto") && !t.eq_ignore_ascii_case("system") => {
-            find_index(t).unwrap_or(ENGLISH)
-        }
-        _ => system_languages().into_iter().find_map(|t| find_index(&t)).unwrap_or(ENGLISH),
-    };
-    SELECTED.store(idx, Ordering::Release);
+/// Legacy language input is accepted, but active UI remains English.
+pub fn set_language(_tag: Option<&str>) {
+    SELECTED.store(ENGLISH, Ordering::Release);
 }
 
 #[cfg(windows)]
@@ -305,5 +295,20 @@ mod tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod rez_english_tests {
+    use super::*;
+    #[test]
+    fn legacy_language_inputs_cannot_change_rez_display_language() {
+        for tag in [None, Some("es"), Some("es-MX"), Some("auto"), Some("system"), Some("en")] {
+            initialize(tag);
+            assert_eq!(language(), "en");
+            set_language(tag);
+            assert_eq!(language(), "en");
+        }
+        assert_eq!(languages().map(|(tag, _)| tag).collect::<Vec<_>>(), ["en"]);
     }
 }

@@ -229,7 +229,7 @@ pub fn backup_before_version(p: &Places, tag: &str, now: u64) -> Result<Option<P
         let _ = std::fs::remove_dir_all(&part);
         if let Err(why) = copy_tree(&p.saves, &part.join("saves")).and_then(|()| std::fs::rename(&part, &target).map_err(|e| e.to_string())) {
             let _ = std::fs::remove_dir_all(&part);
-            return Err(format!("Saves backup failed, the game was not started / La copia de seguridad de tus partidas falló, el juego no se inició: {why}"));
+            return Err(format!("Saves backup failed, the game was not started: {why}"));
         }
         let mut all: Vec<PathBuf> = subdirs(&root).into_iter().filter(|d| !name_of(d).ends_with(".part")).collect();
         all.sort_by_key(|d| std::cmp::Reverse(name_of(d)));

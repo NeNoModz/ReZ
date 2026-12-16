@@ -292,7 +292,7 @@ impl Target {
             Target::DisplayMode => Some("borderless"),
             Target::Hdr => Some("auto"),
             Target::DrawScale | Target::CrowdDensity | Target::TrafficDensity | Target::PanelScale => Some("100%"),
-            Target::Switch(Switch::Language) => Some("system"),
+            Target::Switch(Switch::Language) => Some("en"),
             Target::Switch(Switch::Ultrawide) => Some("auto"),
             Target::Switch(Switch::AntiLag2 | Switch::FsrHudless | Switch::AntiLag2MaxFps | Switch::Vsync) => Some("off"),
             Target::Switch(Switch::HostRt) => Some("hardware"),
@@ -586,7 +586,8 @@ impl Setting {
     /// [`MENU_HIDDEN`], and for every card or for this card's maker (an
     /// unknown maker is offered every row, as before).
     pub fn in_menu(&self, gpu: Vendor) -> bool {
-        !self.ini_only()
+        self.key != "language"
+            && !self.ini_only()
             && !MENU_HIDDEN.contains(&self.key)
             && (gpu == Vendor::Any || self.vendor() == Vendor::Any || self.vendor() == gpu)
     }
@@ -750,7 +751,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "language",
         page: Page::Picture,
         label: "Language",
-        about: "Language of these menus and the overlay (F9, loading card): auto follows Windows; English or Spanish.",
+        about: "Legacy display-language setting; ReZ menus and overlays use English.",
         target: Target::Switch(Switch::Language),
         choices: &[c("en", 0.0), c("es", 1.0)],
         when: When::Now,
@@ -1744,5 +1745,19 @@ mod tests {
             assert!(s.about.starts_with("Experimental"), "{key}");
             assert!(lines(s.about, 74) <= 2, "{key}: {}", s.about);
         }
+    }
+}
+
+#[cfg(test)]
+mod rez_language_tests {
+    use super::*;
+    #[test]
+    fn legacy_language_row_is_hidden_and_defaults_to_english() {
+        let language = SETTINGS.iter().find(|s| s.key == "language").unwrap();
+        for vendor in [Vendor::Any, Vendor::Amd, Vendor::Nvidia] {
+            assert!(!language.in_menu(vendor));
+        }
+        assert_eq!(Switch::Language.default_value(), Some("en"));
+        assert!(language.choices.iter().any(|c| c.text == "es"), "old settings retain parsing compatibility");
     }
 }

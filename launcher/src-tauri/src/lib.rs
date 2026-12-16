@@ -839,6 +839,8 @@ fn read_config() -> Config {
         .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|t| serde_json::from_str(&t).ok());
     let mut c: Config = saved.unwrap_or_else(|| first_config(nvidia::detected_vendor(gpu_adapters()) == "AMD"));
+    // Language is no longer a selectable title option. Ignore an older saved override.
+    c.f10.remove("language");
     if c.texture_room == 0 {
         c.texture_room = advice::DEFAULT_TEXTURE_ROOM;
     }
@@ -1229,6 +1231,7 @@ fn get_state() -> State {
 #[tauri::command]
 fn save_config(config: Config) -> Result<State, String> {
     let mut c = config;
+    c.f10.remove("language");
     if !c.selected.is_empty() && !valid_tag(&c.selected) {
         return Err("invalid version".into());
     }
@@ -2482,7 +2485,7 @@ async fn preset_levels() -> Result<Vec<levels::Level>, String> {
 #[tauri::command]
 async fn apply_level(level: String) -> Result<State, String> {
     if !shown_facts(&read_config()).is_some_and(|f| f.f10) {
-        return Err("the chosen version does not take these levels / la versión elegida no admite estos niveles".into());
+        return Err("the chosen version does not take these levels".into());
     }
     let pc = tauri::async_runtime::spawn_blocking(pcinfo::read).await.map_err(|e| e.to_string())?;
     let mut c = read_config();
@@ -3010,10 +3013,10 @@ fn start_plan(tag: &str, prepared: Option<bool>, safe: bool) -> Result<StartPlan
         config.skip_preparation = false;
         // Never start V2.2 with a runtime file missing (D3D12Core, SDL3, XeSS, VC++, FSR/Streamline).
         if providers::runtime_repair_needed(&tag, &dir, repair_vendor()) {
-            return Err("RUNTIME missing / Faltan componentes del juego: pulsa Reintentar para descargarlos".into());
+            return Err("RUNTIME missing: press Retry to download the missing game components".into());
         }
         if engine_prepare_needed(&config, &dir, &start_mode(&config, &script_text)) {
-            return Err("PREPARE required / Preparación pendiente".into());
+            return Err("PREPARE required".into());
         }
         // The player's own saves (the data folder earlier versions used): copied once before this
         // version's first start, the newest five copies kept, the originals never touched.
@@ -3643,7 +3646,8 @@ struct GhContent {
 /// The newest notice the project posted to Discord (docs/updates/NNNN.<lang>.md).
 #[tauri::command]
 async fn latest_news(lang: String) -> Result<String, String> {
-    let lang = if lang == "en" { "en" } else { "es" };
+    let _ = lang; // Old clients may still send their language. ReZ is English-only.
+    let lang = "en";
     let url = format!("{GTAHUB}/raw/branch/main/docs/updates/0110.{lang}.md");
     project_client()?.get(url).send().await.and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?
         .text().await.map(|s| s.chars().take(4000).collect()).map_err(|e| e.to_string())
@@ -4494,7 +4498,7 @@ mod tests {
 
     #[test]
     fn the_issue_link_is_the_repositorys_with_the_template() {
-        let url = issue_url("## Version / Versión\n- v0.2.0-beta.15 (launcher 0.1.5)\n").unwrap();
+        let url = issue_url("## Version\n- v0.2.0-beta.15 (launcher 0.1.5)\n").unwrap();
         assert!(url.starts_with("https://github.com/NeNoModz/ReZ/issues/new?title="), "{url}");
         assert!(url.contains("title=%5Bperf%5D+v0.2.0-beta.15"), "{url}");
         assert!(issue_url(&"x".repeat(9000)).is_err());

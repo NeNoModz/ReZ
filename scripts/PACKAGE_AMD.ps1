@@ -3,7 +3,7 @@
 # from a BUILD_AMD.ps1 artifact folder. Adds, checked against pinned SHA-256s, the runtime files:
 # D3D12\D3D12Core.dll (DirectX Agility SDK 1.620.2), the three fsr\ DLLs (AMD FidelityFX SDK 2.4.0),
 # the three xess\ DLLs (Intel XeSS SDK 3.0.2) and SDL3.dll, with their licences (packaging\licenses),
-# and the double-click starts JUGAR.cmd / PLAY.cmd / PREPARAR.cmd (scripts\START_PACKAGE.cmd).
+# and the double-click starts PLAY.cmd / PREPARE.cmd (scripts\START_PACKAGE.cmd).
 # Ships no build or publish scripts and no debug layer. Writes <OutDirectory>\package\, the ZIP and
 # SHA256SUMS.txt. It builds nothing and publishes nothing.
 param(
@@ -94,7 +94,7 @@ foreach ($name in 'play.sh', 'setup.sh', 'common.sh', 'env_amd.sh', 'README.md')
 $defaults = Join-Path $PSScriptRoot 'default-settings.ini'
 if (Test-Path -LiteralPath $defaults -PathType Leaf) { Copy-Item -LiteralPath $defaults -Destination (Join-Path $package 'scripts') }
 Copy-Item -LiteralPath (Join-Path $root 'LICENSE'), (Join-Path $root 'NOTICE.md') -Destination $package
-foreach ($name in 'README.md', 'JUGAR.cmd', 'PLAY.cmd', 'PREPARAR.cmd') {
+foreach ($name in 'README.md', 'PLAY.cmd', 'PREPARE.cmd') {
     Assert-File (Join-Path $packaging $name); Copy-Item -LiteralPath (Join-Path $packaging $name) -Destination $package
 }
 Copy-Item -LiteralPath (Join-Path $packaging 'licenses') -Destination (Join-Path $package 'licenses') -Recurse

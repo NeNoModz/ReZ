@@ -410,20 +410,20 @@ pub struct ReportInput<'a> {
 pub fn report(input: &ReportInput, secrets: &[String]) -> String {
     let mut t = String::new();
     let s = input.session;
-    t += "## Version / Versión\n";
+    t += "## Version\n";
     let chosen = if input.selected.is_empty() { "-" } else { input.selected };
     t += &format!("- {} (launcher {}, build {})\n\n", s.map_or(chosen, |s| s.tag.as_str()), input.launcher, input.build);
-    t += "## PC / Equipo\n";
+    t += "## PC\n";
     if let Some(pc) = input.pc {
-        t += &format!("- GPU and driver / GPU y driver: {} ({} MB VRAM), driver {}\n", pc.gpu, pc.vram_mb, if pc.driver.is_empty() { "-" } else { &pc.driver });
+        t += &format!("- GPU and driver: {} ({} MB VRAM), driver {}\n", pc.gpu, pc.vram_mb, if pc.driver.is_empty() { "-" } else { &pc.driver });
         t += &format!("- CPU (cores/threads): {} ({}/{})\n", pc.cpu, pc.cores, pc.threads);
         t += &format!("- RAM / VRAM: {} MB / {} MB\n", pc.ram_mb, pc.vram_mb);
         t += &format!("- Windows build: {}\n", if pc.windows_build.is_empty() { "-" } else { &pc.windows_build });
         t += &format!("- Monitor: {}x{} @ {} Hz\n\n", pc.width, pc.height, pc.refresh);
     } else {
-        t += "- (Analyse my PC was not run / no se usó Analizar mi PC)\n\n";
+        t += "- (Analyse my PC was not run)\n\n";
     }
-    t += "## Mode / Modo\n";
+    t += "## Mode\n";
     let get = |k: &str| input.settings.get(k).map(String::as_str).filter(|v| !v.is_empty()).unwrap_or("-");
     t += &format!(
         "- Picture {}, FSR {}, frame generation {}, mode {}, texture room {} %\n\n",
@@ -433,17 +433,17 @@ pub fn report(input: &ReportInput, secrets: &[String]) -> String {
         s.map_or("-", |s| s.mode.as_str()),
         input.texture_room
     );
-    t += "## Numbers / Cifras\n";
+    t += "## Numbers\n";
     if let Some(s) = s {
         let m = &s.summary;
-        t += &format!("- In-world FPS (real) / FPS en juego (reales): {}\n", fps_text(m.world_fps));
-        t += &format!("- Cutscenes FPS (cutscene-like windows) / FPS en cinemáticas: {}\n", fps_text(m.light_fps));
-        t += &format!("- All played windows / Todo lo jugado: {}\n", fps_text(m.all_fps));
-        t += &format!("- Session length / Duración de la sesión: {:.1} min\n", m.minutes);
-        t += &format!("- Frames over 100 ms / Fotogramas de más de 100 ms: {}\n", m.long_frames);
-        t += &format!("- Log errors / Errores en el registro: {}\n\n", m.errors);
+        t += &format!("- In-world FPS (real): {}\n", fps_text(m.world_fps));
+        t += &format!("- Cutscenes FPS (cutscene-like windows): {}\n", fps_text(m.light_fps));
+        t += &format!("- All played windows: {}\n", fps_text(m.all_fps));
+        t += &format!("- Session length: {:.1} min\n", m.minutes);
+        t += &format!("- Frames over 100 ms: {}\n", m.long_frames);
+        t += &format!("- Log errors: {}\n\n", m.errors);
     } else {
-        t += "- (no session recorded yet / aún no hay sesiones)\n\n";
+        t += "- (no session recorded yet)\n\n";
     }
     t += "Measured by the ReZ launcher from the runtime's own log (median of 5-second windows; cutscene-like = few draws per frame). No paths or identifiers.\n";
     sanitize(&t, secrets)
@@ -550,7 +550,7 @@ mod tests {
         let pc = crate::advice::PcInfo { gpu: "AMD Radeon RX 9060 XT".into(), cpu: "Ryzen 5 3600X".into(), cores: 6, threads: 12, ..Default::default() };
         let settings = std::collections::BTreeMap::from([("REZ_MENU_FSR_QUALITY".to_string(), "quality".to_string())]);
         let text = report(&ReportInput { launcher: "0.1.5", session: Some(&session), pc: Some(&pc), settings: &settings, texture_room: 80, selected: "v0.2.0-beta.18", build: "znver2" }, &[]);
-        for part in ["## Version / Versión", "v0.2.0-beta.15", "## PC / Equipo", "RX 9060 XT", "(6/12)", "## Mode / Modo", "FSR quality", "## Numbers / Cifras", "18.0", "Log errors / Errores en el registro: 1"] {
+        for part in ["## Version", "v0.2.0-beta.15", "## PC", "RX 9060 XT", "(6/12)", "## Mode", "FSR quality", "## Numbers", "18.0", "Log errors: 1"] {
             assert!(text.contains(part), "{part} missing:\n{text}");
         }
     }

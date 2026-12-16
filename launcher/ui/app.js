@@ -6,44 +6,6 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 
 const STRINGS = {
-  es: {
-    'nav.play': 'Jugar', 'nav.versions': 'Versiones', 'nav.settings': 'Ajustes', 'nav.news': 'Noticias',
-    'hero.sub': 'Port experimental para AMD', 'play.version': 'Versión', 'play.picture': 'Imagen', 'play.button': 'JUGAR',
-    'pic.game': 'Como en el menú del juego (F10)', 'pic.1440': '1440p (escena 1080p)', 'pic.native': '1440p nativo', 'pic.fsr': 'Series S + AMD FSR · recomendado',
-    'pic.s': 'Series S sin FSR', 'pic.x': 'Series X (por defecto del juego)', 'pic.1080fsr': '1440p (escena 1080p) + AMD FSR (+FG)',
-    'play.quality': 'Calidad de imagen', 'q.perf': 'Rendimiento (AMD FSR)', 'q.native': 'Calidad (nativa, menos FPS)', 'q.native22': 'Calidad (FSR Calidad, 1/1.5)',
-    'play.amdProfile': 'Perfil AMD', 'play.amdDefault': 'Estándar', 'play.amdNitidez': 'Nitidez',
-    'play.amdProfileNote': 'Texturas más nítidas, con reverberación de convolución desactivada.',
-    'play.ultrawide': 'Ultrapanorámico (21:9, 32:9)', 'play.ultrawideAuto': 'Auto: en pantallas más anchas que 16:9', 'play.ultrawideOn': 'Sí: la forma de tu pantalla', 'play.ultrawideOff': 'No', 'play.ultrawideNote': 'Una resolución que elijas en el menú F10 se usa exacta y manda sobre la de «Imagen» hasta que cambies la imagen aquí.',
-    'play.vehicleCamera': 'Centrado de cámara del vehículo', 'play.cameraGame': 'Usar el ajuste de F1', 'play.cameraAuto': 'Automático', 'play.cameraOn': 'Activado', 'play.cameraOff': 'Desactivado',
-    's.rt': 'Ray tracing', 'play.fg': 'Generación de fotogramas', 'fg.fsr': 'AMD FSR 2X', 'fg.xess': 'XeSS', 'fg.off': 'Apagada', 'settings.rtnote': 'Más calidad de luz, sombras y reflejos; cuesta unos 5 FPS. La primera vez prepara sus shaders.',
-    'settings.rtwins': 'El ray tracing está activado: el modo de prueba no se usa.', 'settings.rtmissing': 'La versión elegida no tiene ningún interruptor de ray tracing que el launcher pueda activar.',
-    rtPreparing: 'Ray tracing: primero se preparan sus shaders (puede tardar unos minutos), luego arranca el juego.',
-    'versions.title': 'Versiones', 'versions.all': 'Todas', 'versions.releases': 'Releases', 'versions.betas': 'Betas',
-    'versions.installed': 'Instaladas', 'versions.refresh': 'Actualizar', loading: 'Cargando…',
-    'settings.title': 'Ajustes', 'settings.folders': 'Carpetas', 'settings.game': 'Carpeta del juego (con game_scarlett_master.exe)',
-    'settings.tables': 'Tablas de texturas BCPack (tuyas, no incluidas)', pick: 'Elegir…', findTables: 'Buscar',
-    'tables.copied': 'Tablas BCPack encontradas y colocadas: ', 'tables.ok': 'Tablas BCPack correctas.', 'tables.invalid': 'Ese archivo no es una tabla BCPack válida (tamaño o contenido). Elige tu archivo bcpack-tables.bin.', 'tables.missing': 'No se encontraron tus tablas BCPack. No vienen con el proyecto (no se pueden redistribuir): necesitas tu propio archivo bcpack-tables.bin. Déjalo en Descargas, el Escritorio, Documentos o la carpeta del juego y pulsa «Buscar», o elígelo con «Elegir…».',
-    'open.game': 'Abrir juego', 'open.versions': 'Abrir versiones', 'open.logs': 'Abrir registros',
-    'settings.picture': 'Imagen y texturas', 'settings.fsrq': 'Calidad AMD FSR', 'q.quality': 'Calidad', 'q.balanced': 'Equilibrado',
-    'q.performance': 'Rendimiento', 'settings.fg': 'Generación de fotogramas (imagen con FSR). Con menos de 30 FPS reales, lo rápido puede verse doble: ponla en Apagada', off: 'Apagada',
-    'settings.aniso': 'Filtrado de texturas', 'aniso.game': 'El del juego', 'aniso.16': '16x anisotrópico',
-    'settings.room': 'Espacio para texturas (% de la VRAM)', 'settings.reserve': 'Reserva de VRAM (MiB)',
-    'mem.title': 'Memoria (VRAM y RAM)', 'mem.auto': 'VRAM automática (la que decide el juego; recomendado)', 'mem.vram': 'Objetivo de VRAM (% de la memoria de la tarjeta que puede usar el juego)', 'mem.risk': 'Por encima del 88 % la tarjeta puede quedarse sin memoria: riesgo de cuelgue del juego o de la gráfica (pantalla negra, reinicio del controlador). Úsalo bajo tu responsabilidad.', 'mem.kept': 'Texturas finas guardadas (MB; 0 = automático, 1024)', 'mem.stream': 'Presupuesto de streaming (MB; 0 = el del juego, solo puede bajarlo)', 'mem.inflate': 'RAM para datos de streaming descomprimidos (MB; 0 = automático según tu RAM)', 'mem.note': 'Se aplican al pulsar JUGAR en V2.2 y posteriores. Valores fuera de rango no se guardan.', 'mem.reset': 'Restablecer memoria', 'mem.card': 'Tarjeta: {mb} MB de VRAM. Si lo ajustas a mano, recomendado: {pct} %.', 'mem.cardunknown': 'No se pudo leer la VRAM de la tarjeta. Recomendado: {pct} %.', 'mem.range': 'Fuera de rango: {min}-{max} MB, o 0 para automático.',
-    'settings.game.h': 'Juego', 's.fps': 'FPS arriba', 's.panel': 'Panel de estadísticas', 's.full': 'Pantalla completa',
-    's.mouse': 'Capturar ratón', 's.ime': 'Teclado en inglés', 's.discord': 'Discord Rich Presence',
-    's.build': 'Compilación para tu procesador', 'build.auto': 'Automática (recomendado)', 'build.zen2': 'AMD Zen 2 o posterior', 'build.generic': 'Genérica (Intel y AMD anteriores)',
-    'build.again': 'Guardado. Para aplicarlo, quita e instala otra vez la versión.', updateNow: 'Actualizar ahora', updating: 'Descargando el launcher…',
-    's.skip': 'Saltar preparación de shaders', reset: 'Recomendado', 'settings.note': 'Son los mismos ajustes que el menú F1 dentro del juego.',
-    'news.title': 'Noticias',
-    install: 'Instalar', installed: 'Instalada', remove: 'Quitar', notes: 'Notas de la versión', beta: 'BETA', release: 'RELEASE',
-    noZip: 'Sin paquete verificable', downloading: 'Descargando', extracting: 'Comprobando y descomprimiendo',
-    'chk.game': 'Carpeta del juego', 'chk.tables': 'Tablas de texturas', 'chk.pwsh': 'PowerShell 7', 'chk.runner': 'bash y umu-run (Linux)', 'chk.proton': 'Proton / GE-Proton', 'chk.version': 'Versión instalada',
-    noVersion: 'Instala una versión en «Versiones»', started: 'Arrancando el juego… se abre su consola.',
-    saved: 'Guardado', updateAvail: 'Hay un launcher nuevo: ', openReleases: 'Abrir descargas', removeAsk: '¿Quitar esta versión instalada?',
-    netErr: 'No se pudo contactar con GTAHub: ', none: 'No hay versiones en esta lista.',
-    latest: 'MÁS RECIENTE', newVersion: 'Hay una versión nueva: ', installNew: 'Instalar', 'settings.exp': 'Modo de prueba (avanzado)', 'exp.none': 'Ninguno (recomendado)', 'settings.expnote': 'Activa un conjunto de opciones de la versión elegida para comparar rendimiento. Déjalo en «Ninguno» para jugar normal.',
-  },
   en: {
     'nav.play': 'Play', 'nav.versions': 'Versions', 'nav.settings': 'Settings', 'nav.news': 'News',
     'hero.sub': 'Experimental AMD port', 'play.version': 'Version', 'play.picture': 'Picture', 'play.button': 'PLAY',
@@ -84,69 +46,6 @@ const STRINGS = {
   },
 };
 // Launcher 0.1.5: profiles, auto-preparation, PC analysis, FPS summary and comparison, report, free space.
-Object.assign(STRINGS.es, {
-  'nav.pc': 'Mi PC', 'nav.perf': 'Rendimiento', close: 'Cerrar', yes: 'Sí', no: 'No', unknown: 'No se sabe',
-  'profile.label': 'Perfil', 'profile.apply': 'Aplicar', 'profile.save': 'Guardar actual…', 'profile.ok': 'Guardar', 'profile.delete': 'Borrar',
-  'prof.quality': 'Calidad', 'prof.performance': 'Rendimiento', 'prof.rt-pretty': 'RT bonito', 'profile.ask': 'Nombre del perfil (guarda imagen, FSR, generación, filtrado, texturas, ray tracing, calidad de imagen y HDR):',
-  'profile.applied': 'Perfil aplicado', 'profile.builtin': 'Los perfiles del launcher no se borran.', rollback: '↩ Jugar la anterior: ',
-  'nav.saves': 'Partidas', 'prep.compiling': 'Compilando pipelines (la parte larga): ', 'prep.cancel': 'Cancelar', 'prep.skip': 'Jugar sin esperar',
-  'prep.cancelled': 'Preparación parada. Lo ya hecho se conserva y la próxima vez sigue desde ahí.', 'prep.anyway': 'Puedes jugar sin preparar: habrá más tirones mientras compila.',
-  'defaults.given': 'Nuevo ajuste por defecto: imagen Series S + FSR (o la tuya con FSR) y generación de fotogramas 2X. Puedes cambiarlo cuando quieras.',
-  'pre.fsr': 'Faltan los archivos de AMD FSR: sin ellos no hay FSR ni generación de fotogramas. ¿Descargarlos ahora desde GTAHub (se comprueba el SHA-256)? Si cancelas, el juego empieza sin FSR.',
-  'pre.fgpic': 'La generación de fotogramas está en 2X, pero la imagen elegida no usa FSR y no se activará. ¿Cambiar la imagen a Series S + FSR? Si cancelas, el juego empieza con tu imagen y sin generación de fotogramas.',
-  'pre.d3d12': 'Tu Windows 10 no llega a Shader Model 6.6 y el juego no puede dibujar. ¿Descargar D3D12Core.dll 1.614 de Microsoft (NuGet) en la carpeta de esta versión? Los archivos de Windows no se tocan.',
-  'pre.d3d12.no': 'Sin ese archivo lo más probable es que el juego falle. ¿Continuar de todos modos?',
-  'pre.rtretry': 'No se pudieron descargar los componentes que el juego necesita (no se puede jugar sin ellos). ¿Reintentar? ', 'pre.rtblock': 'JUGAR bloqueado: faltan componentes del juego. Revisa tu conexión y vuelve a pulsar JUGAR.',
-  'pre.fetching': 'Descargando y comprobando...', 'pre.fetched': 'Instalado y comprobado', 'pre.fetchfail': 'No se pudo instalar. ¿Empezar sin ello? ', 'pre.rtfail': 'No se pudieron descargar las DLL de AMD/Microsoft (revisa la conexión): ',
-  'pre.vcruntime': 'Falta Microsoft Visual C++ 2015-2022 x64: instálalo desde la web de Microsoft y vuelve a probar. ¿Continuar de todos modos?',
-  'pre.cpu': 'Esta versión está compilada para AMD Zen 2 o superior y tu procesador no tiene todas sus instrucciones: puede cerrarse. Si la versión ofrece ZIP genérico, desinstálala y vuelve a instalarla. ¿Continuar de todos modos?',
-  'saves.title': 'Partidas', 'saves.over': 'Empezar de cero', 'saves.now': 'En el juego ahora', 'saves.copies': 'Copias guardadas', 'saves.keep': 'Guardar copia',
-  'saves.note': 'Cierra el juego antes de cambiar algo. Antes de cada cambio se guarda una copia automática de todo (se conservan las 10 últimas); tus copias con nombre no se borran solas.',
-  'saves.slot': 'Partida ', 'saves.none': 'No hay partidas guardadas.', 'saves.nocopies': 'Todavía no hay copias.', 'saves.use': 'Usar esta', 'saves.delete': 'Borrar', 'saves.name': 'Mi partida', 'saves.slots': ' partida(s)', 'saves.auto': 'Automática', 'saves.done': 'Hecho',
-  'saves.askOver': '¿Empezar la historia de cero? Se quitan las partidas y el perfil del jugador (los ajustes del juego se quedan). Antes se guarda una copia.',
-  'saves.importedName': 'Importada: ', 'saves.importDir': 'Importar carpeta…', 'saves.importZip': 'Importar .zip…', 'saves.play': 'Jugar con esta', 'saves.imported': 'Partida importada a tus copias.',
-  'saves.importNote': 'Trae partidas de otro PC o de un amigo: elige su carpeta saves (o la que tenga carpetas SARC0001~…) o un .zip. Se guardan como una copia más y tus ajustes del juego se conservan; tus partidas actuales no se tocan hasta que eliges «Usar esta» o «Jugar con esta».',
-  'saves.askImportPlay': 'Partida importada. ¿Jugar ahora con ella? Sustituye a las partidas actuales, que antes se guardan.',
-  'saves.askPlay': '¿Jugar con esta copia? Sustituye a las partidas actuales (antes se guardan) y arranca el juego.',
-  'saves.askSlot': '¿Borrar esta partida? Antes se guarda una copia automática.', 'saves.askUse': '¿Jugar con esta copia? Sustituye a las partidas actuales, que antes se guardan.', 'saves.askCopy': '¿Borrar esta copia para siempre? No se puede deshacer.',
-  'prep.start': 'Preparando shaders y pipelines de este modo (solo la primera vez)…', 'prep.shaders': 'Preparando shaders: ', 'prep.pipelines': 'Preparando pipelines: ',
-  'prep.translating': 'Traduciendo shaders · ', 'prep.making': 'Preparando los pipelines de esta versión (los que ya creó el juego): ', 'prep.of': ' de ', 'prep.eta': ' · quedan ~', 'prep.done': 'Preparado. Arrancando…', 'prep.fail': 'La preparación falló: ',
-  'pc.title': 'Analizar mi PC', 'pc.analyse': 'Analizar', 'pc.note': 'Se lee con las herramientas de Windows (DXGI, D3D12, registro). Nada sale de tu PC.',
-  'pc.hw': 'Tu equipo', 'pc.rec': 'Recomendado para tu PC', 'pc.check': 'Comprobación del sistema', 'pc.none': 'Pulsa «Analizar».', 'pc.apply': 'Aplicar',
-  'pc.analysing': 'Analizando…', 'pc.applied': 'Recomendación aplicada (el ray tracing queda como lo tenías).',
-  'f.cpu': 'Procesador', 'f.gpu': 'Gráfica', 'f.driver': 'Driver', 'f.ram': 'RAM', 'f.screen': 'Pantalla', 'f.rebar': 'Resizable BAR / SAM',
-  'f.hags': 'Programación de GPU acelerada por hardware', 'f.gamemode': 'Modo Juego', 'f.disk': 'Espacio libre (versiones y cachés)', 'f.win': 'Windows',
-  'item.picture': 'Imagen', 'item.fsr': 'Calidad AMD FSR', 'item.framegen': 'Generación de fotogramas', 'item.rt': 'Ray tracing', 'item.room': 'Espacio para texturas',
-  'rt.off': 'Apagado', 'why.picture.s': 'Series S + FSR es lo que mejor va medido en el PC de pruebas (6 núcleos): el procesador manda, y la escena de Series S le pide menos.',
-  'why.picture.x': 'Tienes {cores} núcleos y {vram} GB de VRAM, más que el PC de pruebas: puedes probar la escena de Series X (1080p + FSR a 1440p). Si va peor, vuelve a Series S + FSR.',
-  'why.fsr.quality': 'Con {vram} GB de VRAM «Calidad» se ve mejor y apenas cuesta: el límite es el procesador.', 'why.fsr.balanced': 'Con {vram} GB de VRAM, «Equilibrado» deja más memoria para las texturas.',
-  'why.fg.on': 'La generación x2 dobla los fotogramas que ves; medido en el PC de pruebas, es lo recomendado.', 'why.fg.cpu': 'Con {cores} núcleos el procesador es el límite: la generación x2 ayuda mucho a que se vea fluido.',
-  'why.fg.vram': 'Con {vram} GB de VRAM la generación de fotogramas quitaría memoria a las texturas: mejor apagada.',
-  'why.rt.optional': 'Opcional: con {vram} GB puedes activarlo en Ajustes para mejor luz y reflejos, cuesta unos 5 FPS.', 'why.rt.tight': 'Con {vram} GB va justo: pruébalo solo si te sobra rendimiento.',
-  'why.rt.no': 'Con menos de 8 GB de VRAM el ray tracing no cabe junto a las texturas: déjalo apagado.',
-  'why.room.full': '80 % de la VRAM para texturas, lo medido con 16 GB.', 'why.room.low': 'Con {vram} GB se deja más VRAM libre para el resto (menos tirones y cierres).',
-  'note.cpu.limit': 'Tu procesador tiene {cores} núcleos: el juego estará limitado por la CPU (menos FPS reales). Cierra otros programas mientras juegas.',
-  'note.ram.low': 'Tienes {ram} GB de RAM: con menos de 16 GB puede haber tirones y cierres. Cierra el navegador y otros programas.',
-  'note.vram.unknown': 'No se pudo leer tu VRAM: la recomendación es prudente.',
-  'chk2.driver': 'Driver de la gráfica', 'chk2.rebar': 'Resizable BAR / SAM', 'chk2.hags': 'Programación de GPU acelerada por hardware', 'chk2.gamemode': 'Modo Juego de Windows',
-  'chk2.disk': 'Espacio en disco (30 GB o más)', 'chk2.tables': 'Tablas BCPack',
-  'fix.driver': 'Tu driver es anterior a 2025. Instala el último: AMD Software: Adrenalin Edition (amd.com/support) o el de NVIDIA.',
-  'fix.rebar': 'Parece desactivado (o Windows no lo informa). Actívalo en la BIOS: «Above 4G Decoding» y «Re-Size BAR Support» (en AMD: Smart Access Memory).',
-  'fix.hags': 'Actívalo en Configuración → Sistema → Pantalla → Gráficos → Cambiar configuración de gráficos predeterminada, y reinicia.',
-  'fix.gamemode': 'Actívalo en Configuración → Juegos → Modo de juego.', 'fix.disk': 'Libera espacio (abajo en Ajustes → Liberar espacio, o en Windows): las versiones y la caché de shaders necesitan sitio.',
-  'fix.tables': 'Falta tu archivo bcpack-tables.bin: en Ajustes pulsa «Buscar» o «Elegir…». No viene con el proyecto.',
-  'perf.title': 'Rendimiento', 'perf.view': 'Ver informe', 'perf.copy': 'Copiar', 'perf.issue': 'Abrir issue en GTAHub', 'perf.compare': 'Comparar instalaciones',
-  'perf.note': 'Medido con el registro del propio juego al cerrarlo: FPS reales (mediana de ventanas de 5 s). «Escenas ligeras» = pocas llamadas de dibujo por fotograma (cinemáticas y planos cerrados). El informe no lleva tu nombre, rutas ni identificadores, y nada se envía solo.',
-  'perf.none': 'Aún no hay partidas medidas: juega desde el launcher y, al cerrar el juego, aparece aquí.', 'perf.last': 'Última partida', copied: 'Copiado',
-  'perf.noSession': 'Aún no hay ninguna partida: juega unos minutos con esta versión y el informe llevará las cifras.',
-  'perf.issueNote': 'Se abre GTAHub con el informe ya escrito: revísalo y envíalo tú si quieres.',
-  'col.version': 'Versión', 'col.mode': 'Modo', 'col.sessions': 'Partidas', 'col.light': 'Escenas ligeras', 'col.world': 'Mundo', 'col.all': 'Todo', 'col.long': '>100 ms', 'col.errors': 'Errores',
-  'fps.title': 'Resumen de la partida', 'fps.light': 'FPS reales en escenas ligeras (cinemáticas)', 'fps.world': 'FPS reales en el mundo', 'fps.all': 'FPS reales (todo lo jugado)',
-  'fps.long': 'Fotogramas de más de 100 ms', 'fps.errors': 'Errores en el registro', 'fps.minutes': 'Minutos medidos', 'fps.nodata': 'No se encontraron medidas en el registro (¿partida muy corta?).',
-  'clean.title': 'Liberar espacio', 'clean.note': 'Solo lo que puso el launcher: versiones no elegidas, descargas a medias y registros de más de 30 días. Nunca las cachés de shaders.',
-  'clean.scan': 'Buscar', 'clean.delete': 'Borrar lo marcado', 'clean.ask': '¿Borrar lo marcado? No se puede deshacer.', 'clean.freed': 'Liberado: ', 'clean.empty': 'Nada que liberar.',
-  'kind.version': 'Versión no elegida', 'kind.partial': 'Descarga a medias', 'kind.logs': 'registros de más de 30 días',
-});
 Object.assign(STRINGS.en, {
   'nav.pc': 'My PC', 'nav.perf': 'Performance', close: 'Close', yes: 'Yes', no: 'No', unknown: 'Unknown',
   'profile.label': 'Profile', 'profile.apply': 'Apply', 'profile.save': 'Save current…', 'profile.ok': 'Save', 'profile.delete': 'Delete',
@@ -210,23 +109,16 @@ Object.assign(STRINGS.en, {
   'clean.scan': 'Find', 'clean.delete': 'Delete the ticked ones', 'clean.ask': 'Delete the ticked items? This cannot be undone.', 'clean.freed': 'Freed: ', 'clean.empty': 'Nothing to free.',
   'kind.version': 'Version not chosen', 'kind.partial': 'Unfinished download', 'kind.logs': 'logs older than 30 days',
 });
-let lang = (() => { try { return localStorage.getItem('lang') || 'es'; } catch { return 'es'; } })();
-const t = (k) => STRINGS[lang][k] ?? STRINGS.es[k] ?? k;
+const lang = 'en';
+try { localStorage.setItem('lang', lang); } catch {}
+const t = (k) => STRINGS.en[k] ?? k;
 
 // Safe start after a crash (V2.4 on).
-Object.assign(STRINGS.es, {
-  'safe.ask': 'La última partida se cerró por un fallo. ¿Arrancar esta vez en modo seguro? Sin generación de fotogramas ni Anti-Lag/Reflex, FSR 3.1 en modo rendimiento, ray tracing al mínimo y texturas un nivel menos. Solo para esta vez: tus ajustes no se cambian. «No» arranca como siempre.',
-});
 Object.assign(STRINGS.en, {
   'safe.ask': 'The last session ended in a crash. Start in safe mode this time? No frame generation or Anti-Lag/Reflex, FSR 3.1 in performance mode, ray tracing at its lowest and textures one level down. This time only: your settings are not changed. \u201cNo\u201d starts as usual.',
 });
 
 // Low / Medium / High (V2.4 on).
-Object.assign(STRINGS.es, {
-  'lvl.low': 'Bajo', 'lvl.medium': 'Medio', 'lvl.high': 'Alto', 'lvl.recommended': 'Recomendado para tu PC',
-  'lvl.note': 'Un punto de partida según la memoria de tu PC y de tu gráfica, no una medición. Solo cambia lo que se indica y solo cuando pulsas; lo demás se queda como está.',
-  'lvl.ask': '¿Poner el nivel {level}? Cambia: {changes}. Si cambia la imagen, habrá que preparar los pipelines otra vez.',
-});
 Object.assign(STRINGS.en, {
   'lvl.low': 'Low', 'lvl.medium': 'Medium', 'lvl.high': 'High', 'lvl.recommended': 'Recommended for your PC',
   'lvl.note': 'A starting point by your PC\u2019s and card\u2019s memory, not a measurement. It changes only what is listed and only when you press; the rest stays as it is.',
@@ -234,44 +126,12 @@ Object.assign(STRINGS.en, {
 });
 
 // "Create report" (ZIP).
-Object.assign(STRINGS.es, {
-  'report.zip': 'Crear informe (ZIP)', 'report.making': 'Creando el informe…', 'report.done': 'Informe creado: {path}',
-  'report.ask': '¿Crear un ZIP con los registros de las últimas partidas, los ajustes del launcher y del juego y los datos del PC (gráfica, driver, memoria, procesador y Windows)? Se quitan nombres de usuario, correos y claves; no incluye archivos del juego ni partidas. No se envía a ningún sitio: se guarda en Documentos y tú decides a quién dárselo.',
-});
 Object.assign(STRINGS.en, {
   'report.zip': 'Create report (ZIP)', 'report.making': 'Creating the report…', 'report.done': 'Report created: {path}',
   'report.ask': 'Create a ZIP with the logs of the last sessions, the launcher and game settings and the PC facts (GPU, driver, memory, processor and Windows)? User names, email addresses and keys are removed; no game files or saved games are in it. It is not sent anywhere: it is saved in Documents and you decide who gets it.',
 });
 
 // Game menu (F10) options of the Play page (V2.4 on).
-Object.assign(STRINGS.es, {
-  'ownedAddons.label': 'Poseo el contenido de la Ultimate Edition',
-  'ownedAddons.note': 'Compatibilidad solo para contenido adquirido legítimamente. Esta selección es una declaración del usuario; no verifica compras ni cuentas.',
-  'hdr.auto': 'Automático (según Windows)', 'hdr.on': 'Siempre activado', 'hdr.off': 'Desactivado (SDR)',
-  'hdr.windowsOff': 'Windows no tiene el HDR activado: el juego saldrá en SDR. Actívalo en Configuración > Sistema > Pantalla.',
-  'fg.needsUpscaler': 'Sin escalador no hay generación de fotogramas: esta imagen lo apaga. Elige AMD FSR o XeSS en «Más opciones del menú del juego».',
-  'f10.title': 'Más opciones del menú del juego (F10)', 'f10.count': '{n} elegidas', 'f10.reset': 'Todo como en el menú del juego',
-  'f10.note': 'Lo que dejes «como en el menú del juego» no se toca. Lo que elijas aquí se aplica en cada arranque; dentro del juego F10 puede cambiarlo para esa partida.',
-  'f10.g.picture': 'Pantalla', 'f10.g.upscaling': 'Escalado', 'f10.g.latency': 'Latencia', 'f10.g.performance': 'Rendimiento', 'f10.g.detail': 'Texturas y detalle',
-  'f10.g.rt': 'Ray tracing', 'f10.g.effects': 'Efectos de imagen', 'f10.g.game': 'Juego', 'f10.g.other': 'Otros', 'f10.g.controller': 'Mando DualSense',
-  'f10.k.resolution': 'Resolución', 'f10.k.display_mode': 'Ventana', 'f10.k.vsync': 'V-Sync', 'f10.k.frame_rate': 'Límite de FPS', 'f10.k.exposure': 'Exposición (EV)', 'f10.k.gamma': 'Gamma (15 = la del juego)',
-  'f10.k.upscaler': 'Escalador', 'f10.k.upscaler_mode': 'Modo del escalador', 'f10.k.upscaler_sharpening': 'Nitidez del escalador', 'f10.k.fsr_version': 'Versión de AMD FSR', 'f10.k.upscaler_sharpener': 'Filtro de nitidez con DLSS', 'f10.k.ray_reconstruction': 'Ray Reconstruction', 'f10.k.dlss_preset': 'Preset de DLSS',
-  'f10.k.antilag2': 'AMD Anti-Lag 2', 'f10.k.antilag2_max_fps': 'Límite de FPS de Anti-Lag 2', 'f10.k.reflex': 'NVIDIA Reflex',
-  'f10.k.fps_mode': 'Modo FPS', 'f10.k.crowd_density': 'Cantidad de gente', 'f10.k.traffic_density': 'Cantidad de tráfico', 'f10.k.draw_scale': 'Distancia de dibujado',
-  'f10.k.texture_detail': 'Detalle de texturas', 'f10.k.anisotropy': 'Filtrado anisotrópico', 'f10.k.lod_scale': 'Distancia del detalle de objetos',
-  'f10.k.ray_tracing': 'Nivel de ray tracing', 'f10.k.rt_directional_shadows': 'Sombras del sol con RT', 'f10.k.rt_local_shadows': 'Sombras de luces con RT',
-  'f10.k.motion_blur': 'Desenfoque de movimiento', 'f10.k.depth_of_field': 'Profundidad de campo', 'f10.k.vignette': 'Viñeta', 'f10.k.aim_vignette': 'Viñeta al apuntar o ir rápido', 'f10.k.dark_edges': 'Bordes oscuros', 'f10.k.heat_haze': 'Calima',
-  'f10.k.first_person': 'Primera persona', 'f10.k.first_person_fov': 'Campo de visión en primera persona', 'f10.k.weather_fix': 'Arreglo del clima dinámico',
-  'f10.k.language': 'Idioma del menú F10', 'f10.k.discord_presence': 'Presencia en Discord', 'f10.k.panel_scale': 'Tamaño del panel F9',
-  'f10.k.ds_triggers': 'Gatillos adaptativos', 'f10.k.ds_haptics': 'Vibración háptica', 'f10.k.ds_lightbar': 'Barra de luz', 'f10.k.ds_strength_left': 'Fuerza del gatillo izquierdo', 'f10.k.ds_strength_right': 'Fuerza del gatillo derecho',
-  'f10.n.resolution': 'Manda sobre «Imagen». Al cambiarla se preparan los pipelines otra vez.', 'f10.n.upscaler_mode': 'Sustituye a «Calidad de imagen».', 'f10.n.antilag2': 'En las pruebas (V1.4) costó algo de FPS.',
-  'f10.n.fps_mode': 'Activado: 60 % de gente y coches y efectos más baratos. Máximo: cerca del 40 %.', 'f10.n.dark_edges': 'Experimental: si salen cuadrados, vuelve a activarlo.', 'f10.n.first_person': 'F7 también la cambia. Solo con el juego 1.0.2.1.',
-  'f10.v.off': 'Apagado', 'f10.v.on': 'Activado', 'f10.v.borderless': 'Sin bordes (pantalla completa)', 'f10.v.windowed': 'En ventana', 'f10.v.unlimited': 'Sin límite',
-  'f10.v.fsr': 'AMD FSR', 'f10.v.xess': 'Intel XeSS', 'f10.v.dlss': 'NVIDIA DLSS', 'f10.v.upscaler.off': 'El del juego (TAAU)', 'f10.v.native': 'Nativo', 'f10.v.ultra quality': 'Ultra calidad', 'f10.v.quality': 'Calidad', 'f10.v.balanced': 'Equilibrado', 'f10.v.performance': 'Rendimiento', 'f10.v.ultra performance': 'Ultra rendimiento',
-  'f10.v.rcas': 'AMD RCAS', 'f10.v.cas': 'AMD CAS', 'f10.v.boost': 'Activado + Boost', 'f10.v.max': 'Máximo', 'f10.v.full': 'Completo', 'f10.v.lite': 'Ligero', 'f10.v.1 level down': '1 nivel menos', 'f10.v.2 levels down': '2 niveles menos',
-  'f10.v.low': 'Bajo', 'f10.v.medium': 'Medio', 'f10.v.high': 'Alto', 'f10.v.ultra': 'Ultra', 'f10.v.auto': 'Automático', 'f10.v.strong': 'Fuerte', 'f10.v.weak': 'Suave',
-  'f10.v.blue': 'Azul', 'f10.v.red': 'Rojo', 'f10.v.amber': 'Ámbar', 'f10.v.magenta': 'Magenta', 'f10.v.white': 'Blanco', 'f10.v.en': 'English', 'f10.v.es': 'Español',
-});
 Object.assign(STRINGS.en, {
   'ownedAddons.label': 'I own the Ultimate Edition content',
   'ownedAddons.note': 'Compatibility for legitimately purchased content only. This is your declaration; it does not verify purchases or accounts.',
@@ -290,7 +150,7 @@ Object.assign(STRINGS.en, {
   'f10.k.ray_tracing': 'Ray tracing level', 'f10.k.rt_directional_shadows': 'Ray-traced sun shadows', 'f10.k.rt_local_shadows': 'Ray-traced local shadows',
   'f10.k.motion_blur': 'Motion blur', 'f10.k.depth_of_field': 'Depth of field', 'f10.k.vignette': 'Vignette', 'f10.k.aim_vignette': 'Aim and speed vignette', 'f10.k.dark_edges': 'Dark screen edges', 'f10.k.heat_haze': 'Heat haze',
   'f10.k.first_person': 'First-person view', 'f10.k.first_person_fov': 'First-person field of view', 'f10.k.weather_fix': 'Dynamic weather fix',
-  'f10.k.language': 'F10 menu language', 'f10.k.discord_presence': 'Discord presence', 'f10.k.panel_scale': 'F9 overlay size',
+  'f10.k.discord_presence': 'Discord presence', 'f10.k.panel_scale': 'F9 overlay size',
   'f10.k.ds_triggers': 'Adaptive triggers', 'f10.k.ds_haptics': 'Haptics', 'f10.k.ds_lightbar': 'Lightbar', 'f10.k.ds_strength_left': 'Left trigger strength', 'f10.k.ds_strength_right': 'Right trigger strength',
   'f10.n.resolution': 'Wins over \u201cPicture\u201d. Changing it prepares pipelines again.', 'f10.n.upscaler_mode': 'Takes the place of \u201cImage quality\u201d.', 'f10.n.antilag2': 'It cost some FPS in testing (V1.4).',
   'f10.n.fps_mode': 'On: 60% of people and cars and cheaper effects. Max: about 40%.', 'f10.n.dark_edges': 'Experimental: if square blocks show, turn it back on.', 'f10.n.first_person': 'F7 also toggles it. Game 1.0.2.1 only.',
@@ -298,55 +158,11 @@ Object.assign(STRINGS.en, {
   'f10.v.fsr': 'AMD FSR', 'f10.v.xess': 'Intel XeSS', 'f10.v.dlss': 'NVIDIA DLSS', 'f10.v.upscaler.off': 'The game\u2019s (TAAU)', 'f10.v.native': 'Native', 'f10.v.ultra quality': 'Ultra quality', 'f10.v.quality': 'Quality', 'f10.v.balanced': 'Balanced', 'f10.v.performance': 'Performance', 'f10.v.ultra performance': 'Ultra performance',
   'f10.v.rcas': 'AMD RCAS', 'f10.v.cas': 'AMD CAS', 'f10.v.boost': 'On + Boost', 'f10.v.max': 'Max', 'f10.v.full': 'Full', 'f10.v.lite': 'Lite', 'f10.v.1 level down': '1 level down', 'f10.v.2 levels down': '2 levels down',
   'f10.v.low': 'Low', 'f10.v.medium': 'Medium', 'f10.v.high': 'High', 'f10.v.ultra': 'Ultra', 'f10.v.auto': 'Automatic', 'f10.v.strong': 'Strong', 'f10.v.weak': 'Weak',
-  'f10.v.blue': 'Blue', 'f10.v.red': 'Red', 'f10.v.amber': 'Amber', 'f10.v.magenta': 'Magenta', 'f10.v.white': 'White', 'f10.v.en': 'English', 'f10.v.es': 'Español',
+  'f10.v.blue': 'Blue', 'f10.v.red': 'Red', 'f10.v.amber': 'Amber', 'f10.v.magenta': 'Magenta', 'f10.v.white': 'White',
 });
 
-// The launcher's own messages come in English; the ones a player meets, in Spanish too.
-const ERRORS_ES = [
-  ['no saved game of this game was found there (folders named SARC0001~... and so on)', 'ahí no hay partidas de este juego (carpetas llamadas SARC0001~… y similares)'],
-  ['that is too big to be a saved game of this game: nothing was imported', 'es demasiado grande para ser una partida de este juego: no se importó nada'],
-  ['the zip holds a name that leaves its folder: nothing was imported', 'el zip tiene una ruta que sale de su carpeta: no se importó nada'],
-  ['the zip holds a link: nothing was imported', 'el zip tiene un enlace: no se importó nada'],
-  ['the saved game holds a link: nothing was imported', 'la partida tiene un enlace: no se importó nada'],
-  ['the zip is damaged: nothing was imported', 'el zip está dañado: no se importó nada'],
-  ['not a zip file the launcher can read', 'no es un zip que el launcher pueda leer'],
-  ["choose a folder outside the launcher's copies", 'elige una carpeta fuera de las copias del launcher'],
-  ['choose a folder or a .zip file', 'elige una carpeta o un archivo .zip'],
-  ['that file or folder is not there', 'ese archivo o carpeta no existe'],
-  ['the import failed, nothing was changed', 'la importación falló, no se cambió nada'],
-  ['a DLL is missing: install Microsoft Visual C++ 2015-2022 x64 and try again', 'falta una DLL: instala Microsoft Visual C++ 2015-2022 x64 y vuelve a probar'],
-  ['a system DLL is too old: update Windows and the graphics driver', 'una DLL del sistema es antigua: actualiza Windows y el driver de la gráfica'],
-  ['this processor does not have an instruction this version uses: choose a build for your processor', 'tu procesador no tiene una instrucción que usa esta versión: hace falta una compilada para él'],
-  ['the preparation crashed (often the graphics driver): update the driver and try again', 'la preparación se cerró de golpe (a menudo es el driver de la gráfica): actualízalo y vuelve a probar'],
-  ['Windows ran out of memory: close other programs or enlarge the page file', 'Windows se quedó sin memoria: cierra programas o amplía el archivo de paginación'],
-  ['the preparation stopped itself after an internal error', 'la preparación se paró por un error interno'],
-  ['the preparation reported an error: its log says which', 'la preparación dio un error: su registro dice cuál'],
-  ['the preparation failed', 'la preparación falló'],
-  ['What was finished is kept.', 'Lo ya hecho se conserva.'],
-  ['close the game before preparing', 'cierra el juego antes de preparar'],
-  ['close the game before changing the saved games', 'cierra el juego antes de cambiar las partidas'],
-  ['there are no saved games yet', 'todavía no hay partidas guardadas'],
-  ['the name of the copy is not valid', 'el nombre de la copia no es válido'],
-  ['the copy failed, nothing was changed', 'la copia falló, no se cambió nada'],
-  ['close the game first', 'cierra antes el juego y la preparación'],
-  ['close the game (or wait for the preparation) before installing or removing a version', 'cierra el juego primero (o espera a que acabe la preparación) antes de instalar o quitar una versión'],
-  ['the game folder does not exist', 'esa carpeta del juego no existe'],
-  ["this version takes these settings only in the game's F1 menu", 'esta versión solo toma estos ajustes en el menú del propio juego (F1)'],
-  ['the game is already running', 'el juego ya está abierto: ciérralo antes de arrancarlo otra vez'],
-  ['no newer launcher', 'no hay un launcher más nuevo'],
-  // Launcher 1.4.0: NVIDIA's DLSS files and driver profile.
-  ["is not NVIDIA's expected file (size or SHA-256): nothing was installed", 'no es el archivo esperado de NVIDIA (tamaño o SHA-256): no se instaló nada'],
-  ["NVIDIA's archive has no ", 'el paquete de NVIDIA no trae '],
-  ["NVIDIA's download answered ", 'la descarga de NVIDIA respondió '],
-  ['unexpected download address', 'dirección de descarga inesperada: no se descargó nada'],
-  ['the dlss folder is in use: ', 'la carpeta dlss está en uso (cierra el juego): '],
-  ['this version has no nv-profile', 'esta versión no trae nv-profile'],
-  ['nv-profile ended with code ', 'nv-profile terminó con el código '],
-  ['invalid graphics card', 'gráfica no válida'],
-  ["the download does not match GTAHub's SHA-256: nothing was changed", 'la descarga no coincide con el SHA-256 de GTAHub: no se cambió nada'],
-  ['unexpected download', 'la descarga no es la esperada: no se cambió nada'],
-];
-const errText = (e) => (lang === 'es' ? ERRORS_ES.reduce((s, [en, es]) => s.replace(en, es), String(e)) : String(e));
+// Display the launcher's English messages without translation.
+const errText = (e) => String(e);
 
 let state = null;
 let releases = [];
@@ -357,7 +173,6 @@ function applyLang() {
   document.documentElement.lang = lang;
   $$('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
   $$('[data-i18n-ph]').forEach((el) => { el.placeholder = t(el.dataset.i18nPh); });
-  $$('.lang button').forEach((b) => { b.classList.toggle('active', b.dataset.lang === lang); b.setAttribute('aria-pressed', String(b.dataset.lang === lang)); });
   renderChecks(); renderReleases(); renderProfiles(); renderAnalysis(); renderPerf(); renderSaves(); renderCache(); renderPreplay(); renderSizes(); renderStorage(); renderGpu(); renderPlayNotes(); renderF10();
 }
 
@@ -461,12 +276,6 @@ function show(view) {
   if (view === 'mods') loadMods();
 }
 
-Object.assign(STRINGS.es, {
-  'pwsh.busy': 'Descargando y verificando PowerShell 7…',
-  'pwsh.retry': 'PowerShell 7 · Reintentar',
-  'pwsh.ready': 'PowerShell 7 está listo.',
-  'pwsh.error': 'No se pudo instalar PowerShell 7. Pulsa Reintentar. ',
-});
 Object.assign(STRINGS.en, {
   'pwsh.busy': 'Downloading and verifying PowerShell 7…',
   'pwsh.retry': 'PowerShell 7 · Retry',
@@ -635,7 +444,7 @@ function renderRtNotes() {
   const has = !!versionSets && versionSets.includes('rt-lite');
   const none = noRtSwitch();
   $('#rt-note').textContent = isV22($('#play-version').value)
-    ? (lang === 'es' ? 'Hasta que toques este interruptor decide el menú del juego (F10); después se aplica al iniciar. La calidad se ajusta en F10.' : 'Until you use this switch the in-game menu (F10) decides; after that it applies at startup. Adjust quality in F10.')
+    ? ('Until you use this switch the in-game menu (F10) decides; after that it applies at startup. Adjust quality in F10.')
     : t('settings.rtnote');
   $('#rt-switch').hidden = none; $('#rt-note').hidden = none;
   $('#play-rt-switch').hidden = none;
@@ -838,7 +647,6 @@ function wire() {
   $$('[data-link]').forEach((b) => { b.onclick = () => invoke('open_link', { which: b.dataset.link }); });
   $('#m-add').onclick = addToSunshine;
   $('#m-refresh').onclick = loadMobile;
-  $$('.lang button').forEach((b) => { b.onclick = () => { lang = b.dataset.lang; try { localStorage.setItem('lang', lang); } catch {} applyLang(); }; });
   $$('.tab').forEach((b) => { b.onclick = () => { filter = b.dataset.filter; $$('.tab').forEach((x) => x.classList.toggle('active', x === b)); renderReleases(); }; });
   $('#btn-refresh').onclick = loadReleases;
   $('#play-picture').onchange = async (e) => {
@@ -981,9 +789,9 @@ function etaText(s) {
 function preparationProgress(p) {
   const label = (message, percent = null) => showPrep(message, percent, p.tag);
   if (p.stage === 'start') return label(t('prep.start'));
-  if (p.stage === 'scanning') return label((lang === 'es' ? 'Buscando shaders · archivos revisados ' : 'Scanning shaders · files checked ') + p.done);
+  if (p.stage === 'scanning') return label(('Scanning shaders · files checked ') + p.done);
   if (p.stage === 'shaders') return label(t('prep.shaders') + p.done);
-  if (p.stage === 'done') return label(lang === 'es' ? 'Preparación completada' : 'Preparation complete', 100);
+  if (p.stage === 'done') return label('Preparation complete', 100);
   if (!['compiling', 'pipelines', 'translating', 'making'].includes(p.stage)) return;
   if (!p.total) return label(t('prep.start'));
   const fraction = Math.min(1, p.done / p.total);
@@ -1406,41 +1214,6 @@ async function findTables(loud) {
 })();
 
 // Launcher 0.2.0: play from the phone (Sunshine + Moonlight).
-Object.assign(STRINGS.es, {
-  "nav.mobile": "Móvil",
-  "m.title": "Jugar en el móvil",
-  "m.check": "Comprobar",
-  "m.intro": "El juego sigue funcionando en este PC y tú lo ves y lo controlas desde el móvil. Se prepara una sola vez, siguiendo estos pasos. Los que ya están hechos se marcan en verde.",
-  "m.sun.h": "Instala Sunshine en este PC",
-  "m.sun.p": "Es gratis y envía la imagen al móvil. Al abrirlo la primera vez te pide crear un usuario y una contraseña: apúntalos, los usarás en el paso 3.",
-  "m.sun.b": "Descargar Sunshine",
-  "m.pad.h": "Activa el mando virtual",
-  "m.pad.p": "Para que los botones del móvil lleguen al juego, Sunshine necesita un driver de mando: ViGEmBus (gratis) o el de Sunshine. Es un driver de Windows: lo instalas tú si quieres. Sin él se ve la imagen, pero el juego no recibe el mando.",
-  "m.pad.b": "Cómo instalarlo",
-  "m.add.h": "Añade el juego a Sunshine",
-  "m.add.p": "Escribe el usuario y la contraseña de Sunshine y pulsa «Añadir». No se guardan en ningún sitio.",
-  "m.add.b": "Añadir",
-  "m.user": "Usuario de Sunshine",
-  "m.pass": "Contraseña de Sunshine",
-  "m.moon.h": "Instala Moonlight en el móvil",
-  "m.moon.p": "En Android o iPhone, busca «Moonlight Game Streaming» en la tienda. Es gratis.",
-  "m.moon.b": "Ver Moonlight",
-  "m.pin.h": "Empareja el móvil",
-  "m.pin.p": "Con el móvil en la misma wifi, abre Moonlight y toca tu PC: te dará un PIN de 4 cifras. Pulsa «Poner el PIN» y escríbelo en la pestaña «PIN» de la página de Sunshine (si el navegador avisa del certificado, es normal: es tu propio PC).",
-  "m.pin.b": "Poner el PIN",
-  "m.go.h": "¡A jugar!",
-  "m.go.p": "En Moonlight toca «BY REZ AMD PORT PC EDITION». El juego se abre solo en el PC, con la versión y los ajustes de «Jugar». Al cerrar el juego, la conexión se corta. Antes, juega una vez en el PC con esa versión para que prepare sus shaders.",
-  "m.fps.h": "¿Quita FPS?",
-  "m.fps.p": "Solo mientras juegas en el móvil: enviar el vídeo cuesta algo. Si no lo usas, el juego va exactamente igual.",
-  "m.touch.h": "Pantalla táctil",
-  "m.touch.p": "Moonlight puede mostrar botones en la pantalla. Sirven para pasear y para los menús; para conducir o apuntar, mejor un mando Bluetooth.",
-  "m.away.h": "Fuera de casa",
-  "m.away.p": "Empieza probando en tu wifi. Para jugar desde fuera hace falta una VPN como Tailscale; no abras puertos del router.",
-  "m.added": "Listo: «BY REZ AMD PORT PC EDITION» ya está en Sunshine.",
-  "mobile.badLogin": "Usuario o contraseña de Sunshine incorrectos.",
-  "mobile.noLogin": "Escribe el usuario y la contraseña de Sunshine.",
-  "mobile.notRunning": "Sunshine no está abierto en este PC (paso 1).",
-});
 Object.assign(STRINGS.en, {
   "nav.mobile": "Phone",
   "m.title": "Play on your phone",
@@ -1500,31 +1273,6 @@ const RECOMMENDED = {
   REZ_MOUSE_SENSITIVITY: '1', REZ_MOUSE_INVERT_Y: '0', REZ_FPS_CAP: '', REZ_DISCORD_PRESENCE: '',
   REZ_KEY_A: '', REZ_KEY_B: '', REZ_KEY_X: '', REZ_KEY_Y: '', REZ_PAD_A: '', REZ_PAD_B: '', REZ_PAD_X: '', REZ_PAD_Y: '',
 };
-Object.assign(STRINGS.es, {
-  'g.picture': 'Imagen', 'g.perf': 'Rendimiento', 'g.input': 'Ratón, teclado y mando', 'g.other': 'Otros',
-  's.cap': 'Límite de FPS (fotogramas reales; la generación de fotogramas muestra el doble)', 'cap.none': 'Sin límite',
-  's.interior': 'Luz en interiores sin luz (la mínima de una habitación sin lámpara ni sol; fuera no cambia nada)',
-  'interior.game': 'La del juego', 'interior.low': 'Baja', 'interior.medium': 'Media', 'interior.high': 'Alta',
-  's.fsrver': 'Versión de AMD FSR (3.1 es más rápida en RX 6000/7000 y algo menos nítida)',
-  'fsrver.auto': 'Automática', 'fsrver.31': '3.1 (más rápida, más suave)', 'fsrver.4': '4 (más nítida)',
-  's.sens': 'Velocidad de la cámara con el ratón', 'sens.05': 'Baja', 'sens.1': 'Normal', 'sens.15': 'Alta', 'sens.2': 'Muy alta', 'sens.3': 'La más rápida',
-  's.invert': 'Invertir el eje Y de la cámara con el ratón',
-  'key.a': 'Teclado: A / confirmar', 'key.b': 'Teclado: B / atrás', 'key.x': 'Teclado: X', 'key.y': 'Teclado: Y',
-  'key.enter': 'Intro (por defecto)', 'key.space': 'Espacio', 'key.back': 'Retroceso (por defecto)', 'key.xdef': 'X (por defecto)', 'key.ydef': 'Y (por defecto)',
-  'pad.a': 'Mando: botón A', 'pad.b': 'Mando: botón B', 'pad.x': 'Mando: botón X', 'pad.y': 'Mando: botón Y',
-  'pad.adef': 'A (por defecto)', 'pad.bdef': 'B (por defecto)', 'pad.xdef': 'X (por defecto)', 'pad.ydef': 'Y (por defecto)',
-  's.skipnote': 'Sin marcar, cada arranque repasa la preparación antes de abrir el juego: con todo ya guardado son unos segundos.',
-  'settings.note': 'Son los mismos ajustes que el menú F1 del juego y el mismo archivo: lo que cambies aquí aparece en F1 y lo que cambies en F1 aparece aquí. Casi todos se aplican en el siguiente arranque.',
-  'settings.version': 'Se muestran los ajustes que acepta la versión elegida: ',
-  'reset.ask': '¿Poner TODOS los ajustes en lo recomendado? También los del ratón, las teclas y el mando elegidos en el menú F1.',
-  'cache.title': 'Shaders y pipelines guardados',
-  'cache.shaders': 'Shaders: {n} guardados', 'cache.pipes': 'Pipelines: {ready} de {known} hechos', 'cache.lib': '{n} en la biblioteca',
-  'cache.last': 'última preparación: {when}', 'cache.rt': ' (ray tracing)',
-  'cache.kept': 'Se guardan en tu PC y se reutilizan en cada arranque y entre versiones; el launcher nunca los borra.',
-  'cache.first': 'Todavía no hay una preparación terminada. La primera prepara todos los shaders del juego y tarda varios minutos: se hace una sola vez y se guarda. Los pipelines se van apuntando mientras juegas y se preparan en el arranque siguiente.',
-  'cache.nopipes': 'Aún no hay pipelines apuntados: se apuntan mientras juegas, y el siguiente arranque los prepara (ese arranque tarda más).',
-  'cache.new': 'Esta versión aún no se ha preparado en este modo: su primer arranque repasa los pipelines ya apuntados. Los shaders traducidos se reutilizan si el traductor de la versión no ha cambiado.',
-});
 Object.assign(STRINGS.en, {
   'g.picture': 'Picture', 'g.perf': 'Performance', 'g.input': 'Mouse, keyboard and gamepad', 'g.other': 'Other',
   's.cap': 'FPS limit (real frames; frame generation shows twice as many)', 'cap.none': 'No limit',
@@ -1581,48 +1329,6 @@ function renderCache() {
   box.append(el('p', 'muted small', notes.join(' ')));
 }
 // Launcher 0.3.0: the checks before PLAY, the last run's FPS screen, the preset by VRAM and RAM, sizes of the caches.
-Object.assign(STRINGS.es, {
-  'pp.title': 'Antes de jugar', 'pp.allok': 'Todo listo para jugar.',
-  'pp.running': 'El juego no está abierto', 'pp.running.block': 'El juego (o una preparación) ya está abierto: ciérralo antes de arrancarlo otra vez.',
-  'pp.folder': 'Carpeta del juego', 'pp.folder.warn': 'La carpeta del juego ya no tiene game_scarlett_master.exe: elígela otra vez en Ajustes.',
-  'pp.ttpf': 'Tabla gráfica del juego (ttdb_graphics.ttpf)', 'pp.ttpf.warn': 'data\\ttdb\\graphics\\ttdb_graphics.ttpf falta o no mide 34.411.776 bytes (bytes: {n}): no es la versión 1.0.2.1 del juego o está incompleta; el juego puede cerrarse o verse mal.',
-  'pp.appdata0': 'appdata0.rpf junto al juego', 'pp.appdata0.warn': 'Falta appdata0.rpf junto a game_scarlett_master.exe: la carpeta del juego está incompleta y el juego puede cerrarse al arrancar.',
-  'pp.disk': 'Espacio libre en el disco de las cachés: {n} GB', 'pp.disk.warn': 'Quedan {n} GB libres en el disco de las cachés (menos de 10): la preparación de shaders y la memoria virtual de Windows necesitan sitio. Libera espacio.',
-  'pp.ram': 'Memoria RAM libre: {n} GB', 'pp.ram.warn': 'Solo hay {n} GB de RAM libres (menos de 6): el juego reserva entre 9 y 12 GB. Cierra el navegador y otros programas antes de jugar.',
-  'pp.commit': 'Memoria que Windows aún puede reservar: {n} GB', 'pp.commit.warn': 'Windows solo puede reservar {n} GB más (menos de 8) y el juego reserva entre 9 y 12 GB: puede cerrarse por falta de memoria. Cierra programas o deja que Windows gestione el archivo de paginación.',
-  'pp.prepared': 'Versión preparada', 'pp.prepared.info': 'Esta versión aún no está preparada en este modo: el arranque prepara primero los shaders y tarda unos minutos (se hace una vez y se guarda).',
-  'pp.driver': 'Driver de la gráfica', 'pp.driver.warn': 'Windows no encuentra una gráfica con su driver (solo el adaptador básico): instala el driver de tu gráfica (AMD Software: Adrenalin Edition, o el de NVIDIA o Intel).',
-  'pp.unknown': 'no se pudo comprobar',
-  'last.button': 'Última partida: FPS', 'last.title': 'Última partida', 'last.loading': 'Leyendo el registro de la partida…',
-  'last.none': 'Todavía no hay ningún registro de partida: juega y, al cerrar el juego, aparece aquí.',
-  'last.when': 'Terminó', 'last.length': 'Duración', 'last.min': ' min', 'last.setup': 'Imagen y modo',
-  'last.all': 'FPS reales (mediana de todo lo jugado)', 'last.world': 'En el mundo abierto', 'last.light': 'En escenas ligeras (cinemáticas, interiores)',
-  'last.low': 'Momentos lentos (9 de cada 10 ventanas van por encima)', 'last.long': 'Fotogramas de más de 100 ms (tirones)', 'last.errors': 'Líneas de ERROR en el registro', 'last.warnings': 'Avisos (WARN)',
-  'last.share': '{n} % del tiempo', 'last.breakdown': 'Desglose', 'last.compare': 'Comparada con la partida anterior ({when})',
-  'last.better': 'Mejor que la anterior', 'last.worse': 'Peor que la anterior', 'last.same': 'Igual que la anterior (menos de un 3 % de diferencia)',
-  'last.noprev': 'No hay una partida anterior jugada con la que comparar.',
-  'last.differs': 'Ojo: la partida anterior usó otra imagen u otro modo ({what}), así que la comparación no es justa.',
-  'last.live': 'El juego está abierto: estas cifras son de la partida en curso y pueden estar incompletas.',
-  'last.real': 'FPS reales: los que dibuja el juego. La generación de fotogramas muestra el doble en pantalla.',
-  'last.before': 'antes {v}',
-  'tier.16': 'Perfil recomendado: gráfica de 16 GB o más ({vram} GB). Es la clase del PC de pruebas: los ajustes por defecto.',
-  'tier.12': 'Perfil recomendado: gráfica de 12 GB ({vram} GB). La misma imagen que por defecto.',
-  'tier.8': 'Perfil recomendado: gráfica de 8 GB ({vram} GB). La misma imagen, con más VRAM libre para que no haya tirones.',
-  'tier.low': 'Perfil recomendado: gráfica de menos de 8 GB ({vram} GB). FSR más ligero y menos espacio para texturas; no es el tamaño para el que está hecho el port.',
-  'pc.apply': 'Aplicar este perfil',
-  'pc.unmeasured': 'Es una recomendación, no una medida: el port solo se ha probado en un Ryzen 5 3600X con RX 9060 XT de 16 GB y 48 GB de RAM. En otras gráficas no hay cifras todavía; si algo va peor, vuelve a «Recomendado» en Ajustes. Solo cambia la imagen, FSR, generación de fotogramas, filtrado y el espacio para texturas.',
-  'note.ram.16': 'Tienes {ram} GB de RAM: el juego reserva entre 9 y 12 GB. Con 16 GB o menos cierra el navegador y otros programas antes de jugar, y deja que Windows gestione el archivo de paginación; puede haber tirones y cierres.',
-  'note.ram.32': 'Tienes {ram} GB de RAM: suficiente, pero el juego reserva entre 9 y 12 GB. Si tienes el navegador con muchas pestañas u otros programas grandes, ciérralos. (El PC de pruebas tiene 48 GB.)',
-  'note.try.x': 'Tienes {cores} núcleos y {vram} GB de VRAM, más que el PC de pruebas: puedes probar la imagen «1440p (escena 1080p) + AMD FSR» en Jugar. No está medido en tu PC; si va peor, vuelve a Series S + FSR.',
-  'why.room.full': '80 % de la VRAM para texturas, el valor por defecto (medido con 16 GB).',
-  'clean.note': 'Solo lo que se puede borrar con seguridad: versiones no elegidas, descargas a medias, registros de más de 30 días y marcas de preparación de versiones que ya no están. Nunca las partidas guardadas, los ajustes ni las cachés de shaders. No se puede borrar con el juego abierto.',
-  'kind.marks': 'marcas de preparación de versiones que ya no están instaladas',
-  'size.title': 'Cuánto ocupa cada cosa', 'size.scan': 'Medir', 'size.measuring': 'Midiendo… (con muchos shaders tarda un poco)',
-  'size.note': 'Las cachés de shaders y pipelines son comunes a todas las versiones y no llevan el nombre de la versión: el launcher no puede saber con certeza cuáles son de una versión que ya no tienes, así que las muestra y no las borra.',
-  'size.shaders': 'Shaders traducidos', 'size.pipelines': 'Pipelines', 'size.images': 'Programa del juego preparado', 'size.logs': 'Registros', 'size.versions': 'Versiones instaladas',
-  'size.saves': 'Partidas guardadas', 'size.copies': 'Copias de partidas',
-  'size.shared': 'se conserva', 'size.list': 'ver la lista de arriba', 'size.never': 'nunca se borra', 'size.files': '{n} archivos', 'size.total': 'Total',
-});
 Object.assign(STRINGS.en, {
   'pp.title': 'Before you play', 'pp.allok': 'Everything is ready to play.',
   'pp.running': 'The game is not open', 'pp.running.block': 'The game (or a preparation) is already running: close it before starting it again.',
@@ -1770,35 +1476,6 @@ function renderSizes() {
 }
 // Launcher 0.4.0: versions from beta.23 (their program carries the BCPack tables and makes its
 // pipelines in the game at the first start) and the screen of a start that failed early.
-Object.assign(STRINGS.es, {
-  'own.note': 'Esta versión lleva las tablas de texturas dentro y crea sus pipelines en el juego. Las opciones de imagen (FSR, DLSS, generación de fotogramas, límite de FPS) están en el menú del propio juego y se guardan junto a tus partidas; aquí cuenta la consola (Series S o X) de la imagen elegida.',
-  'cache.ingame': 'Pipelines creados y guardados por el juego: {mb} (última vez: {when})',
-  'cache.ingame.first': 'Todavía no hay pipelines guardados: la primera partida los crea todos antes de que el juego responda (espera a que termine la cuenta de arriba; tarda unos minutos y se hace una sola vez).',
-  'size.engine': 'Shaders y pipelines (beta23 en adelante)',
-  'pp.firststart': 'Pipelines creados', 'pp.firststart.info': 'La primera partida con esta versión crea todos los pipelines antes de que el juego responda: espera a que termine la cuenta de arriba (unos minutos, una sola vez).',
-  'pp.dlls': 'DLL de la versión completas', 'pp.dlls.warn': 'Faltan DLL de esta versión: {files}. El juego puede no arrancar: desinstálala e instálala de nuevo (y revisa si el antivirus las ha apartado).',
-  'pp.dlls.ask': 'Faltan DLL: {files}. Lo normal es que el juego no arranque; reinstala la versión. ¿Intentar jugar igualmente?',
-  'fail.title': 'La partida con {tag} se cerró con un error antes de empezar',
-  'fail.code': '(código {code})',
-  'fail.dll': 'Falta una DLL: instala Microsoft Visual C++ 2015-2022 x64 y vuelve a probar.',
-  'fail.olddll': 'Una DLL del sistema es demasiado antigua: actualiza Windows y el driver de la gráfica.',
-  'fail.cpu': 'Este procesador no tiene una instrucción que usa esta versión: elige la compilación para tu procesador.',
-  'fail.crash': 'El programa se cerró de golpe (a menudo el driver de la gráfica): actualiza el driver y vuelve a probar.',
-  'fail.memory': 'Windows se quedó sin memoria: cierra programas o agranda el archivo de paginación.',
-  'fail.internal': 'El programa se detuvo tras un error interno.',
-  'fail.error': 'El arranque informó de un error: las líneas de abajo dicen cuál.',
-  'fail.other': 'El arranque terminó con un error: las líneas de abajo dicen cuál.',
-  'fail.nothing': 'El arranque no dejó nada escrito.',
-  'fail.src.script': 'Arranque', 'fail.src.log': 'Registro del juego (final)', 'fail.src.console': 'Consola del juego (final)',
-  'fail.help': 'Si no sabes qué hacer, copia estas líneas y pásalas en Discord.',
-  'cap.own': 'Límite de FPS: en esta versión se elige en el menú del propio juego (F1).',
-  's.intro': 'Saltar intro', 's.intronote': 'Desde la beta23: el juego empieza sin la intro. Apagado por defecto.',
-  // Launcher 1.3.0: versions (V1.7, V1.8) whose start never reads the settings file.
-  'f1.own': 'En esta versión la imagen, AMD FSR, la generación de fotogramas, el filtrado, el ratón, el teclado, el mando y Discord se eligen en el menú del propio juego (F1) y se guardan junto a tus partidas.',
-  // V1.8 on: the Play page's switches go over the F1 menu.
-  'f1.own.switches': 'En esta versión la imagen, AMD FSR, el filtrado, el ratón, el teclado, el mando y Discord se eligen en el menú del propio juego (F1) y se guardan junto a tus partidas, salvo la generación de fotogramas, el HDR y la calidad de imagen de la página Jugar, que mandan sobre el F1.',
-  'profile.own': 'En esta versión los perfiles no cambian nada: todo se elige en el menú del propio juego (F1).',
-});
 Object.assign(STRINGS.en, {
   'own.note': "This version carries the texture tables inside it and makes its pipelines in the game. The picture options (FSR, DLSS, frame generation, FPS cap) are in the game's own menu and are kept beside your saved games; here the console (Series S or X) of the chosen picture is what counts.",
   'cache.ingame': 'Pipelines made and kept by the game: {mb} (last time: {when})',
@@ -1827,36 +1504,14 @@ Object.assign(STRINGS.en, {
   'profile.own': "In this version profiles change nothing: everything is chosen in the game's own menu (F1).",
 });
 
-Object.assign(STRINGS.es, {
-  'pp.gpu': 'Tarjeta gráfica compatible (shaders de malla)',
-  'pp.gpu.warn': 'Tu GPU no es compatible: mínimo RX 6000 (RDNA2). Las RX 5000 (RDNA1) y las tarjetas sin mesh shaders no pueden mover este motor; el juego puede no arrancar o cerrarse.',
-  'pp.gpu.ask': 'Tu GPU no es compatible: mínimo RX 6000 (RDNA2). El juego puede no arrancar o cerrarse. ¿Jugar de todos modos?',
-});
 Object.assign(STRINGS.en, {
   'pp.gpu': 'Supported graphics card (mesh shaders)',
   'pp.gpu.warn': 'Your GPU is not supported: RX 6000 (RDNA2) minimum. RX 5000 (RDNA1) and cards without mesh shaders cannot run this engine; the game may not start or may close.',
   'pp.gpu.ask': 'Your GPU is not supported: RX 6000 (RDNA2) minimum. The game may not start or may close. Play anyway?',
 });
-Object.assign(STRINGS.es, {
-  'nav.mods': 'Mods', 'mods.title': 'Mods', 'mods.menu': 'Menú de mods (modo historia)',
-  'mods.intro': 'Opcional y apagado por defecto. ReZ Menu (con estilo ReZ, español/inglés y teclas que no chocan con el motor). El launcher usa el menú incluido en V2.4, comprueba su SHA-256 y pone en el juego solo el elegido al pulsar Jugar. Se abre con F2.',
-  'mods.warn': 'Aviso: solo modo historia, bajo tu responsabilidad, nunca online. Un trainer puede afectar a tus partidas guardadas: haz una copia (página Partidas) antes de usarlo.',
-  'mods.choice': 'Menú en el juego', 'mods.off.name': 'Apagado',
-  'mods.install': 'Instalar / actualizar', 'mods.uninstall': 'Desinstalar',
-  'mods.none': 'No instalado.', 'mods.state': '{tag} instalado (SHA-256 {sha}…).',
-  'mods.on': 'En el juego: {name}, se abre con {key}.', 'mods.offnow': 'Apagado: el juego empieza sin menú de mods.',
-  'mods.local': 'Prueba local: ReZ Menu se instala desde el zip de REZ_REZ_MENU_ZIP.',
-  'mods.ready': 'Listo para instalar: {ver} viene con tu versión del juego (sin internet).',
-  'mods.working': 'Descargando y comprobando…', 'mods.done': '{name} instalado, comprobado y elegido.',
-  'mods.needinstall': 'Instala {name} primero.',
-  'mods.bogdy.by': 'de ReZ (MIT)',
-  'mods.credits': 'Créditos y licencias',
-  'mods.credits.p': 'Los créditos y las licencias de terceros están en el archivo NOTICE.md junto al launcher y en «Ver licencias».',
-  'mods.lic.bogdy': 'Ver licencias (ReZ Menu)',
-});
 Object.assign(STRINGS.en, {
   'nav.mods': 'Mods', 'mods.title': 'Mods', 'mods.menu': 'Mod menu (story mode)',
-  'mods.intro': "Optional and off by default. ReZ Menu (with the ReZ look, Spanish/English and keys that don't clash with the engine). The launcher uses the menu included in V2.4, checks its SHA-256 and puts only the chosen one in the game when you press Play. Opens with F2.",
+  'mods.intro': "Optional and off by default. ReZ Menu (with the ReZ look, keys that don't clash with the engine). The launcher uses the menu included in V2.4, checks its SHA-256 and puts only the chosen one in the game when you press Play. Opens with F2.",
   'mods.warn': 'Warning: story mode only, at your own risk, never online. A trainer can affect your saved games: back them up (Saves page) before using it.',
   'mods.choice': 'Menu in the game', 'mods.off.name': 'Off',
   'mods.install': 'Install / update', 'mods.uninstall': 'Uninstall',
@@ -1895,7 +1550,6 @@ async function loadMods() {
   loadWebMods();
 }
 // Local entries from the retired community catalog.
-Object.assign(STRINGS.es, { 'wm.title': 'Mods de la comunidad', 'wm.intro': 'El catálogo de la comunidad ya no está disponible.', 'wm.warn': 'Son programas de terceros, no míos: mira su código antes de usarlos. No están probados en ReZ-AMD salvo que lo ponga.', 'wm.refresh': 'Actualizar lista', 'wm.site': 'Abrir la web', 'wm.download': 'Descargar', 'wm.update': 'Actualizar', 'wm.open': 'Abrir carpeta', 'wm.remove': 'Quitar', 'wm.source': 'Código', 'wm.installed': 'Descargado: {tag}', 'wm.works': 'Funciona en: {list}', 'wm.offline': 'sin conexión: copia guardada', 'wm.updated': 'actualizada {when}', 'wm.empty': 'No hay mods en la lista.', 'wm.done': '{name} descargado.' });
 Object.assign(STRINGS.en, { 'wm.title': 'Community mods', 'wm.intro': "The community catalog is no longer available.", 'wm.warn': 'These are third-party programs, not mine: read their code before using them. Not tested on ReZ-AMD unless it says so.', 'wm.refresh': 'Refresh list', 'wm.site': 'Open the site', 'wm.download': 'Download', 'wm.update': 'Update', 'wm.open': 'Open folder', 'wm.remove': 'Remove', 'wm.source': 'Source', 'wm.installed': 'Downloaded: {tag}', 'wm.works': 'Works on: {list}', 'wm.offline': 'offline: saved copy', 'wm.updated': 'updated {when}', 'wm.empty': 'No mods in the list.', 'wm.done': '{name} downloaded.' });
 async function loadWebMods() {
   const box = $('#wm-list'); if (!box) return;
@@ -1948,7 +1602,6 @@ for (const r of document.querySelectorAll('input[name="mods-choice"]')) {
   };
 }
 // After a download: the new version's pipelines made in the background (Play stops it).
-Object.assign(STRINGS.es, { 'bg.translating': 'Shaders de {tag} en segundo plano: {done} de {total}', 'bg.making': 'Pipelines de {tag} en segundo plano: {done} de {total}', 'bg.done': 'Pipelines de la nueva versión preparados.' });
 Object.assign(STRINGS.en, { 'bg.translating': 'Shaders for {tag} in the background: {done} of {total}', 'bg.making': 'Pipelines for {tag} in the background: {done} of {total}', 'bg.done': "The new version's pipelines are ready." });
 let backgroundPrep = false;
 T.event.listen('bg-prepare-progress', ({ payload }) => {
@@ -1969,33 +1622,6 @@ T.event.listen('bg-prepare-end', ({ payload: why }) => {
 
 // Launcher 1.1.0: Storage. Where the game keeps its caches, saved games and F1 settings, how much
 // each takes (measured in the background) and the safe things to do with them.
-Object.assign(STRINGS.es, {
-  'nav.storage': 'Almacenamiento', 'st.title': 'Almacenamiento', 'st.measure': 'Medir otra vez',
-  'st.note': 'Todo está en tu PC, en %LOCALAPPDATA%\\ReZ. Los tamaños se miden en segundo plano.',
-  'st.move': 'Cambiar carpeta de caché…',
-  'st.usual': 'Usar la carpeta de siempre',
-  'st.purge': 'Borrar todos los shaders y pipelines',
-  'st.driver': 'Borrar también la caché de la gráfica (AMD / DirectX): la usan todos tus juegos',
-  'st.moved': 'Carpeta de caché guardada. La anterior se queda donde estaba; el siguiente arranque vuelve a preparar (cerca de una hora o más).',
-  'st.askpurge': '¿Borrar TODOS los shaders y pipelines? El siguiente arranque tiene que prepararlos otra vez (cerca de una hora o más). Partidas y ajustes no se tocan.',
-  'st.purged': 'Borrado: {size} liberados',
-  'st.caches': 'Caché del juego',
-  'st.cachenote': 'Shaders traducidos, pipelines y texturas descomprimidas. Borrarla libera espacio o arregla una caché dañada; tus partidas y ajustes no se tocan. El siguiente arranque vuelve a preparar los shaders y tarda bastante más (una sola vez).',
-  'st.c.engine': 'Shaders, pipelines y texturas (V1 y beta23 en adelante)', 'st.c.preload': 'Shaders y pipelines de las betas anteriores a la beta23', 'st.c.old': 'Caché de las primeras betas',
-  'st.saves': 'Partidas guardadas',
-  'st.savesnote': 'Las partidas (saves) y el almacenamiento local del juego (storage). El launcher nunca las borra: al restaurar, primero hace una copia de las actuales y las aparta.',
-  'st.settings': 'Archivo de ajustes (menú F1)',
-  'st.backupdir': 'Carpeta de copias de seguridad', 'st.default': 'Predeterminada',
-  'st.open': 'Abrir carpeta', 'st.delete': 'Borrar', 'st.backup': 'Hacer copia ahora', 'st.restore': 'Restaurar copia…', 'st.openbackups': 'Abrir copias',
-  'st.measuring': 'midiendo…', 'st.missing': 'no existe (todavía)', 'st.files': '{n} archivos', 'st.modified': 'última modificación: {when}',
-  'st.askDelete': '¿Borrar «{what}» ({size})?\n\nEl juego tiene que estar cerrado. Tus partidas y ajustes no se tocan. El siguiente arranque volverá a preparar los shaders y tardará bastante más (una sola vez).',
-  'st.deleted': 'Caché borrada: {size} liberados. El siguiente arranque prepara los shaders otra vez.',
-  'st.backedup': 'Copia guardada: {path}',
-  'st.askRestore': '¿Restaurar las partidas de «{file}»?\n\nEl juego tiene que estar cerrado. Antes se hace una copia de tus partidas actuales en la carpeta de copias, y se apartan (no se borran).',
-  'st.restored': 'Partidas restauradas. Copia de las anteriores: {path}', 'st.restoredNone': 'Partidas restauradas.',
-  'st.pickzip': 'Elige una copia de partidas (.zip)',
-  'pre.cpu3': 'Esta versión está compilada para x86-64-v3 (AVX2, BMI2, FMA: Ryzen e Intel desde Haswell) y tu procesador no tiene todas esas instrucciones: lo normal es que se cierre al arrancar. ¿Continuar de todos modos?',
-});
 Object.assign(STRINGS.en, {
   'nav.storage': 'Storage', 'st.title': 'Storage', 'st.measure': 'Measure again',
   'st.note': 'Everything is on your PC, in %LOCALAPPDATA%\\ReZ. Sizes are measured in the background.',
@@ -2023,17 +1649,6 @@ Object.assign(STRINGS.en, {
   'st.pickzip': 'Choose a saved games backup (.zip)',
   'pre.cpu3': 'This version is built for x86-64-v3 (AVX2, BMI2, FMA: Ryzen and Intel from Haswell on) and your processor lacks some of those instructions: it will most likely close at start. Continue anyway?',
 });
-ERRORS_ES.push(
-  ['a shader preparation is running: wait for it or cancel it first', 'hay una preparación de shaders en marcha: espera a que acabe o cancélala'],
-  ['that cache is a link to another folder: delete it by hand', 'esa caché es un enlace a otra carpeta: bórrala a mano'],
-  ['could not delete everything (a file may be in use)', 'no se pudo borrar todo (algún archivo está en uso)'],
-  ['that file is not a backup of saved games made by the launcher (no saves folder inside)', 'ese archivo no es una copia de partidas del launcher (no tiene carpeta saves)'],
-  ['that backup holds no saved game of this game', 'esa copia no tiene partidas de este juego'],
-  ['the backup could not be written', 'no se pudo escribir la copia'],
-  ['cannot make the backup folder', 'no se puede crear la carpeta de copias'],
-  ['could not move the current saves aside', 'no se pudieron apartar las partidas actuales'],
-  ['could not put the backup\'s saves in place', 'no se pudo poner en su sitio la copia'],
-);
 var storageState = null; var storageMeasuring = false;
 const backupDir = () => { try { return localStorage.getItem('backupDir') || ''; } catch { return ''; } };
 const size = (b) => (b == null ? '' : b >= 1073741824 ? `${(b / 1073741824).toFixed(2)} GB` : b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.ceil(b / 1024)} KB`);
@@ -2156,32 +1771,6 @@ $('#st-backup-default').onclick = () => { try { localStorage.removeItem('backupD
 
 // Launcher 1.4.0: AMD / NVIDIA beside PLAY and NVIDIA's panel. Only for a version whose start takes
 // GPU_VENDOR (engine V2.0 on): with an earlier one nothing here shows and the page is 1.3.0's.
-Object.assign(STRINGS.es, {
-  'gpu.label': 'Gráfica', 'gpu.none': 'ninguna AMD ni NVIDIA',
-  'gpu.warn': 'En este PC no se ha encontrado una gráfica {vendor} (hay: {found}). Puedes jugar así, pero el juego podría no arrancar o usar otra gráfica.',
-  'pic.fsr.nv': 'Series S + DLSS/FSR · recomendado', 'pic.1080fsr.nv': '1440p (escena 1080p) + DLSS/FSR (+FG)', 'q.perf.nv': 'Rendimiento (DLSS/FSR)',
-  'nv.upscaler': 'Escalado: DLSS / FSR',
-  'nv.upscaler.note': 'Con los archivos de DLSS el juego escala con DLSS («Calidad» = DLAA nativo); sin ellos, con FSR. El modo (DLAA, Calidad… Ultra rendimiento) y la nitidez NIS se eligen en el menú F1.',
-  'nv.upscaler.nodlss': 'Tu tarjeta no tiene DLSS (hace falta una RTX): el juego escala con FSR.',
-  'nv.dlss.ok': 'DLSS {v} instalado y comprobado.', 'nv.dlss.partial': 'DLSS está incompleto (falta la generación de fotogramas o Streamline): pulsa «Instalar DLSS» (o JUGAR y se descarga solo).',
-  'nv.dlss.missing': 'DLSS no está instalado: el juego usará FSR.', 'nv.dlss.get': 'Instalar DLSS', 'nv.dlss.again': 'Reinstalar DLSS', 'nv.license': 'Licencia de NVIDIA',
-  'nv.dlss.ask': 'El launcher descargará DLSS y Streamline {v} (archivos oficiales firmados por NVIDIA, unos 58 MB) desde GTAHub y comprobará cada archivo por SHA-256. ¿Aceptas la licencia de NVIDIA y quieres instalarlos?',
-  'nv.dlss.down': 'Descargando y verificando DLSS de NVIDIA…', 'nv.dlss.install': 'Comprobado; colocando los archivos…', 'nv.dlss.done': 'DLSS instalado y comprobado.', 'nv.dlss.fail': 'No se pudo instalar DLSS: ',
-  'nv.fg.': 'La del menú F1 (recomendado)', 'nv.fg.off': 'Apagada', 'nv.fg.dlss': 'DLSS Frame Generation 2X', 'nv.fg.mfg': 'DLSS multi-frame 4X (RTX 50)', 'nv.fg.fsr': 'AMD FSR Frame Generation 2X',
-  'nv.fg.note.': 'El juego usa lo elegido en su menú F1.',
-  'nv.fg.note.off': 'Sin generación de fotogramas: menos latencia.',
-  'nv.fg.note.dlss': 'Necesita el escalado DLSS y unos 40 FPS reales para verse bien.',
-  'nv.fg.note.mfg': 'Hasta 3 imágenes generadas por cada real (serie RTX 50). Necesita DLSS; con menos de 50 FPS reales puede verse con fallos.',
-  'nv.fg.note.fsr': 'Tu tarjeta no tiene DLSS Frame Generation (es de RTX 40 en adelante): se usa la de AMD FSR, que funciona en RTX 20/30.',
-  'nv.fg.note.nogen': ' Esta versión no deja elegir el generador desde aquí: si en F1 hay otro, se usa ese.',
-  'nv.unlock': 'Desbloqueo FG RTX 30 (experimental)',
-  'nv.unlock.note': 'Experimental y sin soporte. Usa un archivo de terceros (winmm.dll) que tienes que conseguir y colocar tú en la carpeta «mfg» de esta versión («Abrir versiones» en Ajustes). El launcher no lo descarga ni lo enlaza: úsalo bajo tu responsabilidad.',
-  'nv.unlock.missing': 'No se encuentra mfg\\winmm.dll en la carpeta de esta versión: el interruptor sigue desactivado.', 'nv.unlock.ready': 'Archivo mfg\\winmm.dll encontrado.',
-  'nv.reflex': 'Reflex', 'nv.reflex.note': 'NVIDIA Reflex (Activado / Activado + Boost) se elige en el menú F1 del juego: baja la latencia del ratón y del mando.',
-  'nv.heap': 'Driver NVIDIA', 'nv.heap.note': 'Sube el shader heap del driver a 2048 MiB solo para este juego (evita cierres por «device lost»). Windows pedirá permiso de administrador.',
-  'nv.heap.on': 'Optimizar driver NVIDIA (recomendado)', 'nv.heap.off': 'Quitar', 'nv.heap.done': 'Driver NVIDIA optimizado: shader heap a 2048 MiB para este juego.',
-  'nv.heap.removed': 'Perfil del driver NVIDIA quitado.', 'nv.heap.cancelled': 'Cancelado: Windows no dio permiso de administrador.', 'nv.heap.fail': 'No se pudo cambiar el driver: ',
-});
 Object.assign(STRINGS.en, {
   'gpu.label': 'Graphics', 'gpu.none': 'no AMD or NVIDIA card',
   'gpu.warn': 'No {vendor} graphics card was found in this PC (found: {found}). You can play like this, but the game may not start or may use another card.',

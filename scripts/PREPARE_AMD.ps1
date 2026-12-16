@@ -44,7 +44,7 @@ if (Test-Path -LiteralPath $launcherConfig -PathType Leaf) { try { $gameDir = (G
 if ($env:REZ_GAME_DIR) { $gameDir = $env:REZ_GAME_DIR }
 if ($GameDirectory) { $gameDir = $GameDirectory }
 if (!$gameDir -or !(Test-Path -LiteralPath (Join-Path $gameDir 'game_scarlett_master.exe') -PathType Leaf)) {
-    throw 'PREPARE requires a valid game folder / Selecciona la carpeta del juego en el launcher.'
+    throw 'PREPARE requires a valid game folder. Select your game folder in the launcher.'
 }
 New-Item -ItemType Directory -Force $LogDirectory | Out-Null
 
