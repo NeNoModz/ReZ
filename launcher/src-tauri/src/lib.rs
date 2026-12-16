@@ -1635,7 +1635,7 @@ fn should_follow_the_players_build_before_the_processor() {
 }
 
 fn zip_asset_for(r: &GhRelease, znver2: bool) -> Option<&GhAsset> {
-    let head = format!("victory-rez-{}-windows-x64-", r.tag_name);
+    let head = format!("rez-{}-windows-x64-", r.tag_name);
     let zips = || {
         r.assets.iter().filter(|a| {
             a.name.starts_with(&head)
@@ -1663,22 +1663,22 @@ fn should_take_the_x86_64_v3_zip_when_the_release_has_only_that_one() {
         html_url: String::new(),
         assets: names.iter().map(|n| asset(n)).collect(),
     };
-    let v3 = "victory-rez-v1.5.0-windows-x64-x86-64-v3.zip";
+    let v3 = "rez-v1.5.0-windows-x64-x86-64-v3.zip";
     let only_v3 = release(&["rez-engine.exe", v3]);
     assert_eq!(zip_asset_for(&only_v3, true).unwrap().name, v3);
     assert_eq!(zip_asset_for(&only_v3, false).unwrap().name, v3);
-    let all = release(&[v3, "victory-rez-v1.5.0-windows-x64-generic.zip", "victory-rez-v1.5.0-windows-x64-znver2.zip"]);
-    assert_eq!(zip_asset_for(&all, true).unwrap().name, "victory-rez-v1.5.0-windows-x64-znver2.zip");
-    assert_eq!(zip_asset_for(&all, false).unwrap().name, "victory-rez-v1.5.0-windows-x64-generic.zip");
+    let all = release(&[v3, "rez-v1.5.0-windows-x64-generic.zip", "rez-v1.5.0-windows-x64-znver2.zip"]);
+    assert_eq!(zip_asset_for(&all, true).unwrap().name, "rez-v1.5.0-windows-x64-znver2.zip");
+    assert_eq!(zip_asset_for(&all, false).unwrap().name, "rez-v1.5.0-windows-x64-generic.zip");
 }
 
-/// The name PACKAGE_RELEASE_AMD.ps1 gives V2.2's ZIP (`victory-rez-v<Version>-windows-x64-<cpuTarget>.zip`,
+/// The name PACKAGE_RELEASE_AMD.ps1 gives V2.2's ZIP (`rez-v<Version>-windows-x64-<cpuTarget>.zip`,
 /// cpuTarget from build-info.json) is the one the launcher installs, on any processor; without
 /// GTAHub's SHA-256 digest it is not offered.
 #[cfg(test)]
 #[test]
 fn should_install_the_v220_zip_the_packaging_script_names() {
-    let zip = "victory-rez-v2.2.0-windows-x64-x86-64-v3.zip";
+    let zip = "rez-v2.2.0-windows-x64-x86-64-v3.zip";
     let release = |digest: Option<String>| GhRelease {
         tag_name: "v2.2.0".into(),
         name: Some("V2.2".into()),

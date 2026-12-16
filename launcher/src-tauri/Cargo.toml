@@ -1,6 +1,6 @@
 [package]
-name = "victory-rez-launcher"
-version = "1.7.3"
+name = "rez-launcher"
+version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "ReZ launcher"

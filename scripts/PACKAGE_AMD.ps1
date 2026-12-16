@@ -119,7 +119,7 @@ foreach ($m in [regex]::Matches($thirdParty, '[A-Za-z0-9.-]+-(?:LICENSE|license|
     if (!(Test-Path -LiteralPath (Join-Path $package "licenses\$($m.Value)"))) { throw "THIRD-PARTY.txt names licenses\$($m.Value), not in the package" }
 }
 Write-Output "FILES=$($files.Count)"
-$zipName = "victory-rez-v$Version-windows-x64-$($build.cpuTarget).zip"
+$zipName = "rez-v$Version-windows-x64-$($build.cpuTarget).zip"
 $zip = Join-Path $OutDirectory $zipName
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
