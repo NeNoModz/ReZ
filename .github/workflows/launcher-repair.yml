@@ -2,7 +2,7 @@ name: Launcher repair
 on:
   push:
     branches: [main]
-    paths: ['launcher/**', '.github/workflows/launcher-repair.yml']
+    paths: ['launcher/**', 'crates/rez-game/src/settings.rs', 'crates/rez-core/src/i18n.rs', '.github/workflows/launcher-repair.yml']
   workflow_dispatch:
 permissions:
   contents: read
