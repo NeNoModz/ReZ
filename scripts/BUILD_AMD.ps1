@@ -28,13 +28,13 @@ try {
     $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]0x1f
     $env:RUSTFLAGS = $null
     Push-Location $root
-    & cargo build --profile amd --locked -p bogdy 2>&1 | Tee-Object -FilePath (Join-Path $out 'build.log')
+    & cargo build --profile amd --locked -p rez 2>&1 | Tee-Object -FilePath (Join-Path $out 'build.log')
     if ($LASTEXITCODE) { throw "cargo build failed ($LASTEXITCODE)" }
 } finally {
     Pop-Location
     $env:CARGO_TARGET_DIR = $saved.T; $env:CARGO_ENCODED_RUSTFLAGS = $saved.F; $env:RUSTFLAGS = $saved.R
 }
-$built = Join-Path $root "target-amd-$CpuTarget\amd\bogdy.exe"
+$built = Join-Path $root "target-amd-$CpuTarget\amd\rez.exe"
 $exe = Join-Path $out 'rez-engine.exe'
 Copy-Item -LiteralPath $built -Destination $exe
 # The debug symbols of this exact exe (the link names it ReZ.pdb): PROFILE_REPORT.ps1 resolves a REZ_PROFILE

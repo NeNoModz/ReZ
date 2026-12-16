@@ -10,16 +10,16 @@
   --rule: #2a2036;
   --hairline: #3a2a4a;
   --control: #7d6390;           /* control borders: 3:1 on the panels */
-  --gold: #ff3d9a;
-  --gold-light: #ff8fc4;
-  --gold-deep: #a31d63;
+  --gold: #a675ff;
+  --gold-light: #d3bcff;
+  --gold-deep: #683db3;
   --ivory: #f7effa;
   --text: #c9bfd4;
   --muted: #9a8da8;
   --ok: #5ff0d0;
   --warn: #ffb35c;
   --bad: #ff6b6b;
-  --foil: linear-gradient(100deg, #ff9a5c 0%, #ff3d9a 52%, #a64dff 100%);
+  --foil: linear-gradient(100deg, #698bff 0%, #a675ff 52%, #d182ff 100%);
   --serif: "Sitka Display", "Sitka Text", "Sitka", Cambria, Georgia, serif;
   --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --radius: 10px;

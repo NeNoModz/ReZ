@@ -5,3 +5,7 @@ Restored from pinned source after the previous unpushed workspace was lost. This
 Bogdy remains primary. Preserve its decoder, decoded-data cache, optional RT dispatch guard, streaming, shaders, XeSS and pacing defaults. Selected donor change: bounded cache temporary-file collision retry, retaining exact-content concurrent publication validation. Other Kelvaroq scheduling/queue policies are deferred pending measurement.
 
 JavaScript syntax, TOML parsing, branding-normalized core source comparison and whitespace checks are local source checks only. No Windows toolchain/gameplay verification or FPS gain is claimed. Launcher provider/update routing, feature-version gates, local package installation, F10 parity, compilation and package generation require validation before release.
+
+## Windows package preparation
+
+The initial CI stopped at checkout because the reported commit identifier could not be resolved by the runner; no Rust tests ran. Checkout is now explicitly by main. Owned engine executable/package names are normalized to rez. The launcher now uses a violet/blue accent palette while preserving layout. A Windows package workflow is being added; compilation and runtime validation remain pending.

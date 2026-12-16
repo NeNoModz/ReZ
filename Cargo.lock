@@ -93,7 +93,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "bogdy"
+name = "rez"
 version = "0.1.0"
 dependencies = [
  "anyhow",
