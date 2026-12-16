@@ -1,0 +1,40 @@
+name: Launcher repair
+on:
+  push:
+    branches: [main]
+    paths: ['launcher/**', '.github/workflows/launcher-repair.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  launcher:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - name: Clone source
+        run: git clone --depth=1 --branch main https://github.com/NeNoModz/ReZ .
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Test and build replacement launcher
+        shell: pwsh
+        run: |
+          npm ci --prefix launcher
+          if ($LASTEXITCODE) { throw 'npm install failed' }
+          cargo test --locked --manifest-path launcher/src-tauri/Cargo.toml
+          if ($LASTEXITCODE) { throw 'Launcher regression tests failed' }
+          Push-Location launcher
+          npm run build
+          if ($LASTEXITCODE) { throw 'Launcher build failed' }
+          Pop-Location
+          New-Item -ItemType Directory -Force launcher-repair | Out-Null
+          Copy-Item launcher/src-tauri/target/release/rez-launcher.exe launcher-repair/ReZ-Launcher.exe
+          (Get-FileHash launcher-repair/ReZ-Launcher.exe -Algorithm SHA256).Hash | Set-Content launcher-repair/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReZ-Launcher-repair
+          path: launcher-repair/*
+          if-no-files-found: error

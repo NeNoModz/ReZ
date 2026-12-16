@@ -1851,10 +1851,21 @@ async fn list_releases() -> Result<Vec<ReleaseInfo>, String> {
     Ok(local_release_infos(&installed_tags()))
 }
 
-/// The test zips of `REZ_LOCAL_RELEASE_DIR` (`<tag>.zip` with its `<tag>.zip.sha256`); none when unset.
+/// The explicit directory takes precedence, including when empty of releases.
+/// Otherwise the portable launcher discovers packages beside its executable.
+fn release_dir(explicit: Option<std::ffi::OsString>, exe: Option<&Path>) -> Option<PathBuf> {
+    explicit.filter(|d| !d.is_empty()).map(PathBuf::from)
+        .or_else(|| exe.and_then(Path::parent).map(|dir| dir.join("local-releases")))
+}
+
+/// Both catalogue discovery and installation use the very same directory.
+fn local_release_dir() -> Option<PathBuf> {
+    release_dir(std::env::var_os("REZ_LOCAL_RELEASE_DIR"), std::env::current_exe().ok().as_deref())
+}
+
 fn local_release_infos(installed: &[String]) -> Vec<ReleaseInfo> {
-    let Some(dir) = std::env::var_os("REZ_LOCAL_RELEASE_DIR").filter(|d| !d.is_empty()) else { return Vec::new() };
-    local_release_infos_in(Path::new(&dir), installed)
+    let local = local_release_dir().map_or_else(Vec::new, |dir| local_release_infos_in(&dir, installed));
+    merge_installed_releases(local, installed)
 }
 
 fn local_release_infos_in(dir: &Path, installed: &[String]) -> Vec<ReleaseInfo> {
@@ -1868,16 +1879,38 @@ fn local_release_infos_in(dir: &Path, installed: &[String]) -> Vec<ReleaseInfo> 
         }
         out.push(ReleaseInfo {
             tag: tag.to_string(),
-            name: format!("{tag} (local test)"),
-            prerelease: true,
+            name: format!("{tag} (local package)"),
+            prerelease: tag.contains('-'),
             published: String::new(),
-            notes: "Local test build.".into(),
+            notes: "Local ReZ package. Its SHA-256 is checked at installation.".into(),
             url: String::new(),
             zip_size: entry.metadata().map_or(0, |m| m.len()),
             installable: true,
             installed: installed.iter().any(|t| t == tag),
         });
     }
+    out
+}
+
+/// An installed version remains visible even after its source ZIP is moved or
+/// deleted. An installed-only row cannot be used to download or reinstall it.
+fn merge_installed_releases(local: Vec<ReleaseInfo>, installed: &[String]) -> Vec<ReleaseInfo> {
+    let mut by_tag: BTreeMap<String, ReleaseInfo> = local.into_iter().map(|r| (r.tag.clone(), r)).collect();
+    for tag in installed.iter().filter(|tag| valid_tag(tag)) {
+        by_tag.entry(tag.clone()).and_modify(|r| r.installed = true).or_insert_with(|| ReleaseInfo {
+            tag: tag.clone(),
+            name: format!("{tag} (installed)"),
+            prerelease: tag.contains('-'),
+            published: String::new(),
+            notes: "Already installed. No local package is available to reinstall this version.".into(),
+            url: String::new(),
+            zip_size: 0,
+            installable: false,
+            installed: true,
+        });
+    }
+    let mut out: Vec<_> = by_tag.into_values().collect();
+    out.sort_by(|a, b| version_key(&b.tag).cmp(&version_key(&a.tag)).then_with(|| b.tag.cmp(&a.tag)));
     out
 }
 
@@ -1911,11 +1944,11 @@ async fn install_release(app: AppHandle, tag: String) -> Result<State, String> {
     install_local_release(app, tag, zip, sha).await
 }
 
-/// Test installs only: `REZ_LOCAL_RELEASE_DIR` holding `<tag>.zip` and `<tag>.zip.sha256` (first word:
-/// its SHA-256, as GTAHub's digest would be). Unset (every player): `None`, the normal download.
+/// A verified local install: the catalogue's own directory, a ZIP named
+/// `<tag>.zip` and a `<tag>.zip.sha256` sidecar (first word: its SHA-256).
 fn local_release_zip(tag: &str) -> Result<Option<(PathBuf, String)>, String> {
-    let Some(dir) = std::env::var_os("REZ_LOCAL_RELEASE_DIR").filter(|d| !d.is_empty()) else { return Ok(None) };
-    local_release_in(Path::new(&dir), tag)
+    let Some(dir) = local_release_dir() else { return Ok(None) };
+    local_release_in(&dir, tag)
 }
 
 fn local_release_in(dir: &Path, tag: &str) -> Result<Option<(PathBuf, String)>, String> {
@@ -3648,7 +3681,7 @@ struct GhContent {
 async fn latest_news(lang: String) -> Result<String, String> {
     let _ = lang; // Old clients may still send their language. ReZ is English-only.
     let lang = "en";
-    let url = format!("{GTAHUB}/raw/branch/main/docs/updates/0110.{lang}.md");
+    let url = format!("https://raw.githubusercontent.com/NeNoModz/ReZ/main/docs/updates/0001.{lang}.md");
     project_client()?.get(url).send().await.and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?
         .text().await.map(|s| s.chars().take(4000).collect()).map_err(|e| e.to_string())
 }
@@ -4869,6 +4902,33 @@ mod tests {
 
 #[cfg(test)]
 mod local_release_tests {
+    #[test]
+    fn portable_release_dir_and_explicit_override() {
+        let exe = Path::new("portable").join("ReZ-Launcher.exe");
+        let sibling = Path::new("portable").join("local-releases");
+        assert_eq!(release_dir(None, Some(&exe)), Some(sibling.clone()));
+        assert_eq!(release_dir(Some("".into()), Some(&exe)), Some(sibling));
+        let explicit = PathBuf::from("other-packages");
+        assert_eq!(release_dir(Some(explicit.clone().into_os_string()), Some(&exe)), Some(explicit));
+        assert_eq!(release_dir(None, None), None);
+    }
+
+    #[test]
+    fn installed_only_versions_are_listed_without_duplicate_local_rows() {
+        let local = ReleaseInfo {
+            tag: "v2.4.0-test4".into(), name: "Local package".into(), prerelease: true,
+            published: String::new(), notes: String::new(), url: String::new(),
+            zip_size: 123, installable: true, installed: false,
+        };
+        let installed = ["v2.4.0-test4".into(), "v2.4.0-test4".into(), "v2.4.0".into()];
+        let found = merge_installed_releases(vec![local], &installed);
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].tag, "v2.4.0");
+        assert!(found[0].installed && !found[0].installable && found[0].url.is_empty());
+        assert!(found[1].installed && found[1].installable && found[1].zip_size == 123);
+        assert_eq!(merge_installed_releases(Vec::new(), &installed).len(), 2);
+    }
+
     #[test]
     fn lists_local_test_zips_with_their_sha256() {
         let dir = std::env::temp_dir().join(format!("vbl-local-list-{}", std::process::id()));

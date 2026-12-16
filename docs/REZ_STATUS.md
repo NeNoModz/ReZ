@@ -25,3 +25,7 @@ Startup audit also found launcher transport variables sharing the engine cleanup
 ## English-only interface
 
 Launcher, F9/F10 and core messages now select English, including legacy es/automatic saved choices. Launcher language selectors and the F10 language row are removed. Package entry points are PLAY.cmd and PREPARE.cmd; package instructions, prompts and PREPARE errors are English. Original third-party notices and dormant compatibility translation data remain unchanged. JavaScript syntax and HTML translation-key coverage passed; Rust/Windows build verification is pending. The precompiled user-data experiment remains on its separate branch and is not included here.
+
+## Launcher startup repair
+
+The portable PowerShell and NVIDIA runtime archive URLs incorrectly inherited the ReZ repository during rebranding, resulting in prerequisite 404s. They now retain pinned upstream archive origins, sizes and hashes. Added origin regression tests. Automatic bundled local-release discovery and installed-version listing are being repaired so direct launcher starts do not depend on a wrapper environment variable. A launcher-only Windows test/build job supplies a replacement executable without rebuilding the engine. Local upstream HEAD verification returned HTTP 403; a fresh live download has not been validated here.

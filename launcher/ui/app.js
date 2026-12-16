@@ -166,6 +166,8 @@ const errText = (e) => String(e);
 
 let state = null;
 let releases = [];
+let releasesStatus = 'idle';
+let releaseError = '';
 let filter = 'all';
 const busy = new Set();
 
@@ -266,7 +268,7 @@ function show(view) {
   });
   $('main').scrollTop = 0;
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
-  if (view === 'versions' && !releases.length) loadReleases();
+  if (view === 'versions' && (releasesStatus === 'idle' || releasesStatus === 'error' || !releases.length)) loadReleases();
   if (view === 'news') loadNews();
   if (view === 'saves') loadSaves();
   if (view === 'storage') loadStorage();
@@ -467,7 +469,8 @@ function newerCore(installed, candidate) {
   return false;
 }
 function showNewVersion() {
-  const box = $('#new-version'); if (!box || !state || !releases.length) return;
+  const box = $('#new-version'); if (!box) return;
+  if (!state || !releases.length || releasesStatus === 'error') { box.hidden = true; return; }
   // The newest release, never a beta (betas are offered on their own tab).
   const newest = latestRelease();
   if (!newest || !newest.installable || state.installed.some(tag => newerCore(tag, newest.tag)) || state.installed.includes(newest.tag)) { box.hidden = true; return; }
@@ -516,18 +519,42 @@ async function saveConfig(patch) {
 const latestRelease = () => releases.find((r) => !r.prerelease);
 
 function renderReleases() {
-  const list = $('#release-list'); if (!list) return; list.replaceChildren();
+  const list = $('#release-list'); if (!list) return;
+  try { renderReleaseCards(list); }
+  catch (e) {
+    releasesStatus = 'error'; releaseError = String(e);
+    list.replaceChildren(document.createTextNode('Could not display ReZ versions: ' + releaseError + '. Refresh to try again.'));
+  }
+}
+
+function isInstalledRelease(r) {
+  return state ? state.installed.includes(r.tag) : !!r.installed;
+}
+
+function renderReleaseCards(list) {
+  list.replaceChildren();
+  if (releasesStatus === 'error') {
+    list.textContent = 'Could not load ReZ versions: ' + releaseError + '. Refresh to try again.';
+    return;
+  }
   const latest = latestRelease();
   const shown = releases.filter((r) => filter === 'all' || (filter === 'beta' && r.prerelease)
-    || (filter === 'release' && !r.prerelease) || (filter === 'installed' && state?.installed.includes(r.tag)));
-  if (!shown.length) { const d = document.createElement('div'); d.className = 'muted'; d.textContent = releases.length ? t('none') : t('loading'); list.append(d); return; }
+    || (filter === 'release' && !r.prerelease) || (filter === 'installed' && isInstalledRelease(r)));
+  if (!shown.length) {
+    const d = document.createElement('div'); d.className = 'muted';
+    d.textContent = releasesStatus === 'loading' ? t('loading') : releasesStatus === 'idle'
+      ? 'Refresh to check for available ReZ packages.'
+      : releases.length ? t('none')
+      : 'No installed ReZ version or local package found. Extract the complete ReZ launcher bundle, including its local-releases folder beside ReZ-Launcher.exe, then Refresh. A package ZIP needs its matching .sha256 file.';
+    list.append(d); return;
+  }
   for (const r of shown) {
     const card = document.createElement('div'); card.className = 'panel release';
     const left = document.createElement('div');
     const h = document.createElement('h4'); h.textContent = r.name;
     const meta = document.createElement('div'); meta.className = 'meta';
     const b = document.createElement('span'); b.className = `badge ${r.prerelease ? 'beta' : 'rel'}`; b.textContent = r.prerelease ? t('beta') : t('release');
-    const inst = state.installed.includes(r.tag);
+    const inst = isInstalledRelease(r);
     const facts = [versionLabel(r.tag), r.published ? new Date(r.published).toLocaleDateString(lang) : '', r.zip_size ? `${(r.zip_size / 1048576).toFixed(1)} MB` : ''];
     meta.append(b, document.createTextNode(` ${facts.filter(Boolean).join(' · ')} `));
     if (latest && r.tag === latest.tag) { const n = document.createElement('span'); n.className = 'badge rel'; n.textContent = t('latest'); meta.append(n); }
@@ -536,7 +563,7 @@ function renderReleases() {
     const actions = document.createElement('div'); actions.className = 'actions';
     if (inst) {
       const rm = document.createElement('button'); rm.className = 'ghost'; rm.textContent = t('remove');
-      rm.onclick = async () => { if (!await ask(t('removeAsk'))) return; try { state = await invoke('uninstall_release', { tag: r.tag }); renderChecks(); renderReleases(); } catch (e) { toast(errText(e), 'err'); } };
+      rm.onclick = async () => { if (!await ask(t('removeAsk'))) return; try { state = await invoke('uninstall_release', { tag: r.tag }); renderChecks(); await loadReleases(); } catch (e) { toast(errText(e), 'err'); } };
       const pl = document.createElement('button'); pl.className = 'ghost'; pl.textContent = t('play.button');
       pl.onclick = () => { $('#play-version').value = r.tag; saveConfig({ selected: r.tag }); show('play'); };
       actions.append(rm, pl);
@@ -555,11 +582,20 @@ function renderReleases() {
 }
 
 async function loadReleases() {
-  try { releases = await invoke('list_releases'); renderReleases(); showNewVersion(); }
-  catch (e) {
-    const list = $('#release-list');
-    if (!releases.length) list.textContent = t('netErr') + String(e);
-    toast(t('netErr') + e, 'err');
+  if (releasesStatus === 'loading') return;
+  releasesStatus = 'loading'; releaseError = '';
+  renderReleases();
+  try {
+    const found = await invoke('list_releases');
+    if (!Array.isArray(found)) throw new Error('Invalid release catalogue response');
+    releases = found; releasesStatus = 'ready';
+    renderReleases();
+    showNewVersion();
+  } catch (e) {
+    releasesStatus = 'error'; releaseError = String(e);
+    renderReleases();
+    showNewVersion();
+    toast('Could not load ReZ versions: ' + errText(e), 'err');
   }
 }
 
@@ -1199,6 +1235,9 @@ async function findTables(loud) {
 }
 
 (async () => {
+  // Local package discovery is independent of prerequisites and initial settings.
+  // Even if startup state fails, Versions can show actual packages or a useful error.
+  loadReleases();
   const gave = await invoke('give_default_picture').catch(() => false);
   wire();
   state = await invoke('get_state');
@@ -1208,7 +1247,7 @@ async function findTables(loud) {
   ensureShell();
   checkUpdate();
   loadExperiments();
-  loadReleases();
+  showNewVersion();
   loadCache();
   loadPreplay();
 })();

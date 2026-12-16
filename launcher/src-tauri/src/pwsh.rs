@@ -164,15 +164,15 @@ fn portable(dir: &Path) -> Option<PathBuf> {
     Some(exe)
 }
 
+fn portable_part_url(part: usize) -> String {
+    format!("{}/releases/download/launcher-v1.7.2/{PORTABLE}.zip.{part:03}", crate::UPSTREAM_DOWNLOADS)
+}
+
 async fn download() -> Result<Vec<u8>, String> {
     let client = crate::project_client()?;
     let mut bytes = Vec::with_capacity(PARTS.iter().sum());
     for (i, size) in PARTS.into_iter().enumerate() {
-        let url = format!(
-            "{}/releases/download/launcher-v1.7.2/{PORTABLE}.zip.{:03}",
-            crate::GTAHUB,
-            i + 1
-        );
+        let url = portable_part_url(i + 1);
         let mut response = client
             .get(url)
             .send()
@@ -256,6 +256,13 @@ pub async fn ensure() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn portable_prerequisite_keeps_its_pinned_upstream_origin() {
+        assert_eq!(portable_part_url(1), "https://git.gtahub.st/ByBogdy/victory-bogdy/releases/download/launcher-v1.7.2/PowerShell-7.7.1-win-x64.zip.001");
+        assert!(!portable_part_url(1).starts_with(crate::GTAHUB));
+    }
+
 
     #[test]
     fn only_absolute_pwsh_executables() {

@@ -349,12 +349,16 @@ pub async fn repair(version: &Path) -> Result<(), String> {
     import_sdk(version.to_owned(), &|_, _, _| {}, &crate::game_blocks_versions).await
 }
 
+fn provider_part_url(part: usize) -> String {
+    format!("{}/releases/download/{PACK_TAG}/{PACK_NAME}.{part:03}", crate::UPSTREAM_DOWNLOADS)
+}
+
 async fn download_pack(report: Report<'_>) -> Result<Vec<u8>, String> {
     let client = crate::project_client()?;
     let total: usize = PACK_PARTS.iter().sum();
     let mut bytes = Vec::with_capacity(total);
     for (i, size) in PACK_PARTS.into_iter().enumerate() {
-        let url = format!("{}/releases/download/{PACK_TAG}/{PACK_NAME}.{:03}", crate::GTAHUB, i + 1);
+        let url = provider_part_url(i + 1);
         let mut response = client.get(url).send().await.and_then(reqwest::Response::error_for_status).map_err(|e| e.to_string())?;
         let end = bytes.len() + size;
         while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
@@ -673,4 +677,10 @@ mod tests {
         assert_eq!(nv_profile_args("remove"), Some("nv-profile --remove"));
         assert_eq!(nv_profile_args("rm -rf"), None);
     }
+}
+
+#[test]
+fn nvidia_prerequisite_keeps_its_pinned_upstream_origin() {
+    assert_eq!(provider_part_url(1), "https://git.gtahub.st/ByBogdy/victory-bogdy/releases/download/launcher-v1.7.3/NVIDIA-DLSS-Streamline-2.14.16.zip.001");
+    assert!(!provider_part_url(1).starts_with(crate::GTAHUB));
 }
