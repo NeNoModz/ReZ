@@ -1,0 +1,53 @@
+[package]
+name = "bogdy"
+description = "Command-line front end: inspect, census, convert, run."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "bogdy"
+path = "src/main.rs"
+
+[dependencies]
+rez-core.workspace = true
+rez-pe.workspace = true
+rez-loader.workspace = true
+rez-hle.workspace = true
+rez-shader = { workspace = true, features = ["host"] }
+rez-game.workspace = true
+# Only for the diagnostics build's counting allocator (`main.rs` `HEAP`).
+rez-gpu.workspace = true
+mimalloc.workspace = true
+anyhow.workspace = true
+blake3.workspace = true
+memchr.workspace = true
+clap.workspace = true
+walkdir.workspace = true
+rez-tracy.workspace = true
+rez-ultrawide.workspace = true
+tracing.workspace = true
+
+[features]
+replay = ["rez-gpu/replay"]
+# Debug-level logs and the debugging switches (frame capture, stack dumps,
+# the host debug layer, scripted keys). Off in a plain release build.
+diagnostics = [
+    "rez-core/diagnostics",
+    "rez-gpu/diagnostics",
+    "rez-hle/diagnostics",
+    "rez-loader/diagnostics",
+    "rez-shader/diagnostics",
+]
+# A Tracy profiler client (`rez-tracy`): zones, frame marks, plots and
+# thread names for `tracy-profiler` or `tracy-capture` to read. Off in the
+# release and diag builds.
+tracy = ["rez-tracy/tracy"]
+# NVIDIA's Aftermath on Windows (`rez-gpu` `aftermath.rs`, `REZ_AFTERMATH`): built only
+# when asked for (`--features aftermath`).
+aftermath = ["rez-hle/aftermath"]
+
+[lints]
+workspace = true

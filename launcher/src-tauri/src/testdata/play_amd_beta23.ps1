@@ -1,0 +1,99 @@
+[CmdletBinding()]
+# ReZ AMD beta23: starts rez-engine.exe (bogdy's engine with ReZ's layer) for the
+# AMD launcher and by hand. It takes the launcher's arguments of the earlier betas; those that belonged
+# to the old engine are accepted and have no effect here (the F1 menu in the game holds the picture
+# options now, in its own settings file beside the saves).
+param([string]$GameDirectory, [string]$Executable, [string]$LogDirectory,
+    # Test runs: other data (saves, settings) and cache folders than the player's own.
+    [string]$DataDirectory, [string]$CacheDirectory,
+    [ValidateSet('series-x','series-s')][string]$Console='series-x',
+    [switch]$SkipPreparation,
+    [ValidateSet('baseline','portable')][string]$PerformanceProfile='portable',
+    [switch]$FsrUpscale, [switch]$FsrFrameGeneration, [switch]$FrameGenerationStartOff, [switch]$FsrFallback,
+    [ValidateRange(50,97)][Nullable[int]]$TextureRoomPercent,
+    [ValidateRange(0,8192)][Nullable[int]]$TextureTargetReserveMB,
+    [ValidateSet('default','1080p-to-1440p','native-1440p','1080p-fsr')][string]$Picture='default',
+    [switch]$NoConsole, [switch]$Intro,
+    # Comparison runs only. (No comments inside this ValidateSet: the AMD launcher reads its names from the text.)
+    [ValidateSet('none','wave64','threads-default')][string]$Experiment='none'
+)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$root = Split-Path $PSScriptRoot -Parent
+if ([string]::IsNullOrWhiteSpace($Executable)) { $Executable = Join-Path $root 'rez-engine.exe' }
+if (!(Test-Path -LiteralPath $Executable -PathType Leaf)) { throw "rez-engine.exe not found: $Executable" }
+if ([string]::IsNullOrWhiteSpace($GameDirectory)) { $GameDirectory = $env:REZ_GAME_DIR }
+if ([string]::IsNullOrWhiteSpace($GameDirectory)) { $GameDirectory = Read-Host 'Folder containing your authorized local game installation' }
+$title = Join-Path (Get-Item -LiteralPath $GameDirectory -ErrorAction Stop).FullName 'game_scarlett_master.exe'
+if (!(Test-Path -LiteralPath $title -PathType Leaf)) { throw "game_scarlett_master.exe is not in $GameDirectory" }
+foreach ($running in 'rez-engine','game_scarlett_master') {
+    if (Get-Process $running -ErrorAction SilentlyContinue) { throw 'The game is already running.' }
+}
+
+$home_ = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ReZ'
+if ([string]::IsNullOrWhiteSpace($LogDirectory)) { $LogDirectory = Join-Path $home_ 'amd-preload-v1\logs' }
+$cache = if ([string]::IsNullOrWhiteSpace($CacheDirectory)) { Join-Path $home_ 'rez-cache' } else { $CacheDirectory }
+# The saves and the F1 menu's settings file: the same data folder as the earlier betas (the launcher's
+# save manager works on it).
+$data = if ([string]::IsNullOrWhiteSpace($DataDirectory)) { Join-Path $home_ 'data' } else { $DataDirectory }
+New-Item -ItemType Directory -Force $LogDirectory, $cache, $data | Out-Null
+
+# Only this start's own switches reach the engine.
+Get-ChildItem env:REZ_* | ForEach-Object { Remove-Item "env:$($_.Name)" }
+# The cache of the engine's earlier name: kept by renaming it (its pipelines are not made again).
+$oldCache = Join-Path (Split-Path -Parent $cache) ('la' + 'rp-cache')
+if ((Test-Path -LiteralPath $oldCache) -and -not (Test-Path -LiteralPath $cache)) { Rename-Item -LiteralPath $oldCache -NewName (Split-Path -Leaf $cache) }
+$env:REZ_CACHE_DIR = $cache
+$env:REZ_DATA_DIR = $data
+$env:REZ_FSR_PATH = Join-Path $root 'fsr'
+if (Test-Path -LiteralPath (Join-Path $root 'dlss')) { $env:REZ_DLSS_PATH = Join-Path $root 'dlss' }
+$env:REZ_DS_TRIGGERS = '1'
+$env:REZ_PROMPTS = 'auto'
+# Pipelines: every logical processor makes them; on AMD, 32-lane waves (half the driver's compile
+# time of the long compute pipelines measured on an RX 9060 XT).
+$env:REZ_PRELOAD_THREADS = 'max'
+$env:REZ_HOST_MAX_WAVE = '32'
+switch ($Experiment) {
+    'wave64' { Remove-Item env:REZ_HOST_MAX_WAVE }
+    'threads-default' { Remove-Item env:REZ_PRELOAD_THREADS }
+}
+
+# The F1 menu's picture mode (picture_mode in the settings file beside the saves, or REZ_PICTURE_MODE)
+# decides the console, as beta22's saved picture did; 'default' (custom) leaves -Console as given.
+$pictureMode = $env:REZ_PICTURE_MODE
+if ([string]::IsNullOrWhiteSpace($pictureMode)) {
+    $settingsIni = Get-ChildItem -LiteralPath $data -Directory -ErrorAction SilentlyContinue |
+        ForEach-Object { Join-Path $_.FullName 'settings.ini' } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+        Sort-Object { (Get-Item -LiteralPath $_).LastWriteTime } -Descending | Select-Object -First 1
+    if ($settingsIni) {
+        $line = Select-String -LiteralPath $settingsIni -Pattern '^\s*picture_mode\s*=\s*([^;#\s]+)' | Select-Object -Last 1
+        if ($line) { $pictureMode = $line.Matches[0].Groups[1].Value }
+    }
+}
+$pictureConsole = switch -Regex ($pictureMode) {
+    '^(series-s-fsr|series-s)$' { 'series-s' }
+    '^(1080p-to-1440p|1080p-fsr|native-1440p|series-x)$' { 'series-x' }
+    default { $null }
+}
+if ($pictureConsole -and $pictureConsole -ne $Console) {
+    Write-Host "Picture mode $pictureMode (F1 menu): Xbox $(if ($pictureConsole -eq 'series-x') { 'Series X' } else { 'Series S' }) instead of -Console $Console."
+    $Console = $pictureConsole
+}
+
+$log = Join-Path $LogDirectory ((Get-Date -Format yyyyMMdd-HHmmss-fff) + '-' + [guid]::NewGuid().ToString('N').Substring(0,8) + '-runtime.log')
+$pictureNote = $(if ($Console -eq 'series-x') { 'series-x' } else { 'series-s' })
+[ordered]@{ Engine = 'bogdy'; Console = $Console; Picture = $pictureNote; Experiment = $Experiment
+    Notes = 'Private launch metadata. No FPS inferred.' } |
+    ConvertTo-Json | Set-Content -LiteralPath ($log + '.launch.json') -Encoding utf8
+
+$arguments = @('run', "`"$title`"", '--execute', '--console', $Console, '--')
+if (!$Intro) { $arguments += '-skipToIIS' }
+Write-Host "GRAND THEFT AUTO 6 - BY REZ (beta23): Xbox Series $(if ($Console -eq 'series-x') { 'X' } else { 'S' })"
+Write-Host 'The first start makes every pipeline before the game takes input: wait for the count at the top to finish.'
+Write-Host "Log: $log"
+$process = Start-Process -FilePath $Executable -ArgumentList $arguments -WorkingDirectory $root -NoNewWindow -PassThru `
+    -RedirectStandardOutput ($log + '.stdout.log') -RedirectStandardError $log
+$null = $process.Handle
+$process.WaitForExit()
+Write-Host "exit $($process.ExitCode)"
+exit $process.ExitCode
