@@ -19,3 +19,7 @@ Resource descriptions continue to come from actual resources; their normalized c
 ## Testing
 
 First compare each individual mode to baseline using the same warmed driving route, graphics, resolution and XeSS settings. Compare native FPS and frame-time percentiles, and inspect roads, shadows, textures and frame generation. Then test combinations. Compilation/differential tests establish no gameplay FPS gain or graphics/pacing parity. No candidate is enabled by default merely because its unit tests pass.
+
+## Launcher Experimental tab
+
+Use Experimental in the sidebar to select individual CPU switches or replace the selection with a named preset. All current enables the 23 current experiments; All including legacy also enables the earlier four CPU features. Reset to baseline writes every control off at launch, overriding inherited experimental environment values. Settings are saved and applied through Play on the next start; close the running game before changing modes. Installed older engines may not implement these switches; select the complete experimental engine for these tests. Command scripts remain available and use their own explicit settings.

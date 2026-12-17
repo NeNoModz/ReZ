@@ -344,6 +344,7 @@ function renderChecks() {
 }
 
 function renderSettings() {
+  renderExperiments();
   const s = state.settings;
   // From beta23 the version keeps its own picture (Series X, the engine's own, until chosen);
   // the earlier ones the F1 menu's.
@@ -1982,4 +1983,36 @@ function renderMemory() {
   $('#mem-vram').disabled = auto; $('#mem-vram').value = pct; $('#mem-vram-v').textContent = `${pct} %`;
   $('#mem-vram-warn').hidden = pct <= memAdvice.safe_pct;
   $('#mem-kept').value = c.kept_mips_mb ?? 0; $('#mem-stream').value = c.stream_budget_mb ?? 0; $('#mem-inflate').value = c.inflate_cache_mb ?? 0;
+}
+const EXPERIMENT_KEYS = ["REZ_CPU_RESOURCE_SET", "REZ_CPU_REFRESH_CACHE", "REZ_CPU_OWNER_INDEX", "REZ_CPU_FLIGHT_FILTER", "REZ_FLIGHT_METADATA", "REZ_JOURNAL_PRUNE", "REZ_DESCRIPTOR_BLOCKS", "REZ_FINALS_PRUNE", "REZ_GEOMETRY_INDEX", "REZ_PLANNER_INDEX", "REZ_RELAY_SPARSE", "REZ_GEOMETRY_OVERLAP", "REZ_FLIGHT_SNAPSHOTS", "REZ_DEPENDENCY_REVERSE", "REZ_BRACKET_SUBSET", "REZ_PLANNER_EARLY_EXIT", "REZ_JOURNAL_CLEAN_SUMMARY", "REZ_JOURNAL_MARKER_BATCH", "REZ_USER_DATA_PLAN", "REZ_ROOT_BIND_OPS", "REZ_UPLOAD_INDEX", "REZ_GEOMETRY_IDLE", "REZ_RESOURCE_METADATA", "REZ_COMMAND_PACK", "REZ_PAGER_WORDS", "REZ_RT_LOG_CACHE", "REZ_BOOKKEEPING_MATH"];
+const EXPERIMENT_GROUPS = [["All current", ["REZ_FLIGHT_METADATA", "REZ_JOURNAL_PRUNE", "REZ_DESCRIPTOR_BLOCKS", "REZ_FINALS_PRUNE", "REZ_GEOMETRY_INDEX", "REZ_PLANNER_INDEX", "REZ_RELAY_SPARSE", "REZ_GEOMETRY_OVERLAP", "REZ_FLIGHT_SNAPSHOTS", "REZ_DEPENDENCY_REVERSE", "REZ_BRACKET_SUBSET", "REZ_PLANNER_EARLY_EXIT", "REZ_JOURNAL_CLEAN_SUMMARY", "REZ_JOURNAL_MARKER_BATCH", "REZ_USER_DATA_PLAN", "REZ_ROOT_BIND_OPS", "REZ_UPLOAD_INDEX", "REZ_GEOMETRY_IDLE", "REZ_RESOURCE_METADATA", "REZ_COMMAND_PACK", "REZ_PAGER_WORDS", "REZ_RT_LOG_CACHE", "REZ_BOOKKEEPING_MATH"]], ["Flight metadata", ["REZ_FLIGHT_METADATA"]], ["Structural four", ["REZ_FLIGHT_METADATA", "REZ_JOURNAL_PRUNE", "REZ_DESCRIPTOR_BLOCKS", "REZ_FINALS_PRUNE", "REZ_GEOMETRY_INDEX"]], ["Indexed four", ["REZ_PLANNER_INDEX", "REZ_RELAY_SPARSE", "REZ_GEOMETRY_OVERLAP", "REZ_FLIGHT_SNAPSHOTS"]], ["Dependency four", ["REZ_DEPENDENCY_REVERSE", "REZ_BRACKET_SUBSET", "REZ_PLANNER_EARLY_EXIT", "REZ_JOURNAL_CLEAN_SUMMARY"]], ["Binding four", ["REZ_JOURNAL_MARKER_BATCH", "REZ_USER_DATA_PLAN", "REZ_ROOT_BIND_OPS", "REZ_UPLOAD_INDEX"]], ["Remaining six", ["REZ_GEOMETRY_IDLE", "REZ_RESOURCE_METADATA", "REZ_COMMAND_PACK", "REZ_PAGER_WORDS", "REZ_RT_LOG_CACHE", "REZ_BOOKKEEPING_MATH"]], ["Legacy CPU bundle", ["REZ_CPU_RESOURCE_SET", "REZ_CPU_REFRESH_CACHE", "REZ_CPU_OWNER_INDEX", "REZ_CPU_FLIGHT_FILTER"]], ["All including legacy", ["REZ_CPU_RESOURCE_SET", "REZ_CPU_REFRESH_CACHE", "REZ_CPU_OWNER_INDEX", "REZ_CPU_FLIGHT_FILTER", "REZ_FLIGHT_METADATA", "REZ_JOURNAL_PRUNE", "REZ_DESCRIPTOR_BLOCKS", "REZ_FINALS_PRUNE", "REZ_GEOMETRY_INDEX", "REZ_PLANNER_INDEX", "REZ_RELAY_SPARSE", "REZ_GEOMETRY_OVERLAP", "REZ_FLIGHT_SNAPSHOTS", "REZ_DEPENDENCY_REVERSE", "REZ_BRACKET_SUBSET", "REZ_PLANNER_EARLY_EXIT", "REZ_JOURNAL_CLEAN_SUMMARY", "REZ_JOURNAL_MARKER_BATCH", "REZ_USER_DATA_PLAN", "REZ_ROOT_BIND_OPS", "REZ_UPLOAD_INDEX", "REZ_GEOMETRY_IDLE", "REZ_RESOURCE_METADATA", "REZ_COMMAND_PACK", "REZ_PAGER_WORDS", "REZ_RT_LOG_CACHE", "REZ_BOOKKEEPING_MATH"]]];
+
+function renderExperiments() {
+  const list = document.getElementById('experiment-switches');
+  if (!list || !state) return;
+  const selected = state.config.experimental || {};
+  const enabled = EXPERIMENT_KEYS.filter(k => selected[k]).length;
+  document.getElementById('experiment-summary').textContent = `${enabled} of ${EXPERIMENT_KEYS.length} switches enabled. ${enabled ? 'Experimental mode' : 'Baseline mode'}. Restart the game to apply changes.`;
+  list.replaceChildren();
+  const update = async next => {
+    document.getElementById('view-experimental').querySelectorAll('button,input').forEach(el => el.disabled = true);
+    await saveConfig({ experimental: next });
+    renderExperiments();
+  };
+  for (const key of EXPERIMENT_KEYS) {
+    const label = document.createElement('label'); label.className = 'switch experiment-option';
+    const input = document.createElement('input'); input.type = 'checkbox'; input.checked = !!selected[key];
+    input.onchange = () => update({ ...selected, [key]: input.checked });
+    const track = document.createElement('span');
+    const text = document.createElement('b');
+    text.textContent = key.replace(/^REZ_(CPU_)?/, '').toLowerCase().replaceAll('_', ' ');
+    text.title = key;
+    label.append(input, track, text); list.append(label);
+  }
+  const presets = document.getElementById('experiment-presets'); presets.replaceChildren();
+  for (const [name, keys] of [['Reset to baseline', []], ...EXPERIMENT_GROUPS]) {
+    const button = document.createElement('button'); button.className = 'ghost'; button.textContent = name;
+    button.onclick = () => update(Object.fromEntries(keys.map(k => [k, true])));
+    presets.append(button);
+  }
 }
