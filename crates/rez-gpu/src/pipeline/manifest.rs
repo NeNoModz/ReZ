@@ -60,6 +60,13 @@ const RECORD: usize = 32;
 /// runtime knobs, logging, UI/presentation toggles, stall and crash
 /// diagnostics, and this switch itself.
 const RUNTIME_ONLY: &[&str] = &[
+    // CPU-only bookkeeping; GPU/PSO/shader state is unchanged.
+    "REZ_CPU_EXPERIMENT",
+    "REZ_CPU_RESOURCE_SET",
+    "REZ_CPU_REFRESH_CACHE",
+    "REZ_CPU_OWNER_INDEX",
+    "REZ_CPU_FLIGHT_FILTER",
+
     // Profile storage is independent of pipeline descriptions. The actual
     // post-processing settings are hashed separately in identity_now.
     "REZ_DATA_DIR",

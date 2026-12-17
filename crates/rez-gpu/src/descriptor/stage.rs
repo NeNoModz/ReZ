@@ -386,10 +386,16 @@ unsafe impl Send for FrameSet {}
 // SAFETY: as above.
 unsafe impl Sync for FrameSet {}
 
+#[path = "resource_membership.rs"]
+mod resource_membership;
+
 #[derive(Default)]
 struct SetInner {
     slots: Vec<u32>,
     resources: Vec<ID3D12Resource>,
+    /// CPU-only membership accelerator; the vector owns the exact original
+    /// COM holds in first-seen order. Built only for larger sets when enabled.
+    resource_ids: resource_membership::Membership,
     /// Contiguous `(start, end, slot)` entries for cache-friendly scanning in
     /// [`changed`] without chasing `Arc<Framed>` pointers.
     ranges: Vec<(u64, u64, u32)>,
@@ -449,10 +455,16 @@ impl FrameSet {
         heap.owner[slot as usize].store(self.serial, Release);
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.slots.push(slot);
-        if let Some(resource) = resource
-            && !inner.resources.iter().any(|r| r.as_raw() == resource.as_raw())
-        {
-            inner.resources.push(resource);
+        if let Some(resource) = resource {
+            let SetInner { resources, resource_ids, .. } = &mut *inner;
+            let new = if crate::cpu_experiment::resource_set() {
+                resource_ids.is_new(resources, resource.as_raw() as usize, |r| r.as_raw() as usize)
+            } else {
+                !resources.iter().any(|r| r.as_raw() == resource.as_raw())
+            };
+            if new {
+                resources.push(resource);
+            }
         }
         inner.ranges.push((range.0, range.1, slot));
         inner.framed.push(framed.clone());
@@ -470,7 +482,10 @@ impl Drop for FrameSet {
     /// The set ends: its slots answer no more (their owners cleared), and
     /// only then do they wait, with its views and resources ([`retire`]).
     fn drop(&mut self) {
-        let inner = std::mem::take(self.inner.get_mut().unwrap_or_else(|e| e.into_inner()));
+        let mut inner = std::mem::take(self.inner.get_mut().unwrap_or_else(|e| e.into_inner()));
+        // Membership is only needed while adding views, not while the COM
+        // holds wait for every list that may have named them to retire.
+        inner.resource_ids = resource_membership::Membership::default();
         SETS[0].fetch_sub(1, Relaxed);
         if let Some(heap) = heap() {
             for &slot in &inner.slots {
@@ -549,7 +564,7 @@ unsafe impl Send for Ended {}
 impl Drop for Ended {
     fn drop(&mut self) {
         let Ended::Set(inner) = self else { return };
-        let SetInner { slots, resources, framed, ranges: _ } = std::mem::take(inner);
+        let SetInner { slots, resources, framed, ranges: _, resource_ids: _ } = std::mem::take(inner);
         SETS[2].fetch_add(1, Relaxed);
         SETS[3].fetch_add(slots.len() as u64, Relaxed);
         if let Some(heap) = heap()

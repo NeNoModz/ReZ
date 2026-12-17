@@ -1,0 +1,51 @@
+//! Default-off CPU bookkeeping experiment. Does not select rendering or pacing policies.
+use std::sync::OnceLock;
+
+#[derive(Clone, Copy)]
+struct Config {
+    resource_set: bool,
+    refresh_cache: bool,
+    owner_index: bool,
+    flight_filter: bool,
+}
+
+fn selected(master: bool, value: Option<&str>) -> bool {
+    match value {
+        Some("0") => false,
+        Some("1") => true,
+        _ => master,
+    }
+}
+
+fn config() -> &'static Config {
+    static CONFIG: OnceLock<Config> = OnceLock::new();
+    CONFIG.get_or_init(|| {
+        let master = std::env::var("REZ_CPU_EXPERIMENT").is_ok_and(|v| v == "1");
+        Config {
+            resource_set: selected(master, std::env::var("REZ_CPU_RESOURCE_SET").ok().as_deref()),
+            refresh_cache: selected(master, std::env::var("REZ_CPU_REFRESH_CACHE").ok().as_deref()),
+            owner_index: selected(master, std::env::var("REZ_CPU_OWNER_INDEX").ok().as_deref()),
+            flight_filter: selected(master, std::env::var("REZ_CPU_FLIGHT_FILTER").ok().as_deref()),
+        }
+    })
+}
+
+pub(crate) fn resource_set() -> bool { config().resource_set }
+pub(crate) fn refresh_cache() -> bool { config().refresh_cache }
+pub(crate) fn owner_index() -> bool { config().owner_index }
+pub(crate) fn flight_filter() -> bool { config().flight_filter }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn explicit_overrides_and_master_fallback() {
+        for master in [false, true] {
+            assert!(!selected(master, Some("0")));
+            assert!(selected(master, Some("1")));
+            for value in [None, Some(""), Some("typo")] {
+                assert_eq!(selected(master, value), master);
+            }
+        }
+    }
+}

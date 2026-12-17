@@ -29,7 +29,7 @@
     "crates/rez-gpu/src/descriptor.rs": "19e386b3ae136c143e3f0570766549021df21d3fbb9fbc843e1edffc55a2fe88",
     "crates/rez-gpu/src/descriptor/host.rs": "7134517fe1dd868e468ec9fb25a4ce0453b32f127fed53a777164ba49c6116f2",
     "crates/rez-gpu/src/descriptor/setnames.rs": "6e19f15685e82e0569e5b224d4796286a3eb9594972072a95d38b34f699fa24b",
-    "crates/rez-gpu/src/descriptor/stage.rs": "29995ef5e554afa27bd3a6685c0446af1f49172271f3a4c9d5381270bc3f17d6",
+    "crates/rez-gpu/src/descriptor/stage.rs": "8dee1110313e32f11ea8dde8f37da9c28a0f793b84951ef5a8ac3da438a9ba9d",
     "crates/rez-gpu/src/detile_gpu.rs": "a338f74ee0ee4aa1d34afc0623fbe2989532c99aa1df3d70c933fa5c70b27aab",
     "crates/rez-gpu/src/device.rs": "abec4c92918d856f178d49b00124a97dfc57a97dc6cc7ac9d6ddf72af843bad9",
     "crates/rez-gpu/src/dlss.rs": "7bb1b7a919f882b13bf59af8fd6a48a0a59d9c95a554c719df6109bd161c42ad",
@@ -67,7 +67,7 @@
     "crates/rez-gpu/src/heapfeed.rs": "e62e69eaddfd98ddf26a2e654870c0195bf413392591d4c4418f317d4e5b4213",
     "crates/rez-gpu/src/heapfeed/direct.rs": "7383a6b29c762f04407d200f808de23fa584ca1eb13752ef89e6dda2c1770898",
     "crates/rez-gpu/src/heaps.rs": "8b092771ccc2f32f9f5f42018ca77adc3f3d67ed5b6effc73756714481105e74",
-    "crates/rez-gpu/src/host.rs": "d70b5b36d5f606a46b83aa5b44c06f2cfcb4b57245cc1a008daa923b986c5852",
+    "crates/rez-gpu/src/host.rs": "a63bc9f2faedb28f03adf1ff01d49991155eaaa45a09e4b6bcb72400f19ad800",
     "crates/rez-gpu/src/host/amd_upload.rs": "19136693fc41ecc743002161c9a8df679e1406aaa2e3b3186a364f34177cf80e",
     "crates/rez-gpu/src/host/card_compare_tests.rs": "b962ee32ec7918673e0ab83e410dd1faf4600144c60d7b82e3a36047fef19bc4",
     "crates/rez-gpu/src/host/cardwait.rs": "08aa16ef7a2c6aad8bcbc61d46a0a7abdc21dee773781fad16849289984d15de",
@@ -80,7 +80,7 @@
     "crates/rez-gpu/src/hudless.rs": "4cd857a816ec50ec029a4f9d4c794fe81807b1a0c85b369d03d17304149a530a",
     "crates/rez-gpu/src/indirect.rs": "4a9de4820a05be87490d1aa746290fd35ece8ba01b426ae528c35bcfd40aa81a",
     "crates/rez-gpu/src/intel.rs": "ba46ca3073fac8ab374bd3f110e7bd114643d43431e8bb2d1927538e51776879",
-    "crates/rez-gpu/src/lib.rs": "fe50952ea0171b3a6aa31d2dfc3f8a7989cdf4acb065f6a7ea3765bd2bbf3ec0",
+    "crates/rez-gpu/src/lib.rs": "b2062e9555ce70cd456a08ac1d66a589b4913130af75edfef4a17e37c7b935d2",
     "crates/rez-gpu/src/list.rs": "487167d2fbe763b21ccc1519b092f31a606d40140882a610bdccfe92b66a2347",
     "crates/rez-gpu/src/list/thin.rs": "0466ad27d45357e495f9aa9022195f11ea498b8308134da3a6dd1f94dbac27db",
     "crates/rez-gpu/src/list/thin/adapt.rs": "4ef8c5b973ff9b036428bf0a43fd6a2d43d977f6174e8a2a5ba951df79402cbd",
@@ -121,7 +121,7 @@
     "crates/rez-gpu/src/pipeline/host.rs": "bfe88657e532a8b93588c5b78ae7d4dcf934871d7c621e3869e3ce213100379f",
     "crates/rez-gpu/src/pipeline/make.rs": "704cbbaf6edcd8d43755c695175bfdf02cf2738c004543f0a10120eb0c466110",
     "crates/rez-gpu/src/pipeline/make/prebind.rs": "f7b57c0b207f003a8d9c641f4e3ddb5df49986312db3a4d0697b44aee1f657b0",
-    "crates/rez-gpu/src/pipeline/manifest.rs": "e6296cfb4779550675c2e85a1f49d60c89c7d74ea5a58706d7976e135499ba3b",
+    "crates/rez-gpu/src/pipeline/manifest.rs": "b217e4f1a7f12a338abccb5f3d52b750bc521d3705560ec501a644b5657092e1",
     "crates/rez-gpu/src/pipeline/samplers.rs": "ac5af220f8442f116065090eae247f11d4993bec5189fabcbf5af311b46f2eab",
     "crates/rez-gpu/src/pix.rs": "e46caf4df11bd84a5e064ed89e6a11f6ee0bf479dddecbc41335d6aee9e22f0e",
     "crates/rez-gpu/src/planes.rs": "232e7345afc8ba13d4dae4b1591c4ad3dad5d74fd26518c0ed8c898163953915",
@@ -540,12 +540,24 @@
     "shaders/replace/fb515ca95d694c18.compute.hlsl": "bba75368d553a3fb5f4d8db30ec92f6b547d55ff4f0b1548f1e1f071ebf18f11",
     "shaders/replace/ffd9788ba9fec033.compute.hlsl": "d2b79ffb9eec74d366844ce1a170ba22a0774661110b64caa441775f38b747f2",
     "crates/rez-core/src/i18n.rs": "ca837d216b2c0dc2f3018c75adf7388d54c6fba2a010adc030b085b9dc1561b0",
-    "crates/rez-game/src/settings.rs": "5081b2e998c48bcdb21eae1cd57261e496dbf321bfd5d6ea1472fbfdf8dd22d7"
+    "crates/rez-game/src/settings.rs": "5081b2e998c48bcdb21eae1cd57261e496dbf321bfd5d6ea1472fbfdf8dd22d7",
+    "crates/rez-gpu/src/cpu_experiment.rs": "91b8ac248accff8ed5744d6e7238a52623e24a4b0c194eb3685cc7c1430fd999",
+    "crates/rez-gpu/src/descriptor/resource_membership.rs": "5596bd1983c1f84f0a07c45699c2c7d280513e3961672414930b3e6757732c19",
+    "crates/rez-gpu/src/host/owner_index.rs": "531bededc0758e507b916ccacc58c9396ee47a83285152945ef96f299721df88",
+    "crates/rez-gpu/src/host/refresh_cache.rs": "00421a52aae85b9ef32e5dfc7cf2ca7951357e9fe1a1c752f23aa6461e11040c"
   },
   "reviewed_changes": {
     "crates/rez-hle/src/modules/xstore.rs": "User-requested explicit Ultimate Edition owned-content declaration, default Off; other declared products retained.",
     "crates/rez-core/src/i18n.rs": "English-only ReZ interface and legacy language preference normalization; no renderer change.",
     "crates/rez-game/src/settings.rs": "English-only ReZ interface and legacy language preference normalization; no renderer change.",
-    "crates/rez-hle/src/settings.rs": "English-only ReZ interface and legacy language preference normalization; no renderer change."
+    "crates/rez-hle/src/settings.rs": "English-only ReZ interface and legacy language preference normalization; no renderer change.",
+    "crates/rez-gpu/src/descriptor/stage.rs": "Default-off CPU bookkeeping bundle experiment; exact ownership, refresh, overlap and helper-send decision tests added. Windows/gameplay validation pending.",
+    "crates/rez-gpu/src/host.rs": "Default-off CPU bookkeeping bundle experiment; exact ownership, refresh, overlap and helper-send decision tests added. Windows/gameplay validation pending.",
+    "crates/rez-gpu/src/lib.rs": "Default-off CPU bookkeeping bundle experiment; exact ownership, refresh, overlap and helper-send decision tests added. Windows/gameplay validation pending.",
+    "crates/rez-gpu/src/pipeline/manifest.rs": "Default-off CPU bookkeeping bundle experiment; exact ownership, refresh, overlap and helper-send decision tests added. Windows/gameplay validation pending.",
+    "crates/rez-gpu/src/cpu_experiment.rs": "Default-off CPU bookkeeping bundle experiment; exact ownership, refresh, overlap and helper-send decision tests added. Windows/gameplay validation pending.",
+    "crates/rez-gpu/src/descriptor/resource_membership.rs": "Default-off CPU bookkeeping bundle experiment; exact ownership, refresh, overlap and helper-send decision tests added. Windows/gameplay validation pending.",
+    "crates/rez-gpu/src/host/owner_index.rs": "Default-off CPU bookkeeping bundle experiment; exact ownership, refresh, overlap and helper-send decision tests added. Windows/gameplay validation pending.",
+    "crates/rez-gpu/src/host/refresh_cache.rs": "Default-off CPU bookkeeping bundle experiment; exact ownership, refresh, overlap and helper-send decision tests added. Windows/gameplay validation pending."
   }
 }

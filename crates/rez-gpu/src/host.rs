@@ -25,6 +25,8 @@ use crate::hostmem::Pool;
 
 mod cardwait;
 mod sweepfree;
+mod owner_index;
+mod refresh_cache;
 pub(crate) mod sendprep;
 
 /// Resource states without the console's own bits (compression hints from
@@ -5703,6 +5705,23 @@ fn across(
     (shared, (latest > 0).then_some((latest, found)))
 }
 
+/// The newest live flight (inputs are in queue order) and whether any
+/// live flight names a helper send. Defer the potentially expensive Touch
+/// lookup until the fence is eligible, stopping once a name is found.
+fn live_send_decision<T>(flights: impl Iterator<Item = (u64, T)>, floor: u64, names: impl Fn(T) -> bool) -> Option<(u64, bool)> {
+    let mut latest = None;
+    let mut named = false;
+    for (fence, flight) in flights {
+        if fence > floor {
+            latest = Some(fence);
+            if !named {
+                named = names(flight);
+            }
+        }
+    }
+    latest.map(|fence| (fence, named))
+}
+
 /// Whether two sorted, joined range lists of one host copy overlap.
 fn ranges_meet(mut a: &[(usize, usize)], mut b: &[(usize, usize)]) -> bool {
     // The first range ends at or before the other list's start. Advance
@@ -5926,8 +5945,8 @@ const SWEEP_SETTLE_MS: u64 = 5000;
 /// ([`in_air_changed`]): the recording threads ask at every constant view,
 /// and do not wait for the line or for each other.
 #[allow(clippy::type_complexity)]
-static IN_AIR: std::sync::RwLock<(Vec<(usize, usize)>, Vec<(usize, usize, usize)>)> =
-    std::sync::RwLock::new((Vec::new(), Vec::new()));
+static IN_AIR: std::sync::RwLock<(Vec<(usize, usize)>, Vec<(usize, usize, usize)>, Option<owner_index::OwnerIndex>)> =
+    std::sync::RwLock::new((Vec::new(), Vec::new(), None));
 
 /// Lock-free seqlock bounding box over `IN_AIR` (`[min, max)` covering every
 /// range in `written` and `by_copy`; `min >= max` when empty). Recording
@@ -5957,6 +5976,10 @@ fn in_air_disjoint(from: usize, to: usize) -> bool {
 
 /// The line's `written` and `by_copy` are these now.
 fn in_air_changed(written: &[(usize, usize)], by_copy: &[(usize, usize, usize)]) {
+    in_air_changed_with_index(written, by_copy, crate::cpu_experiment::owner_index());
+}
+
+fn in_air_changed_with_index(written: &[(usize, usize)], by_copy: &[(usize, usize, usize)], index_enabled: bool) {
     let mut now = IN_AIR.write().unwrap_or_else(|e| e.into_inner());
     let mut min = usize::MAX;
     let mut max = 0usize;
@@ -5975,10 +5998,16 @@ fn in_air_changed(written: &[(usize, usize)], by_copy: &[(usize, usize, usize)])
     let seq = IN_AIR_SEQ.load(Ordering::Relaxed);
     IN_AIR_SEQ.store(seq.wrapping_add(1), Ordering::Relaxed);
     std::sync::atomic::fence(Ordering::Release);
+    // Build under the writer lock, after invalidating the old seqlock
+    // bounds, rather than extending how long readers can see those bounds.
+    // The derived index and canonical ranges publish as one snapshot.
+    let index = (index_enabled && by_copy.len() >= owner_index::INDEX_MIN)
+        .then(|| owner_index::OwnerIndex::build(by_copy));
     now.0.clear();
     now.0.extend_from_slice(written);
     now.1.clear();
     now.1.extend_from_slice(by_copy);
+    now.2 = index;
     IN_AIR_MIN.store(min, Ordering::Relaxed);
     IN_AIR_MAX.store(max, Ordering::Relaxed);
     IN_AIR_SEQ.store(seq.wrapping_add(2), Ordering::Release);
@@ -5998,11 +6027,17 @@ pub(crate) fn flights_write(from: usize, to: usize) -> bool {
 /// copy's buffer; a texture read-back, or another copy over the same bytes,
 /// lands in title memory only, so `copy`'s card side would not hold it).
 pub(crate) fn flights_write_only(copy: &crate::shadow::Shadow, from: usize, to: usize) -> bool {
+    in_air_write_only(copy as *const crate::shadow::Shadow as usize, from, to)
+}
+
+fn in_air_write_only(owner: usize, from: usize, to: usize) -> bool {
     if in_air_disjoint(from, to) {
         return true;
     }
-    let owner = copy as *const crate::shadow::Shadow as usize;
     let now = IN_AIR.read().unwrap_or_else(|e| e.into_inner());
+    if let Some(index) = &now.2 {
+        return !index.overlaps_other(owner, from, to);
+    }
     now.1
         .iter()
         .filter(|&&(_, a, b)| a < to && from < b)
@@ -10764,17 +10799,48 @@ impl Host {
     /// marked for the compute queue's lists ([`Host::sends_signal`]).
     fn graphics_send(&self, kind: usize, touches: impl Fn(&Touch) -> bool) {
         self.sends_made.store(true, Ordering::Relaxed);
-        let decided = self.flights(crate::queues::COMPUTE, 0, |flights, waited| {
-            let live = |fence| fence > waited;
-            let latest = flights.iter().rev().find(|f| live(f.0))?.0;
-            Some((latest, flights.iter().any(|(fence, t)| live(*fence) && t.is_none_or(&touches))))
-        });
-        if let Some(Some((latest, named))) = decided {
+        let decided = if crate::cpu_experiment::flight_filter() {
+            self.graphics_send_live(&touches)
+        } else {
+            self.flights(crate::queues::COMPUTE, 0, |flights, waited| {
+                let live = |fence| fence > waited;
+                let latest = flights.iter().rev().find(|f| live(f.0))?.0;
+                Some((latest, flights.iter().any(|(fence, t)| live(*fence) && t.is_none_or(&touches))))
+            }).flatten()
+        };
+        if let Some((latest, named)) = decided {
             let why = if named { crate::queues::WHY_SEND } else { crate::queues::WHY_UNTOLD };
             if self.order(crate::queues::GRAPHICS, latest, why) && !named {
                 crate::queues::untold_send(kind);
             }
         }
+    }
+
+    /// Only helper sends disregard flights the graphics queue already waits
+    /// for. General flights() also supports title-order pair diagnostics and
+    /// therefore must retain the original floor. No wait decision here changes.
+    fn graphics_send_live(&self, touches: impl Fn(&Touch) -> bool) -> Option<(u64, bool)> {
+        use crate::queues::{COMPUTE, GRAPHICS};
+        let latest = self.signalled[COMPUTE].load(Ordering::Acquire);
+        let waited = self.waited.lock().unwrap_or_else(|e| e.into_inner())[GRAPHICS];
+        if latest <= waited {
+            return None;
+        }
+        // SAFETY: a plain query, as in flights().
+        let done = unsafe { self.fences[COMPUTE].GetCompletedValue() };
+        let floor = waited.max(done);
+        if latest <= floor {
+            return None;
+        }
+        let line = line();
+        live_send_decision(
+            line.line.iter().filter_map(|item| match item {
+                Late::Run(flight) if flight.queue == COMPUTE => Some((flight.fence, flight)),
+                _ => None,
+            }),
+            floor,
+            |flight| flight.touch_ref().is_none_or(&touches),
+        )
     }
 
     /// After a submission's sends to the graphics queue (if it made any):
@@ -13493,12 +13559,26 @@ impl HostList {
         len: usize,
         ask: Ask,
     ) {
-        let mut deferred = self.deferred();
         let key = (std::sync::Arc::as_ptr(shadow) as usize, address, len);
+        let cached = crate::cpu_experiment::refresh_cache();
+        if cached {
+            let (id, epoch) = self.refresh_key();
+            if refresh_cache::contains(id, epoch, key) {
+                return;
+            }
+        }
+        let mut deferred = self.deferred();
         if deferred.refreshed.insert(key) {
             deferred
                 .copies
                 .push(Step::Refresh(shadow.clone(), address, len, ask));
+        }
+        if cached {
+            // Capture membership and its epoch under the deferred lock.
+            // Recording has exclusive access to this list; reset/reuse
+            // changes its id before another recording can see it.
+            let (id, epoch) = self.refresh_key();
+            refresh_cache::remember(id, epoch, key);
         }
     }
 
@@ -13520,11 +13600,25 @@ impl HostList {
         len: usize,
         ask: Ask,
     ) {
-        let mut deferred = self.deferred();
         // Apart from a plain refresh of the same range.
         let key = (std::sync::Arc::as_ptr(shadow) as usize, address, len | 1 << 63);
+        let cached = crate::cpu_experiment::refresh_cache();
+        if cached {
+            let (id, epoch) = self.refresh_key();
+            if refresh_cache::contains(id, epoch, key) {
+                return;
+            }
+        }
+        let mut deferred = self.deferred();
         if deferred.refreshed.insert(key) {
             deferred.copies.push(Step::Exact(shadow.clone(), address, len, ask));
+        }
+        if cached {
+            // Capture membership and its epoch under the deferred lock.
+            // Recording has exclusive access to this list; reset/reuse
+            // changes its id before another recording can see it.
+            let (id, epoch) = self.refresh_key();
+            refresh_cache::remember(id, epoch, key);
         }
     }
 
@@ -18612,6 +18706,34 @@ mod lazy_touch_and_submit_tests {
     use std::sync::atomic::AtomicUsize;
 
     #[test]
+    fn cpu_bundle_live_send_filter_preserves_wait_and_attribution_without_old_touch_lookups() {
+        use std::cell::Cell;
+        let fences = [1, 3, 4, 9, 12];
+        for mask in 0..1usize << fences.len() {
+            let flights = fences.into_iter().enumerate().map(|(i, fence)| (fence, mask & (1 << i) != 0)).collect::<Vec<_>>();
+            for done in 0..=13 {
+                for waited in 0..=13 {
+                    let expected = flights.iter().rev().find(|&&(f, _)| f > done && f > waited).map(|&(last, _)| {
+                        (last, flights.iter().any(|&(f, named)| f > done && f > waited && named))
+                    });
+                    let floor = done.max(waited);
+                    let calls = Cell::new(0);
+                    let result = live_send_decision(flights.iter().map(|&(f, named)| (f, (f, named))), floor, |(f, named)| {
+                        assert!(f > floor, "old flights must not materialize Touch");
+                        calls.set(calls.get() + 1);
+                        named
+                    });
+                    assert_eq!(result, expected);
+                    let live = flights.iter().filter(|&&(f, _)| f > floor);
+                    let total = live.clone().count();
+                    let needed = live.enumerate().find(|(_, (_, named))| *named).map_or(total, |(i, _)| i + 1);
+                    assert_eq!(calls.get(), needed);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn touch_ranges_match_sorting_all_ranges_and_release_bridged_storage() {
         let choices = [(0, 5), (5, 8), (1, 2), (3, 3), (8, 13), (16, 20), (0, 20), (usize::MAX - 1, usize::MAX)];
         for mut code in 0..choices.len().pow(4) {
@@ -18844,6 +18966,33 @@ mod in_air_seqlock_tests {
         in_air_changed(&[], &[]);
         assert!(in_air_disjoint(0x2800, 0x2900));
         assert!(!flights_write(0x2800, 0x2900));
+    }
+
+    #[test]
+    fn cpu_bundle_owner_index_publication_replaces_and_clears_with_canonical_snapshot() {
+        use super::{IN_AIR, in_air_changed_with_index, in_air_write_only};
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let ranges = (0..64usize).map(|i| (i % 3, 100 + 8 * i, 104 + 8 * i)).collect::<Vec<_>>();
+        let written = ranges.iter().map(|&(_, a, b)| (a, b)).collect::<Vec<_>>();
+        for enabled in [false, true] {
+            in_air_changed_with_index(&written, &ranges, enabled);
+            assert_eq!(IN_AIR.read().unwrap().2.is_some(), enabled);
+            for owner in 0..4 {
+                for from in 99..620 {
+                    let to = from + 6;
+                    let expected = !ranges.iter().any(|&(o, a, b)| o != owner && a < to && from < b);
+                    assert_eq!(in_air_write_only(owner, from, to), expected);
+                }
+            }
+        }
+        // A later publication with fewer rows bypasses the index (and
+        // therefore must discard the previous index, even while enabled).
+        in_air_changed_with_index(&[(150, 160)], &[(0, 150, 160)], true);
+        assert!(IN_AIR.read().unwrap().2.is_none());
+        assert!(!in_air_write_only(1, 150, 155));
+        assert!(in_air_write_only(1, 200, 205));
+        in_air_changed_with_index(&[], &[], true);
+        assert!(in_air_write_only(1, 150, 155));
     }
 
     #[test]

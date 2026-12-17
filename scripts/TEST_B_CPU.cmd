@@ -1,0 +1,7 @@
+@echo off
+set "REZ_CPU_EXPERIMENT=1"
+set "REZ_CPU_RESOURCE_SET=1"
+set "REZ_CPU_REFRESH_CACHE=1"
+set "REZ_CPU_OWNER_INDEX=1"
+set "REZ_CPU_FLIGHT_FILTER=1"
+call "%~dp0PLAY.cmd" %*
