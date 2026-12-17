@@ -105,7 +105,7 @@
     "crates/rez-gpu/src/overlay/font.rs": "59c5da8637580a3998e4b71bf3163e337dc0a17ba73065af28a6bf96a5db4dd8",
     "crates/rez-gpu/src/overlay/perf.rs": "3d972e96c44133877a16abae783f94296d9657bba48b3b6ee4e54c3c5da36bef",
     "crates/rez-gpu/src/overlay/scene.rs": "21eb30b03641ed3ad9e2637dd476c6efb26e877145d8b5337de1b98bab8f93c3",
-    "crates/rez-gpu/src/overlay/theme.rs": "bf21bb489ee7e0ce54df269b1e1bea4eecfd9465e9fd247ae6ff2dcf42833d69",
+    "crates/rez-gpu/src/overlay/theme.rs": "f64cf4089e17b1abfc2df1490cfe499743760f33b086c0814b3ae61af4fe6c45",
     "crates/rez-gpu/src/ownedslab.rs": "0d82c60f2d60ade47eacd43029cd4c9a3fa7efc76de55c9cb1c16bdbf91f39ea",
     "crates/rez-gpu/src/pager.rs": "b2964fe30e0beff8c434dbe79b29f79d4f4fa43d35b6c9f17fab3d1e489426d2",
     "crates/rez-gpu/src/passes.rs": "5ea7435cbf12efc637b03a7360b9023fa16df1460a0ea46d46bce547d2979ad6",
@@ -261,7 +261,7 @@
     "crates/rez-hle/src/runtime.rs": "39a2d5fbaafc16cde852c1185191c5698af8e28280e890a30a03622d9e1cb8a6",
     "crates/rez-hle/src/settings.rs": "0d7a941696f7e347af2f6f7c64d2ee5c9a14dde7b9a2a049d94e4f989b5aed6e",
     "crates/rez-hle/src/settings/file.rs": "989f57b91fc5a0de37a0ed4c478397413a66ad478ad3d8e50077d583e1746c06",
-    "crates/rez-hle/src/settings/menu.rs": "6755766fecaf2dd98d4c3857f1ef0542ee1b3343bc5caad21467cf47087474ae",
+    "crates/rez-hle/src/settings/menu.rs": "5e51a5916d96c0eec09f1515dccfb2fad7a0c55719b1923f5d525e698e5aa8fb",
     "crates/rez-hle/src/settings/menu/fov.rs": "491dd0c5a91479eefd458a49ccf948668a0b9253b4670b65e732a4fb8203dcea",
     "crates/rez-hle/src/settings/menu/mouse.rs": "dd3e674b61aee184d07f2fa2ae2562b2db6786ab6020d8ecc1c872826e5bdbf5",
     "crates/rez-hle/src/settings/menu/view.rs": "f0a8beb9a61f11cdb1361736240eb3495bbcdc2b19c3ca17d4d7cc6be31602a1",
@@ -602,6 +602,8 @@
     "crates/rez-gpu/src/resource/metadata_cache.rs": "Reviewed default-off CPU experiment; preserve baseline decisions, resource lifetimes, rendering and synchronization.",
     "crates/rez-gpu/src/rt.rs": "Reviewed default-off CPU experiment; preserve baseline decisions, resource lifetimes, rendering and synchronization.",
     "crates/rez-gpu/src/rt_log_cache.rs": "Reviewed default-off CPU experiment; preserve baseline decisions, resource lifetimes, rendering and synchronization.",
-    "crates/rez-gpu/src/staging.rs": "Reviewed default-off CPU experiment; preserve baseline decisions, resource lifetimes, rendering and synchronization."
+    "crates/rez-gpu/src/staging.rs": "Reviewed default-off CPU experiment; preserve baseline decisions, resource lifetimes, rendering and synchronization.",
+    "crates/rez-gpu/src/overlay/theme.rs": "ReZ launcher-matched F9/F10 visual palette: color constants and contrast tests only; metrics, redraw scheduling, settings and counters preserved.",
+    "crates/rez-hle/src/settings/menu.rs": "Visual-only ReZ menu restyle: restart badges retain amber status color after the shared accent becomes lavender. Setting behavior and layout unchanged."
   }
 }
