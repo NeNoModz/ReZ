@@ -5492,8 +5492,12 @@ impl Touch {
                         _ => {}
                     }
                 }
-                for &key in deferred.copies_held.keys() {
-                    t.held.insert(key);
+                // Ownership remains in copies_held. This duplicate membership
+                // set only classifies helper sends and diagnostic pairs.
+                if !crate::cpu_experiment::flight_metadata() {
+                    for &key in deferred.copies_held.keys() {
+                        t.held.insert(key);
+                    }
                 }
             }
             if list.has_dirty(DIRTY_CARD_DECLARED) {
@@ -5614,7 +5618,9 @@ fn meet(a: &Touch, b: &Touch) -> Shared {
     if (a.rt_write && (b.rt_read || b.rt_write)) || (b.rt_write && a.rt_read) {
         s.order = true;
     }
-    s.held = a.held.iter().any(|k| b.names(*k)) || b.held.iter().any(|k| a.names(*k));
+    if !crate::cpu_experiment::flight_metadata() {
+        s.held = a.held.iter().any(|k| b.names(*k)) || b.held.iter().any(|k| a.names(*k));
+    }
     s
 }
 
@@ -9496,8 +9502,12 @@ impl Host {
         // ([`Host::graphics_send`]): the newest, and the host copies they
         // name (`None`: one of them is not known). Taken before the order of
         // the queue is held, which the line's lock must not be taken under.
-        let air = self
-            .flights(crate::queues::COMPUTE, 0, |flights, waited| {
+        let air = if crate::cpu_experiment::flight_metadata() {
+            // Membership affects only diagnostic reasons; the same latest
+            // eligible compute fence orders every helper send.
+            self.helper_fence().map(|latest| (latest, None))
+        } else {
+            self.flights(crate::queues::COMPUTE, 0, |flights, waited| {
                 let live: Vec<_> = flights.iter().filter(|f| f.0 > waited).collect();
                 let latest = live.last()?.0;
                 let mut named: Option<FastSet<usize>> = Some(FastSet::default());
@@ -9511,7 +9521,8 @@ impl Host {
                 }
                 Some((latest, named))
             })
-            .flatten();
+            .flatten()
+        };
         // With the relay: the order of the queue is held from here until
         // what is taken is on the queue, and the taking is numbered.
         let mut order = late().then(|| QUEUE_ORDER.lock().unwrap_or_else(|e| e.into_inner()));
@@ -10750,7 +10761,7 @@ impl Host {
     }
 
     /// Whether host queue `of` still has work signalled above `floor` that
-    /// the card has not completed, checked without taking the `waited` or line locks.
+    /// the card has not completed, checked without taking the line lock (the baseline also avoids `waited`).
     fn has_flights(&self, of: usize, floor: u64) -> bool {
         let latest = self.signalled[of].load(Ordering::Acquire);
         if latest <= floor {
@@ -10758,7 +10769,12 @@ impl Host {
         }
         // SAFETY: a plain query.
         let done = unsafe { self.fences[of].GetCompletedValue() };
-        latest > floor.max(done)
+        if latest <= floor.max(done) { return false; }
+        if crate::cpu_experiment::flight_metadata() {
+            let waited = self.waited.lock().unwrap_or_else(|e| e.into_inner())[crate::queues::other(of)];
+            return latest > floor.max(done).max(waited);
+        }
+        true
     }
 
     /// The flights of host queue `of` the card may still be running whose
@@ -10772,6 +10788,9 @@ impl Host {
         // SAFETY: a plain query.
         let done = unsafe { self.fences[of].GetCompletedValue() };
         let floor = floor.max(done);
+        // Keep the caller's title-order floor unchanged for bracketed().
+        // Already-ordered flights cannot request another effective wait.
+        let floor = if crate::cpu_experiment::flight_metadata() { floor.max(waited) } else { floor };
         if latest <= floor {
             return None;
         }
@@ -10799,7 +10818,9 @@ impl Host {
     /// marked for the compute queue's lists ([`Host::sends_signal`]).
     fn graphics_send(&self, kind: usize, touches: impl Fn(&Touch) -> bool) {
         self.sends_made.store(true, Ordering::Relaxed);
-        let decided = if crate::cpu_experiment::flight_filter() {
+        let decided = if crate::cpu_experiment::flight_metadata() {
+            self.helper_fence().map(|latest| (latest, true))
+        } else if crate::cpu_experiment::flight_filter() {
             self.graphics_send_live(&touches)
         } else {
             self.flights(crate::queues::COMPUTE, 0, |flights, waited| {
@@ -10814,6 +10835,23 @@ impl Host {
                 crate::queues::untold_send(kind);
             }
         }
+    }
+
+    /// Capture helper-send ordering at the original point, without forcing
+    /// lazy Touch construction. Do not use signalled as a substitute for an
+    /// actual flight, or hold LINE across a queue order/QUEUE_ORDER lock.
+    fn helper_fence(&self) -> Option<u64> {
+        use crate::queues::{COMPUTE, GRAPHICS};
+        let latest = self.signalled[COMPUTE].load(Ordering::Acquire);
+        let waited = self.waited.lock().unwrap_or_else(|e| e.into_inner())[GRAPHICS];
+        // SAFETY: a plain query, matching flights().
+        let done = unsafe { self.fences[COMPUTE].GetCompletedValue() };
+        if latest <= done.max(waited) { return None; }
+        let line = line();
+        line.line.iter().filter_map(|item| match item {
+            Late::Run(flight) if flight.queue == COMPUTE && flight.fence > done && flight.fence > waited => Some(flight.fence),
+            _ => None,
+        }).last()
     }
 
     /// Only helper sends disregard flights the graphics queue already waits
@@ -19301,3 +19339,7 @@ fn barycentrics_are_emulated_where_missing_or_asked() {
     assert!(emulate_barycentrics(Some("1"), Some(true)));
     assert!(!emulate_barycentrics(Some("0"), Some(false)));
 }
+
+#[cfg(test)]
+#[path = "host/flight_metadata_tests.rs"]
+mod flight_metadata_tests;

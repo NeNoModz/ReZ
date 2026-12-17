@@ -35,6 +35,14 @@ pub(crate) fn refresh_cache() -> bool { config().refresh_cache }
 pub(crate) fn owner_index() -> bool { config().owner_index }
 pub(crate) fn flight_filter() -> bool { config().flight_filter }
 
+/// Separate from the older CPU bundle: never enabled by its master switch.
+/// Diagnostic builds keep the complete dependency metadata and counters.
+pub(crate) fn flight_metadata() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_FLIGHT_METADATA").is_ok_and(|v| v == "1"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

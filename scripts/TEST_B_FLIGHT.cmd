@@ -1,0 +1,10 @@
+@echo off
+setlocal
+set "REZ_CPU_EXPERIMENT=0"
+set "REZ_CPU_RESOURCE_SET=0"
+set "REZ_CPU_REFRESH_CACHE=0"
+set "REZ_CPU_OWNER_INDEX=0"
+set "REZ_CPU_FLIGHT_FILTER=0"
+set "REZ_FLIGHT_METADATA=1"
+call "%~dp0PLAY.cmd" %*
+endlocal
