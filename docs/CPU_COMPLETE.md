@@ -23,3 +23,5 @@ First compare each individual mode to baseline using the same warmed driving rou
 ## Launcher Experimental tab
 
 Use Experimental in the sidebar to select individual CPU switches or replace the selection with a named preset. All current enables the 23 current experiments; All including legacy also enables the earlier four CPU features. Reset to baseline writes every control off at launch, overriding inherited experimental environment values. Settings are saved and applied through Play on the next start; close the running game before changing modes. Installed older engines may not implement these switches; select the complete experimental engine for these tests. Command scripts remain available and use their own explicit settings.
+
+The ZIP is portable: ReZ-Launcher.exe and REZ-PORTABLE.txt sit beside versions/v2.4.0-complete.1. The launcher discovers that installed engine directly; no version download or installation is required. Direct test scripts are inside that version folder beside PLAY.cmd. The archive contains one runtime engine, without a duplicate nested engine ZIP.

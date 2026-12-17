@@ -247,7 +247,14 @@ fn local_app_data() -> Result<PathBuf, String> {
 fn launcher_dir() -> Result<PathBuf, String> {
     Ok(local_app_data()?.join("ReZ").join("launcher"))
 }
+fn portable_versions(exe: &Path) -> Option<PathBuf> {
+    let root = exe.parent()?;
+    root.join("REZ-PORTABLE.txt").is_file().then(|| root.join("versions"))
+}
 fn versions_dir() -> Result<PathBuf, String> {
+    if let Some(dir) = std::env::current_exe().ok().as_deref().and_then(portable_versions) {
+        return Ok(dir);
+    }
     Ok(launcher_dir()?.join("versions"))
 }
 fn settings_file() -> Result<PathBuf, String> {
@@ -5186,5 +5193,21 @@ mod experimental_tests {
         assert!(!env.iter().any(|(k,_)| k == "UNTRUSTED"));
         let config: Config = serde_json::from_str("{}").unwrap();
         assert!(config.experimental.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod portable_package_tests {
+    use super::*;
+    #[test]
+    fn portable_marker_selects_exact_bundled_versions_directory() {
+        let root = std::env::temp_dir().join(format!("rez-portable-test-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let exe = root.join("ReZ-Launcher.exe");
+        assert!(portable_versions(&exe).is_none());
+        std::fs::write(root.join("REZ-PORTABLE.txt"), "v2.4.0-complete.1").unwrap();
+        assert_eq!(portable_versions(&exe), Some(root.join("versions")));
+        assert!(valid_tag("v2.4.0-complete.1"));
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

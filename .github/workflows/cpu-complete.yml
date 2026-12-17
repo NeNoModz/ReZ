@@ -69,15 +69,24 @@ jobs:
           Remove-Item $inner.FullName
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           [IO.Compression.ZipFile]::CreateFromDirectory("$PWD/dist/package", $inner.FullName, [IO.Compression.CompressionLevel]::Optimal, $false)
-          New-Item -ItemType Directory -Force dist/package/local-releases | Out-Null
-          Copy-Item $inner.FullName dist/package/local-releases/v2.4.0-complete.1.zip
-          (Get-FileHash $inner.FullName -Algorithm SHA256).Hash | Set-Content dist/package/local-releases/v2.4.0-complete.1.zip.sha256
-          Copy-Item launcher/src-tauri/target/release/rez-launcher.exe dist/package/ReZ-Launcher.exe
-          Copy-Item scripts/START_REZ_LAUNCHER.cmd dist/package/START_REZ_LAUNCHER.cmd
-          Copy-Item docs/REZ_STATUS.md dist/package/DEVELOPMENT-STATUS.md
-          Copy-Item docs/CPU_COMPLETE.md dist/package/CPU-COMPLETE.md
-          Get-ChildItem scripts/TEST_*.cmd | Copy-Item -Destination dist/package/
-          Compress-Archive -Path dist/package/* -DestinationPath dist/ReZ-CPU-Complete-experiments.zip -Force
+          # One installed runtime, no duplicate nested engine ZIP. Portable marker
+          # makes launcher discovery and Play use this exact versions directory.
+          $outer = "$PWD/dist/launcher-package"
+          $tag = 'v2.4.0-complete.1'
+          New-Item -ItemType Directory -Force "$outer/versions" | Out-Null
+          Move-Item dist/package "$outer/versions/$tag"
+          Copy-Item launcher/src-tauri/target/release/rez-launcher.exe "$outer/ReZ-Launcher.exe"
+          Copy-Item scripts/START_REZ_LAUNCHER.cmd "$outer/START_REZ_LAUNCHER.cmd"
+          Set-Content "$outer/REZ-PORTABLE.txt" $tag
+          Copy-Item docs/CPU_COMPLETE.md "$outer/CPU-COMPLETE.md"
+          $engines = @(Get-ChildItem $outer -Recurse -Filter rez-engine.exe)
+          if ($engines.Count -ne 1) { throw "Expected one engine, found $($engines.Count)" }
+          foreach ($required in 'rez-engine.exe', 'PLAY.cmd', 'scripts/PLAY_AMD.ps1', 'scripts/START_PACKAGE.cmd', 'TEST_BASELINE.cmd', 'TEST_ALL_CURRENT.cmd') {
+            if (!(Test-Path "$outer/versions/$tag/$required")) { throw "Bundled version missing $required" }
+          }
+          if (!(Test-Path "$outer/ReZ-Launcher.exe")) { throw 'Launcher missing' }
+          Remove-Item $inner.FullName
+          Compress-Archive -Path "$outer/*" -DestinationPath dist/ReZ-CPU-Complete-experiments.zip -Force
           (Get-FileHash dist/ReZ-CPU-Complete-experiments.zip -Algorithm SHA256).Hash | Set-Content dist/ReZ-CPU-Complete-experiments.zip.sha256
       - uses: actions/upload-artifact@v4
         with:
