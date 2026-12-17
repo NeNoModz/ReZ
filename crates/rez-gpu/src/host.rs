@@ -218,6 +218,7 @@ thread_local! {
 
 pub(crate) struct Host {
     pub(crate) device: ID3D12Device,
+    pub(crate) metadata: crate::resource::MetadataCache,
     /// The host queues, by `crate::queues::GRAPHICS` and `COMPUTE`.
     queues: [ID3D12CommandQueue; 2],
     /// Each queue's fence, signalled behind what goes to it.
@@ -2565,6 +2566,7 @@ fn create(usage: HostUse) -> Result<Host, DeviceFailure> {
         crate::pipeline::samplers::prime(&device);
         Ok(Host {
             device,
+            metadata: crate::resource::MetadataCache::default(),
             queues: [queue, compute],
             fences: [fence, compute_fence],
             submitted: Mutex::new([0; 2]),

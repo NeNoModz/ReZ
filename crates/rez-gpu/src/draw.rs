@@ -6942,6 +6942,14 @@ impl State {
                     continue;
                 };
                 let handle = table + u64::from(u.table_offset_dwords) * 4;
+                if crate::cpu_experiment::bookkeeping_math()
+                    && let Some((key, heap, host)) = cached
+                    && key == self.heaps[1]
+                    && let Some(index) = heap.index(handle)
+                {
+                    if index < host.count() { host.mirror_sampler_fast(index, handle); }
+                    continue;
+                }
                 let (heap, host) = match cached {
                     Some((k, h, hh)) if k == self.heaps[1] && h.index(handle).is_some() => (h, hh),
                     _ => {

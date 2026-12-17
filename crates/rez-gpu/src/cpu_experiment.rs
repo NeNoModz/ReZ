@@ -141,6 +141,42 @@ pub(crate) fn upload_index() -> bool {
     *ON.get_or_init(|| std::env::var("REZ_UPLOAD_INDEX").is_ok_and(|v| v == "1"))
 }
 
+pub(crate) fn geometry_idle() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_GEOMETRY_IDLE").is_ok_and(|v| v == "1"))
+}
+
+pub(crate) fn resource_metadata() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_RESOURCE_METADATA").is_ok_and(|v| v == "1"))
+}
+
+pub(crate) fn command_pack() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_COMMAND_PACK").is_ok_and(|v| v == "1"))
+}
+
+pub(crate) fn pager_words() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_PAGER_WORDS").is_ok_and(|v| v == "1"))
+}
+
+pub(crate) fn rt_log_cache() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_RT_LOG_CACHE").is_ok_and(|v| v == "1"))
+}
+
+pub(crate) fn bookkeeping_math() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_BOOKKEEPING_MATH").is_ok_and(|v| v == "1"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

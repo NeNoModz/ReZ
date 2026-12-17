@@ -124,7 +124,9 @@ impl Heap {
     pub(crate) fn index(&self, handle: u64) -> Option<u32> {
         let step = u64::from(increment(self.desc.kind)?);
         let at = handle.checked_sub(self.start)?;
-        let index = at / step;
+        let index = if crate::cpu_experiment::bookkeeping_math() && step.is_power_of_two() {
+            at >> step.trailing_zeros()
+        } else { at / step };
         (index < u64::from(self.desc.count)).then_some(index as u32)
     }
 

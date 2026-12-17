@@ -80,6 +80,12 @@ struct Usage {
 }
 
 impl Usage {
+    fn take_many(&mut self, number: u64, count: u32) {
+        if count == 0 { return; }
+        self.waiting = self.waiting.saturating_sub(count);
+        self.sent_in = self.sent_in.max(number);
+    }
+
     fn reusable(&self, finished: u64) -> bool {
         self.waiting == 0 && self.sent_in <= finished
     }
@@ -253,6 +259,14 @@ impl Staging {
             usage.sent_in = usage.sent_in.max(number);
         }
     }
+    /// Equivalent to `count` calls to taken, including the zero-count no-op.
+    pub(crate) fn taken_many(&mut self, arena: Option<usize>, number: u64, count: u32) {
+        if count == 0 { return; }
+        if let Some(i) = arena {
+            self.arenas[i].as_mut().unwrap().usage.take_many(number, count);
+        }
+    }
+
 }
 
 /// Upload memory a [`Staging::cut`] wants made: an arena, or a buffer of
@@ -398,5 +412,21 @@ mod tests {
         assert_eq!(staging.arenas.len(), 9);
         assert!(staging.arenas[0].is_none());
         assert!(staging.arenas[4].is_none());
+    }
+}
+
+#[cfg(test)]
+mod bookkeeping_math_tests {
+    use super::*;
+    #[test]
+    fn bookkeeping_math_batches_exact_saturating_waiting_and_submission_mark() {
+        for waiting in 0..40 { for count in 0..60 { for (sent,number) in [(0,12),(90,4),(90,100)] {
+            let mut old=Usage {waiting,sent_in:sent,idle_since:Some(5)};
+            let mut new=Usage {waiting,sent_in:sent,idle_since:Some(5)};
+            for _ in 0..count {old.waiting=old.waiting.saturating_sub(1);old.sent_in=old.sent_in.max(number);}
+            new.take_many(number,count);
+            assert_eq!((new.waiting,new.sent_in,new.idle_since),(old.waiting,old.sent_in,old.idle_since));
+            for finished in [0,4,12,90,100] {assert_eq!(old.reusable(finished),new.reusable(finished));}
+        }}}
     }
 }

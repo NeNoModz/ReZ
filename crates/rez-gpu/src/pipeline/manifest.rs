@@ -83,6 +83,12 @@ const RUNTIME_ONLY: &[&str] = &[
     "REZ_USER_DATA_PLAN",
     "REZ_ROOT_BIND_OPS",
     "REZ_UPLOAD_INDEX",
+    "REZ_GEOMETRY_IDLE",
+    "REZ_RESOURCE_METADATA",
+    "REZ_COMMAND_PACK",
+    "REZ_PAGER_WORDS",
+    "REZ_RT_LOG_CACHE",
+    "REZ_BOOKKEEPING_MATH",
 
     // Profile storage is independent of pipeline descriptions. The actual
     // post-processing settings are hashed separately in identity_now.

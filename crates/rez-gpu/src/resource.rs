@@ -17,6 +17,8 @@ use crate::object::{
 };
 
 mod texture_at_cache;
+mod metadata_cache;
+pub(crate) use metadata_cache::MetadataCache;
 
 /// The interfaces every device child also answers for.
 pub(crate) const PAGEABLE_IIDS: [Iid; 3] = [
@@ -1872,8 +1874,7 @@ fn host_bytes(desc: windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_DESC) -
     let Some(host) = crate::host::host() else {
         return 0;
     };
-    // SAFETY: a plain query on a live device.
-    unsafe { host.device.GetResourceAllocationInfo(0, &[desc]).SizeInBytes }
+    host.metadata.allocation_bytes(&host.device, &desc)
 }
 
 impl HostTexture {
@@ -2076,26 +2077,27 @@ fn shape_of(
     texture: &windows::Win32::Graphics::Direct3D12::ID3D12Resource,
     desc: &windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_DESC,
 ) -> [u32; 3] {
-    use windows::Win32::Graphics::Direct3D12::{
-        D3D12_FEATURE_DATA_FORMAT_INFO, D3D12_FEATURE_FORMAT_INFO, D3D12_RESOURCE_DIMENSION_TEXTURE3D, ID3D12Device,
-    };
-    let mut info = D3D12_FEATURE_DATA_FORMAT_INFO { Format: desc.Format, PlaneCount: 1 };
+    use windows::Win32::Graphics::Direct3D12::{D3D12_RESOURCE_DIMENSION_TEXTURE3D, ID3D12Device};
+    use windows::core::Interface;
+    let mut planes = 1;
     let mut device: Option<ID3D12Device> = None;
-    // SAFETY: plain queries: the texture's device, and a format's planes
-    // into a structure of the given size.
-    unsafe {
-        if texture.GetDevice(&mut device).is_ok()
-            && let Some(device) = &device
+    // SAFETY: a plain query of the texture's device. Keep this query;
+    // only the same live device can share immutable plane-count metadata.
+    if unsafe { texture.GetDevice(&mut device).is_ok() }
+        && let Some(device) = &device
+    {
+        let queried = if crate::cpu_experiment::resource_metadata()
+            && let Some(host) = crate::host::host()
+            && device.as_raw() == host.device.as_raw()
         {
-            let asked =
-                device.CheckFeatureSupport(D3D12_FEATURE_FORMAT_INFO, (&raw mut info).cast(), size_of_val(&info) as u32);
-            if asked.is_err() {
-                info.PlaneCount = 1;
-            }
-        }
+            host.metadata.format_planes(device, desc.Format)
+        } else {
+            metadata_cache::query_format_planes(device, desc.Format)
+        };
+        planes = queried.unwrap_or(1);
     }
     let slices = if desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D { 1 } else { u32::from(desc.DepthOrArraySize) };
-    [u32::from(desc.MipLevels).max(1), slices.max(1), u32::from(info.PlaneCount).max(1)]
+    [u32::from(desc.MipLevels).max(1), slices.max(1), u32::from(planes).max(1)]
 }
 
 /// How many textures placed in title memory have a resource of ours

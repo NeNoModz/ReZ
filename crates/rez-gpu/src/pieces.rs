@@ -111,7 +111,7 @@
 //! title's premises the design rests on.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::{Acquire, Relaxed, Release}};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 
 use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
@@ -314,6 +314,106 @@ impl SystemBucket {
     }
 }
 
+/// A lock-free hint for the submission's empty-drain path. Only the
+/// holder of STATE writes this (including for an in-progress release);
+/// a false value certifies no *published* drain work. Enqueuing work
+/// first raises the hint, and removing it clears the hint only after
+/// the mutation and its associated release work are complete.
+struct DrainHint(AtomicBool);
+
+impl DrainHint {
+    const fn new() -> Self {
+        Self(AtomicBool::new(false))
+    }
+
+    fn busy(&self) -> bool {
+        self.0.load(Acquire)
+    }
+
+    fn set(&self, busy: bool) {
+        // There is only one writer at a time under the state lock. Avoid
+        // rewriting a hot shared cache line on every already-busy enqueue.
+        if self.0.load(Relaxed) != busy {
+            self.0.store(busy, Release);
+        }
+    }
+}
+
+/// The three authoritative kinds of work take() must attend to. A
+/// reservation counts even before its copy is made, and a resting piece
+/// needs settling even if no copy is pending. C/R are numeric in tests;
+/// production owns the original CopyUp and Rest values here.
+struct DrainWork<C, R> {
+    copies: Vec<C>,
+    bytes: u64,
+    resting: VecDeque<(u64, R)>,
+}
+
+impl<C, R> Default for DrainWork<C, R> {
+    fn default() -> Self {
+        Self { copies: Vec::new(), bytes: 0, resting: VecDeque::new() }
+    }
+}
+
+impl<C, R> DrainWork<C, R> {
+    fn busy(&self) -> bool {
+        self.bytes != 0 || !self.copies.is_empty() || !self.resting.is_empty()
+    }
+
+    fn publish(&self, hint: Option<&DrainHint>) {
+        if let Some(hint) = hint {
+            hint.set(self.busy());
+        }
+    }
+
+    fn before_work(hint: Option<&DrainHint>) {
+        if let Some(hint) = hint {
+            hint.set(true);
+        }
+    }
+
+    fn reserve(&mut self, len: u64, hint: Option<&DrainHint>) {
+        Self::before_work(hint);
+        self.bytes += len;
+        self.publish(hint);
+    }
+
+    fn release_reservation(&mut self, len: u64, hint: Option<&DrainHint>) {
+        self.bytes = self.bytes.saturating_sub(len);
+        self.publish(hint);
+    }
+
+    fn push_copy(&mut self, copy: C, hint: Option<&DrainHint>) {
+        Self::before_work(hint);
+        self.copies.push(copy);
+        self.publish(hint);
+    }
+
+    fn push_rest(&mut self, started: u64, rest: R, hint: Option<&DrainHint>) {
+        Self::before_work(hint);
+        self.resting.push_back((started, rest));
+        self.publish(hint);
+    }
+
+    /// The caller publishes only AFTER actually releasing this rest,
+    /// including its resource/span and descriptor invalidation.
+    fn pop_ready(&mut self, finished: u64) -> Option<R> {
+        if self.resting.front().is_some_and(|r| r.0 <= finished) {
+            self.resting.pop_front().map(|(_, rest)| rest)
+        } else {
+            None
+        }
+    }
+
+    fn take_copies(&mut self, hint: Option<&DrainHint>) -> (Vec<C>, u64) {
+        let copies = std::mem::take(&mut self.copies);
+        let had = self.bytes;
+        self.bytes = 0;
+        self.publish(hint);
+        (copies, had)
+    }
+}
+
 #[derive(Default)]
 struct State {
     /// By first slot.
@@ -327,10 +427,8 @@ struct State {
     by_system: HashMap<usize, SystemBucket>,
     /// A buffer object's piece.
     by_object: HashMap<usize, u64>,
-    resting: VecDeque<(u64, Rest)>,
     /// Copies waiting for the next submission, and their bytes.
-    copies: Vec<crate::host::CopyUp>,
-    bytes: u64,
+    drain: DrainWork<crate::host::CopyUp, Rest>,
     upload: Option<Upload>,
     next_id: u64,
     // Lifetime charge, even if a buffer is retired before DXGI refreshes.
@@ -343,8 +441,13 @@ struct State {
 unsafe impl Send for State {}
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
+static DRAIN_HINT: DrainHint = DrainHint::new();
 /// Signalled when a submission took what waited.
 static DRAINED: Condvar = Condvar::new();
+
+fn drain_hint() -> Option<&'static DrainHint> {
+    crate::cpu_experiment::geometry_idle().then_some(&DRAIN_HINT)
+}
 
 fn state() -> std::sync::MutexGuard<'static, Option<State>> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
@@ -426,10 +529,13 @@ impl State {
     }
 
     /// What waited for submissions that have now finished is free again.
-    fn settle(&mut self) {
+    fn settle(&mut self, hint: Option<&DrainHint>) {
         let finished = crate::host::submissions().1;
-        while self.resting.front().is_some_and(|r| r.0 <= finished) {
-            let Some((_, rest)) = self.resting.pop_front() else { break };
+        self.settle_through(finished, hint);
+    }
+
+    fn settle_through(&mut self, finished: u64, hint: Option<&DrainHint>) {
+        while let Some(rest) = self.drain.pop_ready(finished) {
             add(SETTLED, 1);
             match rest {
                 Rest::Units(slot, first, n, span) => {
@@ -457,6 +563,7 @@ impl State {
                 }
             }
         }
+        self.drain.publish(hint);
     }
 
     /// The first run of `n` free slots.
@@ -598,7 +705,15 @@ impl State {
     /// of the views the title made of it end
     /// (`crate::descriptor::stage::left`).
     fn release(&mut self, address: u64) {
-        let Some(p) = self.pieces.remove(&address) else { return };
+        let hint = drain_hint();
+        // A release may be preparing a rest while still holding STATE.
+        // Prevent an empty precheck from bypassing its descriptor/work
+        // retirement once that release has begun.
+        DrainWork::<crate::host::CopyUp, Rest>::before_work(hint);
+        let Some(p) = self.pieces.remove(&address) else {
+            self.drain.publish(hint);
+            return;
+        };
         crate::descriptor::stage::left(address, address + p.len.max(1));
         self.unindex_piece(address, p.system, p.used, crate::cpu_experiment::geometry_overlap());
         if self.by_object.get(&p.object) == Some(&address) {
@@ -607,7 +722,7 @@ impl State {
         let started = crate::host::submissions().0;
         let own = self.buffers.get(&p.slot).is_some_and(|b| b.free.is_none());
         let rest = if own { Rest::Own(p.slot) } else { Rest::Units(p.slot, (p.offset / UNIT) as u32, (p.len / UNIT) as u32, p.span) };
-        self.resting.push_back((started, rest));
+        self.drain.push_rest(started, rest, hint);
     }
 
     /// `len` bytes of upload memory, cut from the current upload buffer, or
@@ -762,7 +877,7 @@ pub fn make(object: usize, vtable: usize, system: usize, len: usize, bind: u16) 
     let (address, id) = {
         let mut g = state();
         let s = g.get_or_insert_with(State::default);
-        s.settle();
+        s.settle(drain_hint());
         // The same object made again with no end between: its piece is
         // not the title's any more.
         if let Some(&old) = s.by_object.get(&object) {
@@ -879,25 +994,25 @@ fn go_up(address: u64, id: u64, system: usize, len: usize, at: u64) {
     let s = g.get_or_insert_with(State::default);
     let Some(to) = s.pieces.get(&address).filter(|p| p.id == id).and_then(|p| Some((s.buffers.get(&p.slot)?.resource.clone(), p.offset)))
     else {
-        s.bytes = s.bytes.saturating_sub(len as u64);
+        s.drain.release_reservation(len as u64, drain_hint());
         return;
     };
     let (to, offset_in) = to;
-    s.copies.push(crate::host::CopyUp {
+    s.drain.push_copy(crate::host::CopyUp {
         class: crate::host::CopyClass::Pieces,
         to,
         from: buffer,
         offset,
         at: offset_in + at,
         len: len as u64,
-    });
+    }, drain_hint());
 }
 
 /// Waits, if upload bytes over the bound wait for a submission, until one
 /// took them (at most a second, counted); then counts `len` with them.
 fn wait_for_room(len: u64) {
     let mut g = state();
-    let busy = |g: &Option<State>| g.as_ref().is_some_and(|s| s.bytes > 0 && s.bytes + len > MOST);
+    let busy = |g: &Option<State>| g.as_ref().is_some_and(|s| s.drain.bytes > 0 && s.drain.bytes + len > MOST);
     if busy(&g) {
         add(WAITS, 1);
         let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
@@ -910,24 +1025,29 @@ fn wait_for_room(len: u64) {
             g = DRAINED.wait_timeout(g, left).unwrap_or_else(|e| e.into_inner()).0;
         }
     }
-    g.get_or_insert_with(State::default).bytes += len;
+    g.get_or_insert_with(State::default).drain.reserve(len, drain_hint());
 }
 
 fn release_room(len: u64) {
     if let Some(s) = state().as_mut() {
-        s.bytes = s.bytes.saturating_sub(len);
+        s.drain.release_reservation(len, drain_hint());
     }
 }
 
 /// The copies waiting for the submission about to start (`Host::pieces_send`,
 /// ahead of its lists).
 pub(crate) fn take() -> Vec<crate::host::CopyUp> {
+    let hint = drain_hint();
+    if hint.is_some_and(|hint| !hint.busy()) {
+        // Linearize the empty drain at the acquire load. A producer
+        // which starts work after that load publishes busy before its
+        // mutation under STATE, so the next drain will attend to it.
+        return Vec::new();
+    }
     let mut g = state();
     let Some(s) = g.as_mut() else { return Vec::new() };
-    s.settle();
-    let copies = std::mem::take(&mut s.copies);
-    let had = s.bytes;
-    s.bytes = 0;
+    s.settle(hint);
+    let (copies, had) = s.drain.take_copies(hint);
     drop(g);
     if had != 0 {
         DRAINED.notify_all();
@@ -1450,8 +1570,8 @@ pub(crate) fn report(frames: f64) {
             s.pieces.values().map(|p| p.len).sum::<u64>(),
             s.buffers.values().filter(|b| b.free.is_some()).count(),
             s.buffers.values().filter(|b| b.free.is_none()).count(),
-            s.resting.len(),
-            s.bytes,
+            s.drain.resting.len(),
+            s.drain.bytes,
         )
     });
     tracing::debug!(
@@ -1638,6 +1758,151 @@ mod geometry_index_tests {
             }
             assert_eq!(base.iter().collect::<Vec<_>>(), indexed.iter().collect::<Vec<_>>());
         }
+    }
+}
+
+#[cfg(test)]
+mod geometry_idle_tests {
+    use super::*;
+
+    #[test]
+    fn geometry_idle_keeps_reservations_and_real_deferred_rests_visible() {
+        let mut s = State::default();
+        let hint = DrainHint::new();
+        let h = Some(&hint);
+        assert!(!hint.busy());
+        s.drain.reserve(18, h);
+        assert!(hint.busy() && s.drain.copies.is_empty());
+        s.settle_through(0, h);
+        assert!(hint.busy()); // no copy yet, but take must reset/notify
+        let (copies, had) = s.drain.take_copies(h);
+        assert!(copies.is_empty());
+        assert_eq!(had, 18);
+        assert!(!hint.busy());
+
+        s.drain.reserve(10, h);
+        s.drain.release_reservation(4, h);
+        assert!(hint.busy());
+        s.drain.release_reservation(20, h); // same saturating cancellation
+        assert!(!hint.busy());
+
+        // Use the actual State settling path with no GPU buffers for these
+        // slots. A pending rest keeps the fast path disabled until finished.
+        s.drain.push_rest(7, Rest::Units(8, 2, 3, None), h);
+        s.drain.push_rest(9, Rest::Own(10), h);
+        assert!(hint.busy());
+        s.settle_through(6, h);
+        assert_eq!(s.drain.resting.len(), 2);
+        s.settle_through(7, h);
+        assert_eq!(s.drain.resting.len(), 1);
+        assert!(hint.busy());
+        let (copies, had) = s.drain.take_copies(h);
+        assert!(copies.is_empty() && had == 0);
+        assert!(hint.busy());
+        s.settle_through(9, h);
+        assert!(!hint.busy() && !s.drain.busy());
+    }
+
+    #[test]
+    fn geometry_idle_drain_work_matches_old_order_accounting_and_release_timing() {
+        let hint = DrainHint::new();
+        let h = Some(&hint);
+        let mut w: DrainWork<u64, u64> = DrainWork::default();
+        let mut copies = Vec::new();
+        let mut bytes = 0u64;
+        let mut rests = VecDeque::new();
+        let mut seed = 0x19238fa7u64;
+        for step in 0..20_000u64 {
+            seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17;
+            match seed % 7 {
+                0 => { let n = seed % 1024; w.reserve(n, h); bytes += n; }
+                1 => { let n = seed % 1024; w.release_reservation(n, h); bytes = bytes.saturating_sub(n); }
+                2 => { w.push_copy(step, h); copies.push(step); }
+                3 => { w.push_rest(step + 2, step, h); rests.push_back((step + 2, step)); }
+                _ => {
+                    // The original guarded drain would settle/rest and
+                    // clear the reservations in this order. If truly idle
+                    // the experiment can bypass these no-op operations.
+                    let finished = step.saturating_sub(1);
+                    if hint.busy() {
+                        while let Some(rest) = w.pop_ready(finished) {
+                            assert_eq!(Some(rest), rests.pop_front().map(|(_, r)| r));
+                            // Hint must stay raised through actual retirement,
+                            // even if this was the last rest.
+                            assert!(hint.busy());
+                        }
+                        assert!(!rests.front().is_some_and(|&(at, _)| at <= finished));
+                        w.publish(h);
+                        let (sent, had) = w.take_copies(h);
+                        assert_eq!(sent, std::mem::take(&mut copies));
+                        assert_eq!(had, bytes);
+                        bytes = 0;
+                    } else {
+                        assert!(copies.is_empty() && rests.is_empty() && bytes == 0);
+                    }
+                }
+            }
+            assert_eq!(w.copies, copies);
+            assert_eq!(w.resting, rests);
+            assert_eq!(w.bytes, bytes);
+            assert_eq!(hint.busy(), w.busy());
+        }
+    }
+
+    #[test]
+    fn geometry_idle_concurrent_publication_and_guarded_drain_never_loses_work() {
+        // This uses exactly the production DrainWork mutations and hint
+        // precheck under a mutex, with numeric copies/rests, not GPU work.
+        let shared = Arc::new((Mutex::new(DrainWork::<u64, u64>::default()), DrainHint::new(), AtomicBool::new(false)));
+        let producer = shared.clone();
+        const N: u64 = 5000;
+        let thread = std::thread::spawn(move || {
+            let h = Some(&producer.1);
+            for i in 0..N {
+                {
+                    let mut w = producer.0.lock().unwrap();
+                    w.reserve(1, h);
+                }
+                // A drain may reset the reservation before its copy is
+                // ready, just as when upload creation is outside STATE.
+                if i % 3 == 0 { std::thread::yield_now(); }
+                {
+                    let mut w = producer.0.lock().unwrap();
+                    w.push_copy(i, h);
+                    w.push_rest(i, i, h);
+                    assert!(producer.1.busy());
+                }
+            }
+            producer.2.store(true, Release);
+        });
+        let h = Some(&shared.1);
+        let mut received = Vec::new();
+        let mut released = Vec::new();
+        loop {
+            if shared.1.busy() {
+                let mut w = shared.0.lock().unwrap();
+                while let Some(r) = w.pop_ready(u64::MAX) {
+                    assert!(shared.1.busy());
+                    released.push(r);
+                }
+                w.publish(h);
+                received.extend(w.take_copies(h).0);
+                assert!(!w.busy() && !shared.1.busy());
+            } else if shared.2.load(Acquire) {
+                // Producer completion orders all earlier publications.
+                // Recheck the hint after that acquire before exiting.
+                if !shared.1.busy() {
+                    let w = shared.0.lock().unwrap();
+                    assert!(!w.busy());
+                    break;
+                }
+            } else {
+                std::thread::yield_now();
+            }
+        }
+        thread.join().unwrap();
+        assert_eq!(received, (0..N).collect::<Vec<_>>());
+        assert_eq!(released, (0..N).collect::<Vec<_>>());
     }
 }
 
