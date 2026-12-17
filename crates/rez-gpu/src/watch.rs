@@ -912,6 +912,18 @@ pub(crate) fn clean_ahead_or_journal(
     last_asked: u64,
     clean_epoch: Option<u64>,
 ) -> Option<u64> {
+    clean_ahead_or_journal_with_summary(
+        start, end, last_asked, clean_epoch, crate::cpu_experiment::journal_clean_summary,
+    )
+}
+
+fn clean_ahead_or_journal_with_summary(
+    start: usize,
+    end: usize,
+    last_asked: u64,
+    clean_epoch: Option<u64>,
+    use_summary: impl FnOnce() -> bool,
+) -> Option<u64> {
     if !AHEAD_ACTIVE.load(Ordering::Acquire) || start >= end {
         return None;
     }
@@ -928,17 +940,25 @@ pub(crate) fn clean_ahead_or_journal(
     if clean_epoch == Some(ep) {
         return Some(ep);
     }
+    (!journal_has_newer(first, last, last_asked, use_summary())).then_some(ep)
+}
+
+/// The two clean-span queries read their stripes in exactly the same order.
+/// The optional fast rejection uses only the summary of the shard whose
+/// read guard is held. Neither publication nor the epoch/coverage checks
+/// above/below are replaced. General predicates still use the journal.
+fn journal_has_newer(first: usize, last: usize, last_asked: u64, use_summary: bool) -> bool {
     let s0 = first >> JOURNAL_PAGE_STRIPE_SHIFT;
     let s1 = (last - 1) >> JOURNAL_PAGE_STRIPE_SHIFT;
     for stripe in s0..=s1 {
         let lo = first.max(stripe << JOURNAL_PAGE_STRIPE_SHIFT);
         let hi = last.min((stripe + 1) << JOURNAL_PAGE_STRIPE_SHIFT);
         let j = journal_shard_read(stripe & (JOURNAL_SHARDS - 1));
-        if j.range(lo..hi).any(|(_, &w)| w > last_asked) {
-            return None;
+        if j.has_newer(lo, hi, last_asked, use_summary) {
+            return true;
         }
     }
-    Some(ep)
+    false
 }
 
 /// Zero-allocation check of whether any page written in `[start, end)`
@@ -1160,6 +1180,18 @@ pub(crate) fn clean_guarded_or_journal(
     last_asked: u64,
     clean_epoch: Option<u64>,
 ) -> Option<u64> {
+    clean_guarded_or_journal_with_summary(
+        start, end, last_asked, clean_epoch, crate::cpu_experiment::journal_clean_summary,
+    )
+}
+
+fn clean_guarded_or_journal_with_summary(
+    start: usize,
+    end: usize,
+    last_asked: u64,
+    clean_epoch: Option<u64>,
+    use_summary: impl FnOnce() -> bool,
+) -> Option<u64> {
     if start >= end || !light_refresh() {
         return None;
     }
@@ -1172,17 +1204,7 @@ pub(crate) fn clean_guarded_or_journal(
     if clean_epoch == Some(ep) {
         return Some(ep);
     }
-    let s0 = first >> JOURNAL_PAGE_STRIPE_SHIFT;
-    let s1 = (last - 1) >> JOURNAL_PAGE_STRIPE_SHIFT;
-    for stripe in s0..=s1 {
-        let lo = first.max(stripe << JOURNAL_PAGE_STRIPE_SHIFT);
-        let hi = last.min((stripe + 1) << JOURNAL_PAGE_STRIPE_SHIFT);
-        let j = journal_shard_read(stripe & (JOURNAL_SHARDS - 1));
-        if j.range(lo..hi).any(|(_, &w)| w > last_asked) {
-            return None;
-        }
-    }
-    Some(ep)
+    (!journal_has_newer(first, last, last_asked, use_summary())).then_some(ep)
 }
 
 /// [`writes`] for memory already known to be guarded `MEM_MAPPED` view
@@ -3759,6 +3781,106 @@ mod watch_tests {
             AHEAD_ACTIVE.store(prev.3, Ordering::Release);
         }
         journal_clear_range(first, last);
+    }
+
+    #[test]
+    fn journal_clean_summary_matches_ahead_and_guarded_queries_across_shards() {
+        let _guard = WATCH_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let boundary = 0x6d_7400usize;
+        assert_eq!(boundary % (1 << JOURNAL_PAGE_STRIPE_SHIFT), 0);
+        let (first, last) = (boundary - 4, boundary + 4);
+        let (start, end) = (first * PAGE + 7, last * PAGE - 3);
+        // Another stripe hashed to the first queried shard. Its write must
+        // only defeat the fast rejection, never turn the range dirty.
+        let alias = first + (JOURNAL_SHARDS << JOURNAL_PAGE_STRIPE_SHIFT);
+        assert_eq!(journal_shard(first), journal_shard(alias));
+        assert_ne!(journal_shard(first), journal_shard(last - 1));
+        journal_clear_range(first - 1, last + 1);
+        journal_clear_range(alias, alias + 1);
+        let prev = {
+            let mut a = AHEAD.write().unwrap_or_else(|e| e.into_inner());
+            let old = (
+                std::mem::replace(&mut a.ranges, vec![(first, last)]),
+                a.asked,
+                a.kept,
+                AHEAD_ACTIVE.load(Ordering::Acquire),
+            );
+            a.asked = 60;
+            a.kept = false;
+            AHEAD_ACTIVE.store(true, Ordering::Release);
+            old
+        };
+        // Synthetic published-span fixture: these queries only inspect
+        // PUBLISHED/epochs/journals, never dereference a title address.
+        // The real guarded publication and pending-note tests are unchanged.
+        let old_light = LIGHT_REFRESH_HERE.get();
+        LIGHT_REFRESH_HERE.set(Some(true));
+        for block in first..last {
+            assert!(!PUBLISHED.all(block, block + 1));
+            PUBLISHED.set(block);
+        }
+        for (page, asked) in [
+            (first - 1, 70),
+            (last, 70),
+            (alias, 80),
+            (first, 30),
+            (boundary - 1, 40),
+            (boundary, 50),
+            (last - 1, 60),
+        ] {
+            journal_record_range(page, page + 1, asked);
+        }
+
+        let check = |a, b, asked, epoch, clean: bool| {
+            let ahead = clean_ahead_or_journal_with_summary(a, b, asked, epoch, || false);
+            let guarded = clean_guarded_or_journal_with_summary(a, b, asked, epoch, || false);
+            assert_eq!(ahead, clean_ahead_or_journal_with_summary(a, b, asked, epoch, || true));
+            assert_eq!(guarded, clean_guarded_or_journal_with_summary(a, b, asked, epoch, || true));
+            assert_eq!(ahead, guarded);
+            assert_eq!(ahead.is_some(), clean);
+        };
+        // High water mark proves the whole shard old, or falls back to
+        // exact bounds when newer writes sit outside the request.
+        check(start, end, u64::MAX, None, true);
+        check(start, end, 60, None, true);
+        check(start, end, 59, None, false);
+        check(start, (last - 1) * PAGE, 50, None, true);
+        check(start, boundary * PAGE, 40, None, true);
+        check(boundary * PAGE, end, 49, None, false);
+        check(start - PAGE, end, u64::MAX, None, false); // uncovered
+        check(start, start, u64::MAX, None, false);
+        check(end, start, u64::MAX, None, false);
+        // An unchanged clean epoch bypasses journals, as before.
+        let ep = region_epoch(start, end);
+        assert_eq!(clean_ahead_or_journal_with_summary(start, end, 0, Some(ep), || panic!("epoch hit")), Some(ep));
+        assert_eq!(clean_guarded_or_journal_with_summary(start, end, 0, Some(ep), || panic!("epoch hit")), Some(ep));
+
+        // Out-of-order replacement with an older timestamp, then a new
+        // write on the other shard. The region epoch gate remains intact.
+        journal_record_range(last - 1, last, 20);
+        check(start, end, 50, Some(ep), true);
+        let ep = region_epoch(start, end);
+        journal_record_range(boundary, boundary + 1, 90);
+        check(start, end, 50, Some(ep), false);
+        journal_clear_range(boundary, boundary + 1);
+        check(start, end, 50, None, true); // high summary is conservative
+        // Neither summary nor cached epoch can certify missing coverage.
+        let ep = region_epoch(start, end);
+        AHEAD_ACTIVE.store(false, Ordering::Release);
+        PUBLISHED.clear(boundary);
+        check(start, end, u64::MAX, Some(ep), false);
+
+        {
+            let mut a = AHEAD.write().unwrap_or_else(|e| e.into_inner());
+            a.ranges = prev.0;
+            a.asked = prev.1;
+            a.kept = prev.2;
+            AHEAD_ACTIVE.store(prev.3, Ordering::Release);
+        }
+        PUBLISHED.clear_range(first, last);
+        LIGHT_REFRESH_HERE.set(old_light);
+        journal_clear_range(first - 1, last + 1);
+        journal_clear_range(alias, alias + 1);
     }
 
     #[test]

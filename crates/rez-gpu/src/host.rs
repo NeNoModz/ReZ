@@ -5431,6 +5431,9 @@ impl std::ops::Deref for TouchRanges {
 #[derive(Default)]
 struct Touch {
     textures: FastMap<usize, TexUse>,
+    /// Immutable subset, built after texture write and prelude notes merge.
+    /// Numeric IDs only; absence retains the original map scan.
+    brackets: Option<Vec<(usize, bool)>>,
     /// By host copy (its pointer): title address ranges, sorted and joined.
     reads: FastMap<usize, TouchRanges>,
     writes: FastMap<usize, TouchRanges>,
@@ -5528,7 +5531,13 @@ impl Touch {
         for ranges in t.reads.values_mut().chain(t.writes.values_mut()).chain(t.steps.values_mut()) {
             ranges.join();
         }
+        t.index_brackets(crate::cpu_experiment::bracket_subset());
         t
+    }
+
+    fn index_brackets(&mut self, enabled: bool) {
+        self.brackets = enabled.then(|| self.textures.iter()
+            .filter_map(|(&k, u)| u.bracket.then_some((k, u.write))).collect());
     }
 
     /// Whether the submission names host copy `shadow` at all.
@@ -5636,6 +5645,9 @@ fn meet(a: &Touch, b: &Touch) -> Shared {
 /// texture is behind every flight before it on its queue, and [`meet`]
 /// puts the submission behind it.
 fn untold(t: &Touch, newest: &Touch) -> u32 {
+    if let Some(subset) = &t.brackets {
+        return subset.iter().filter(|(k, write)| !*write && !newest.textures.contains_key(k)).count() as u32;
+    }
     t.textures.iter().filter(|(k, u)| u.bracket && !u.write && !newest.textures.contains_key(*k)).count() as u32
 }
 
@@ -5656,6 +5668,9 @@ fn untold(t: &Touch, newest: &Touch) -> u32 {
 /// whatever the title's waits. A texture `t` names is [`meet`]'s.
 fn bracketed(t: &Touch, f: &Touch, floor: u64) -> u32 {
     let into = floor > f.from;
+    if let Some(subset) = &f.brackets {
+        return subset.iter().filter(|(k, write)| (into || !*write) && !t.textures.contains_key(k)).count() as u32;
+    }
     f.textures.iter().filter(|(k, u)| u.bracket && (into || !u.write) && !t.textures.contains_key(*k)).count() as u32
 }
 
@@ -5669,6 +5684,44 @@ fn bracketed(t: &Touch, f: &Touch, floor: u64) -> u32 {
 /// `queue` is not behind yet, the newest such flight with what each found.
 /// The pairs the title's waits leave unordered are counted.
 fn across(
+    queue: usize,
+    t: &Touch,
+    flights: &[(u64, Option<&Touch>)],
+    waited: u64,
+    floor: u64,
+) -> (u64, Option<(u64, [u32; 2])>) {
+    if crate::cpu_experiment::dependency_reverse() {
+        across_reverse(t, flights, waited, floor)
+    } else {
+        across_linear(queue, t, flights, waited, floor)
+    }
+}
+
+fn across_reverse(
+    t: &Touch,
+    flights: &[(u64, Option<&Touch>)],
+    waited: u64,
+    floor: u64,
+) -> (u64, Option<(u64, [u32; 2])>) {
+    // Return the last matching ordinal, exactly as the forward overwrite
+    // did. Do not change bracket/untold traversal or its original title floor.
+    let shared = flights.iter().rev().find_map(|&(fence, other)|
+        other.is_none_or(|other| meet(t, other).order).then_some(fence)).unwrap_or(0);
+    let (mut latest, mut found) = (0, [0u32; 2]);
+    for &(fence, other) in flights {
+        if let Some(other) = other && fence > waited {
+            let n = bracketed(t, other, floor);
+            if n > 0 { latest = fence; found[1] += n; }
+        }
+    }
+    if let Some(&(fence, Some(newest))) = flights.last() && fence > waited {
+        let n = untold(t, newest);
+        if n > 0 { latest = fence; found[0] = n; }
+    }
+    (shared, (latest > 0).then_some((latest, found)))
+}
+
+fn across_linear(
     queue: usize,
     t: &Touch,
     flights: &[(u64, Option<&Touch>)],
@@ -6341,7 +6394,12 @@ fn plan_card_order(runs: &[&HostList]) {
                 Step::Exact(shadow, address, len, _) => item(3, *address, *len, 0, Arc::as_ptr(shadow) as usize),
                 &Step::HostRead(src, len, _) => item(3, src, len, 0, 0),
                 Step::GpuWrite(shadow, address, len) => item(4, *address, *len, 0, Arc::as_ptr(shadow) as usize),
-                Step::Run(_) => item(5, 0, 0, 0, 0),
+                Step::Run(_) => {
+                    // The baseline rejects this whole plan before publishing
+                    // anything. No need to finish flattening or build maps.
+                    if crate::cpu_experiment::planner_early_exit() { return; }
+                    item(5, 0, 0, 0, 0)
+                },
                 Step::Host(_) => continue,
             });
         }
@@ -19411,3 +19469,7 @@ mod range_index;
 mod relay_sparse;
 #[path = "host/flight_ranges.rs"]
 mod flight_ranges;
+
+#[cfg(test)]
+#[path = "host/dependency_search_tests.rs"]
+mod dependency_search_tests;

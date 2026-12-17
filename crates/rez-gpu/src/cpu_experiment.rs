@@ -93,6 +93,30 @@ pub(crate) fn flight_snapshots() -> bool {
     *ON.get_or_init(|| std::env::var("REZ_FLIGHT_SNAPSHOTS").is_ok_and(|v| v == "1"))
 }
 
+pub(crate) fn dependency_reverse() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_DEPENDENCY_REVERSE").is_ok_and(|v| v == "1"))
+}
+
+pub(crate) fn bracket_subset() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_BRACKET_SUBSET").is_ok_and(|v| v == "1"))
+}
+
+pub(crate) fn planner_early_exit() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_PLANNER_EARLY_EXIT").is_ok_and(|v| v == "1"))
+}
+
+pub(crate) fn journal_clean_summary() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_JOURNAL_CLEAN_SUMMARY").is_ok_and(|v| v == "1"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

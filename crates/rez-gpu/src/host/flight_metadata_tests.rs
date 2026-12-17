@@ -2,7 +2,7 @@
 //! the real dependency predicates, not a replacement approximation of them.
 use super::*;
 
-fn sample_touch(kind: usize, from: u64) -> Touch {
+pub(super) fn sample_touch(kind: usize, from: u64) -> Touch {
     let mut touch = Touch { from, ..Touch::default() };
     match kind {
         0 => {}

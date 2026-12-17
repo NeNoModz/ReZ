@@ -43,6 +43,10 @@ pub(crate) struct Written {
     pages: BTreeMap<usize, u64>,
     marks: BTreeMap<usize, u64>,
     notes: u64,
+    /// Conservative upper bound on the asking of every page in this
+    /// shard. Independent of chunk marks: writes may be noted out of
+    /// asking order, and writes with cold skip disabled count too.
+    max_asking: u64,
 }
 
 /// Snapshot of the same journal marks as an ordinary marked read, but with
@@ -70,6 +74,7 @@ impl Written {
             pages: BTreeMap::new(),
             marks: BTreeMap::new(),
             notes: 0,
+            max_asking: 0,
         }
     }
 
@@ -96,11 +101,26 @@ impl Written {
     }
 
     fn note(&mut self, page: usize, asking: u64, mark: bool) -> Option<u64> {
+        self.max_asking = self.max_asking.max(asking);
         if mark {
             self.notes += 1;
             self.marks.insert(page / CHUNK_PAGES, self.notes);
         }
         self.pages.insert(page, asking)
+    }
+
+    /// Whether any page in `[first, last)` has a last-write asking newer
+    /// than the caller's. A shard-wide upper bound at or below the asked
+    /// value proves there is no such page. Otherwise keep the exact
+    /// original range scan: a newer note elsewhere (even in this shard)
+    /// cannot make these pages dirty.
+    pub(crate) fn has_newer(&self, first: usize, last: usize, last_asked: u64, use_summary: bool) -> bool {
+        // Keep BTreeMap's original inverted-range panic; production
+        // callers check the interval before obtaining a shard.
+        if use_summary && first <= last && self.max_asking <= last_asked {
+            return false;
+        }
+        self.pages.range(first..last).any(|(_, &w)| w > last_asked)
     }
 
     /// Appends `[first, last)` written `(page, asking)` entries into `out` and,
@@ -339,6 +359,79 @@ mod tests {
             runs.extend(run.map(|a| a..last + 1));
             (runs, passed)
         }
+    }
+
+    #[test]
+    fn journal_clean_summary_bounds_out_of_order_replacement_and_partial_clear() {
+        let mut j = Written::new();
+        assert!(!j.has_newer(0, 128, 0, true));
+        // A high asking must remain in the upper bound after an older note
+        // to another page, even if the latter was made with marks disabled.
+        j.note(31, 100, false);
+        j.note(32, 7, true);
+        assert_eq!(j.max_asking, 100);
+        assert!(j.has_newer(31, 32, 99, true));
+        assert!(!j.has_newer(31, 32, 100, true));
+        assert!(!j.has_newer(32, 33, 7, true));
+        assert!(j.has_newer(32, 33, 6, true));
+        assert!(!j.has_newer(31, 31, 0, true));
+
+        // A replacement is authoritative, not max(old page, new asking).
+        // Only the shard upper bound remains conservatively high.
+        assert_eq!(j.note(31, 5, false), Some(100));
+        assert_eq!(j.max_asking, 100);
+        assert!(!j.has_newer(31, 33, 7, true));
+        j.note(33, 200, false);
+        j.clear_range(33, 34);
+        assert_eq!(j.max_asking, 200);
+        assert!(!j.has_newer(31, 34, 7, true));
+        assert!(j.has_newer(31, 34, 6, true));
+        assert!(!j.has_newer(31, 34, u64::MAX, true));
+        assert!(std::panic::catch_unwind(|| j.has_newer(33, 32, u64::MAX, false)).is_err());
+        assert!(std::panic::catch_unwind(|| j.has_newer(33, 32, u64::MAX, true)).is_err());
+    }
+
+    #[test]
+    fn journal_clean_summary_randomized_matches_exact_scan() {
+        let mut j = Written::new();
+        let mut oracle = BTreeMap::<usize, u64>::new();
+        let mut seed = 0x85e9a74019u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let mut high = 0u64;
+        let mut notes = 0u64;
+        for step in 0..10_000 {
+            let page = next() as usize % 512;
+            if step % 5 == 0 {
+                let end = page + next() as usize % 64;
+                j.clear_range(page, end);
+                oracle.retain(|&p, _| p < page || p >= end);
+            } else {
+                let asking = next() % 4096; // deliberately not timestamp order
+                let mark = step % 2 == 0; // include cold-skip-disabled notes
+                assert_eq!(j.note(page, asking, mark), oracle.insert(page, asking));
+                notes += u64::from(mark);
+                high = high.max(asking);
+            }
+            assert_eq!(j.max_asking, high);
+            assert_eq!(j.notes, notes);
+            for _ in 0..4 {
+                let lo = next() as usize % 576;
+                let hi = lo + next() as usize % 96;
+                for asking in [0, next() % 4096, high.saturating_sub(1), high, u64::MAX] {
+                    let expected = oracle.range(lo..hi).any(|(_, &w)| w > asking);
+                    assert_eq!(j.has_newer(lo, hi, asking, false), expected);
+                    assert_eq!(j.has_newer(lo, hi, asking, true), expected);
+                }
+            }
+        }
+        j.clear_range(0, 512);
+        assert!(!j.has_newer(0, 512, 0, true));
+        assert_eq!(j.max_asking, high);
     }
 
     #[test]
