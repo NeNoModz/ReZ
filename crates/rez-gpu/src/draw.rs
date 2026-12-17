@@ -23,6 +23,8 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
 use windows::core::Interface;
 
 use crate::host::HostList;
+#[path = "draw_upload_index.rs"]
+mod upload_index;
 use crate::object::This;
 use crate::pipeline::host::{HostPipeline, RectMode};
 use crate::shadow::UploadUnavailable;
@@ -526,6 +528,7 @@ pub(crate) struct State {
     /// The blocks the list handed out to the title (`list.rs`,
     /// `allocate_upload`) since its reset.
     upload_blocks: Vec<UploadBlock>,
+    upload_index: upload_index::UploadIndex,
     /// The host lists the recording was continued on (cuts at waits).
     part: u64,
     /// Vectors a bind fills and empties again ([`Scratch`]).
@@ -3095,16 +3098,31 @@ fn root_view(list: &HostList, memo: &mut Memo, address: u64, size: u64) -> Looku
 /// of `blocks` the list handed out (on 16 bytes in title memory and in the
 /// list's upload memory alike).
 /// shortcut: found again here, not taken from the list's slot.
+#[cfg(test)]
 fn view_bias(
     roots: &[Root],
     blocks: &[UploadBlock],
     slot: u8,
     bias_of: impl FnOnce(u64) -> Lookup<u32>,
 ) -> Result<u32, UploadUnavailable> {
+    view_bias_indexed(roots, blocks, None, slot, bias_of)
+}
+
+fn view_bias_indexed(
+    roots: &[Root],
+    blocks: &[UploadBlock],
+    index: Option<&upload_index::UploadIndex>,
+    slot: u8,
+    bias_of: impl FnOnce(u64) -> Lookup<u32>,
+) -> Result<u32, UploadUnavailable> {
     let Some(&Root::View(address, _)) = roots.get(usize::from(slot)) else {
         return Ok(0);
     };
-    if blocks.iter().any(|b| b.start <= address && address - b.start < b.len) {
+    let in_block = match index {
+        Some(index) => index.find(blocks, address).is_some(),
+        None => blocks.iter().any(|b| b.start <= address && address - b.start < b.len),
+    };
+    if in_block {
         return Ok((address & 15) as u32);
     }
     Ok(bias_of(address)?.unwrap_or(0))
@@ -3533,6 +3551,7 @@ impl State {
             last_sig,
             tables_gone,
             upload_blocks,
+            upload_index,
             part,
             scratch,
             memo,
@@ -3617,6 +3636,7 @@ impl State {
         *last_sig = (0, 0, None);
         *tables_gone = false;
         upload_blocks.reuse();
+        upload_index.clear();
         *part = 0;
         scratch.clear();
         memo.clear();
@@ -3656,20 +3676,28 @@ impl State {
     /// `allocate_upload`).
     pub(crate) fn upload_block(&mut self, at: u64, len: u64) {
         if len > 0 {
+            if crate::cpu_experiment::upload_index() && self.upload_blocks.len() >= 15 {
+                if self.upload_blocks.len() == 15 {
+                    for (i, block) in self.upload_blocks.iter().enumerate() {
+                        self.upload_index.record(i, block.start, block.len);
+                    }
+                }
+                self.upload_index.record(self.upload_blocks.len(), at, len);
+            }
             self.upload_blocks.push(UploadBlock { start: at, len, copy: None });
         }
-    }
-
-    /// Whether `address` lies in a block the list handed out.
-    fn in_upload_block(&self, address: u64) -> bool {
-        self.upload_blocks.iter().any(|b| b.start <= address && address - b.start < b.len)
     }
 
     /// For a root view at `address` inside a block the list handed out:
     /// the address's offset and GPU address in the host list's upload
     /// memory. The list fills the bytes at submission, once per block.
     fn upload_view(&mut self, list: &HostList, address: u64) -> Option<(u64, u64)> {
-        let block = self.upload_blocks.iter_mut().find(|b| b.start <= address && address - b.start < b.len)?;
+        let index = self.upload_index.find(&self.upload_blocks, address)?;
+        self.upload_view_at(list, address, index)
+    }
+
+    fn upload_view_at(&mut self, list: &HostList, address: u64, index: usize) -> Option<(u64, u64)> {
+        let block = &mut self.upload_blocks[index];
         if block.copy.is_none() {
             let (buffer, offset, gpu, to) = list.scratch_view(block.len)?;
             list.defer_fill(to, block.start as *const u8, block.len as usize, crate::host::StepFrom::FillUpload);
@@ -4299,7 +4327,7 @@ impl State {
         if kind == USER_VIEW_BIAS {
             // ([`view_bias`]; a bind takes it with the list's memo,
             // `State::bind`.)
-            return view_bias(self.roots_ref(compute), &self.upload_blocks, slot, |a| {
+            return view_bias_indexed(self.roots_ref(compute), &self.upload_blocks, Some(&self.upload_index), slot, |a| {
                 Ok(crate::shadow::try_find(a, 1)?.map(|s| (s.offset(a) & 15) as u32))
             }).unwrap_or(0);
         }
@@ -4818,10 +4846,59 @@ impl State {
                     Some(v) => v.as_mut_slice(),
                     None => &mut stack_values[..dwords],
                 };
+                if !plan.user_projection.is_empty() {
+                    use crate::pipeline::host::{UserProjectionOp, copy_constant_span};
+                    for op in &plan.user_projection {
+                        match op {
+                            &UserProjectionOp::Constants { slot, dword, index, count } => {
+                                let output = &mut values[index as usize..index as usize + count as usize];
+                                match self.roots_ref(compute).get(usize::from(slot)) {
+                                    Some(Root::Constants(source)) => copy_constant_span(output, Some(source), dword),
+                                    _ => {
+                                        // Preserve the generic path's missing-root diagnostic and zero fallback.
+                                        for (offset, word) in output.iter_mut().enumerate() {
+                                            *word = self.user_value(compute, slot, RootType::Constants, dword + offset as u32);
+                                        }
+                                    }
+                                }
+                            }
+                            UserProjectionOp::Value(u) => {
+                    if u.root == RootType::Other(rez_shader::emit::USER_VIEW_BIAS) {
+                        let roots = if compute { &self.compute } else { &self.graphics };
+                        let Ok(bias) = view_bias_indexed(roots, &self.upload_blocks, Some(&self.upload_index), u.slot, |a| {
+                            Ok(self.memo.find_ref(a, 1, Asker::ViewBias)?.map(|s| (s.offset(a) & 15) as u32))
+                        }) else {
+                            if let Some(v) = heap_values {
+                                self.scratch.values = v;
+                            }
+                            self.scratch.made = made;
+                            return false;
+                        };
+                        values[u.index as usize] = bias;
+                        continue;
+                    }
+                    if let RootType::Other(kind) = u.root {
+                        values[u.index as usize] =
+                            self.host_word(compute, kind, u.slot, u.dword, memory.as_ref());
+                        continue;
+                    }
+                    let listed = if u.root == RootType::Table {
+                        made.iter().find(|m| m.0 == u.slot)
+                    } else {
+                        None
+                    };
+                    values[u.index as usize] = match listed {
+                        Some(&(_, offset)) => offset,
+                        None => self.user_value(compute, u.slot, u.root, u.dword),
+                    };
+                            }
+                        }
+                    }
+                } else {
                 for u in &t.host.user_data {
                     if u.root == RootType::Other(rez_shader::emit::USER_VIEW_BIAS) {
                         let roots = if compute { &self.compute } else { &self.graphics };
-                        let Ok(bias) = view_bias(roots, &self.upload_blocks, u.slot, |a| {
+                        let Ok(bias) = view_bias_indexed(roots, &self.upload_blocks, Some(&self.upload_index), u.slot, |a| {
                             Ok(self.memo.find_ref(a, 1, Asker::ViewBias)?.map(|s| (s.offset(a) & 15) as u32))
                         }) else {
                             if let Some(v) = heap_values {
@@ -4848,6 +4925,7 @@ impl State {
                         None => self.user_value(compute, u.slot, u.root, u.dword),
                     };
                 }
+                }
                 // SAFETY: an open list; `values` covers the parameter.
                 unsafe { self.sent.constants(list, compute, param, values) };
                 if let Some(v) = heap_values {
@@ -4857,6 +4935,160 @@ impl State {
             self.scratch.made = made;
             // The instance arrays of the top levels bound to the structure views (`crate::rt`).
             let mut arrays = [None; rez_shader::emit::sites::RTAS_VIEWS as usize];
+            if let Some(ops) = &stage.root_ops {
+                use crate::pipeline::host::RootBindKind;
+                for op in ops {
+                    let (slot, param) = (op.slot, op.param);
+                    match op.kind {
+                        RootBindKind::Cbv => {
+                    let Some(&Root::View(address, size)) = self.roots_ref(compute).get(usize::from(slot)) else {
+                        once!(slot, "root view: a shader reads one the title did not set");
+                        continue;
+                    };
+                    // A constant buffer view inside a block the list handed
+                    // out: the block's bytes (on 256 bytes of it only).
+                    let block = (!self.upload_blocks.is_empty())
+                        .then(|| self.upload_view(list, address))
+                        .flatten()
+                        .map(|(_, gpu)| gpu)
+                        .filter(|gpu| gpu % 256 == 0);
+                    let gpu = match block {
+                        Some(gpu) => gpu,
+                        None => match root_view(list, &mut self.memo, address, size) {
+                            Ok(Some(gpu)) => gpu,
+                            Ok(None) => continue,
+                            Err(_) => return false,
+                        },
+                    };
+                    // SAFETY: an open list; the address is in live memory.
+                    unsafe { self.sent.set(list, compute, param, Arg::Cbv, gpu) };
+                        }
+                        RootBindKind::Srv { biased } => {
+                    let Some(&Root::View(address, size)) = self.roots_ref(compute).get(usize::from(slot)) else {
+                        once!(slot, "root view: a shader reads one the title did not set");
+                        if !root_srv_at(&mut self.sent, list, None, param, compute) { return false; }
+                        continue;
+                    };
+
+                        #[cfg(feature = "diagnostics")]
+                        crate::nullviews::clear();
+                        // The shader adds the bytes a raw view begins early by.
+                        let Ok(gpu) = self.root_srv(list, address, size, biased) else {
+                            return false;
+                        };
+                        if !root_srv_at(&mut self.sent, list, gpu, param, compute) {
+                            return false;
+                        }
+                        #[cfg(feature = "diagnostics")]
+                        crate::nullviews::root_made(stage.shader.stage, &stage.shader.hash);
+                        }
+                        RootBindKind::Memory => {
+
+                        // Ours: the directory of title memory by address.
+                        if let Some(m) = &memory {
+                            // SAFETY: an open list; the directory lives as
+                            // long as the process and the list holds it.
+                            unsafe { self.sent.set(list, compute, param, Arg::Srv, m.directory) };
+                        }
+                        }
+                        RootBindKind::Rtas { k, user } => {
+
+                        // Ours: the host top level of the structure view the shader's
+                        // query traces (`crate::rt`).
+
+                        let title = user
+                            .and_then(|(slot, dword)| self.structure_view_address(compute, slot, dword));
+                        let Some((gpu, array)) = crate::rt::structure(list, title, &stage.shader.hash, k) else {
+                            return false;
+                        };
+                        // (its instance array, from the same look-up, for `u<SLOT_INSTANCES + k>`)
+                        arrays[k as usize] = Some(array);
+                        // SAFETY: an open list; the structure lives while the list holds it.
+                        unsafe { self.sent.set(list, compute, param, Arg::Srv, gpu) };
+                        }
+                        RootBindKind::Tables => {
+
+                        // Ours: the stage's table lists, a one-view table of
+                        // the scratch chunk that holds them.
+                        if let Some(handle) = list_view {
+                            // SAFETY: an open list; the slot is in the bound
+                            // view heap and the list holds the chunk.
+                            unsafe { self.sent.set(list, compute, param, Arg::Table, handle.ptr) };
+                        }
+                        }
+                        RootBindKind::Strides => {
+
+                        // Ours, not the title's: the shader picks buffers
+                        // from the view heap by an index it computes.
+                        match self.heap_buffers(list) {
+                            // SAFETY: an open list; the table lives as long
+                            // as the heap the list holds.
+                            Some(gpu) => unsafe { self.sent.set(list, compute, param, Arg::Srv, gpu) },
+                            None => once!("view heap: a shader picks buffers from one that is not set"),
+                        }
+                        }
+                        RootBindKind::Shifts => {
+
+                        // Ours, not the title's: the bytes each raw buffer
+                        // view of the bound view heap begins before the
+                        // title's view, which the shader adds to its offsets.
+                        match self.view_shifts(list) {
+                            // SAFETY: an open list; the list holds the table.
+                            Some(gpu) => unsafe { self.sent.set(list, compute, param, Arg::Srv, gpu) },
+                            None => once!("view heap: a shader reads buffers through one that is not set"),
+                        }
+                        }
+                        RootBindKind::Positions { instance } => {
+
+                    // Ours: the positions' pool, or the instance array of the top level bound
+                    // to structure view k (`crate::rt`; a replacement that declares positions).
+                    let gpu = match instance {
+                        Some(k) => arrays[k],
+                        None => crate::rt::pool(),
+                    };
+                    let Some(gpu) = gpu else {
+                        once!(slot, "dispatch: dropped, its shader reads positions the host side does not have (or its structure view is not bound)");
+                        return false;
+                    };
+                    // SAFETY: an open list; the pool lives as long as the process, the array
+                    // while the list holds it.
+                    unsafe { self.sent.set(list, compute, param, Arg::Uav, gpu) };
+                        }
+                        RootBindKind::Counts => {
+
+                    // Ours: comparison mode's counters (`crate::rt`).
+                    let Some(gpu) = crate::rt::counters() else { return false };
+                    // SAFETY: an open list; the buffer lives as long as the process.
+                    unsafe { self.sent.set(list, compute, param, Arg::Uav, gpu) };
+                        }
+                        RootBindKind::Faults => {
+
+                    // Ours: where shaders note the pages they found empty.
+                    if let Some(m) = &memory {
+                        // SAFETY: an open list; the buffer lives as long as
+                        // the process and the list holds it.
+                        unsafe { self.sent.set(list, compute, param, Arg::Uav, m.faults) };
+                    }
+                        }
+                        RootBindKind::Uav => {
+                let address = match self.roots_ref(compute).get(usize::from(slot)) {
+                    Some(&Root::View(address, _)) => Some(address),
+                    _ => {
+                        once!(slot, "root view: a shader writes through one the title did not set");
+                        None
+                    }
+                };
+                #[cfg(feature = "diagnostics")]
+                crate::nullviews::clear();
+                if !self.root_uav(list, address, param, compute, writes) {
+                    return false;
+                }
+                #[cfg(feature = "diagnostics")]
+                crate::nullviews::root_made(stage.shader.stage, &stage.shader.hash);
+                        }
+                    }
+                }
+            } else {
             for (views, srv) in [(&stage.root_cbvs, false), (&stage.root_srvs, true)] {
                 for &(slot, param) in views {
                     if srv && slot == rez_shader::emit::SLOT_MEMORY {
@@ -5005,6 +5237,7 @@ impl State {
                 #[cfg(feature = "diagnostics")]
                 crate::nullviews::root_made(stage.shader.stage, &stage.shader.hash);
             }
+            }
         }
         #[cfg(feature = "diagnostics")]
         if CAST_USE.with_borrow(|c| c.both) {
@@ -5106,8 +5339,18 @@ impl State {
         if crate::shadow::in_null_page(address) {
             return Ok(None);
         }
-        let (gpu, offset) = if self.in_upload_block(address) {
-            let Some((offset, gpu)) = self.upload_view(list, address) else {
+        let indexed = crate::cpu_experiment::upload_index();
+        let block = if indexed {
+            self.upload_index.find(&self.upload_blocks, address)
+        } else {
+            // Retain the baseline membership scan followed by its view scan.
+            self.upload_blocks.iter().any(|b| b.start <= address && address - b.start < b.len)
+                .then_some(usize::MAX)
+        };
+        let (gpu, offset) = if let Some(index) = block {
+            let view = if indexed { self.upload_view_at(list, address, index) }
+                else { self.upload_view(list, address) };
+            let Some((offset, gpu)) = view else {
                 #[cfg(feature = "diagnostics")]
                 null(buffer_null::NO_COPY);
                 return Ok(None);

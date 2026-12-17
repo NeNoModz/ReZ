@@ -117,6 +117,30 @@ pub(crate) fn journal_clean_summary() -> bool {
     *ON.get_or_init(|| std::env::var("REZ_JOURNAL_CLEAN_SUMMARY").is_ok_and(|v| v == "1"))
 }
 
+pub(crate) fn journal_marker_batch() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_JOURNAL_MARKER_BATCH").is_ok_and(|v| v == "1"))
+}
+
+pub(crate) fn user_data_plan() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_USER_DATA_PLAN").is_ok_and(|v| v == "1"))
+}
+
+pub(crate) fn root_bind_ops() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_ROOT_BIND_OPS").is_ok_and(|v| v == "1"))
+}
+
+pub(crate) fn upload_index() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_UPLOAD_INDEX").is_ok_and(|v| v == "1"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

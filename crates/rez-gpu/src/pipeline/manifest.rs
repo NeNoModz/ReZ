@@ -79,6 +79,10 @@ const RUNTIME_ONLY: &[&str] = &[
     "REZ_BRACKET_SUBSET",
     "REZ_PLANNER_EARLY_EXIT",
     "REZ_JOURNAL_CLEAN_SUMMARY",
+    "REZ_JOURNAL_MARKER_BATCH",
+    "REZ_USER_DATA_PLAN",
+    "REZ_ROOT_BIND_OPS",
+    "REZ_UPLOAD_INDEX",
 
     // Profile storage is independent of pipeline descriptions. The actual
     // post-processing settings are hashed separately in identity_now.

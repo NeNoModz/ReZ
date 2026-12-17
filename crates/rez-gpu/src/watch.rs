@@ -318,6 +318,20 @@ fn journal_record_and_read_marked(
     kernel_sub: bool,
     marks: Option<&mut Vec<(usize, u64)>>,
 ) -> Vec<(usize, u64)> {
+    journal_record_and_read_marked_with_batch(
+        pages, now, first, last, kernel_sub, marks, crate::cpu_experiment::journal_marker_batch,
+    )
+}
+
+fn journal_record_and_read_marked_with_batch(
+    pages: &[(usize, u16)],
+    now: u64,
+    first: usize,
+    last: usize,
+    kernel_sub: bool,
+    marks: Option<&mut Vec<(usize, u64)>>,
+    batch_markers: impl FnOnce() -> bool,
+) -> Vec<(usize, u64)> {
     let d4k = dirty4k();
     let track_sub = kernel_sub && d4k;
     let clear_sub = !kernel_sub && d4k;
@@ -328,6 +342,7 @@ fn journal_record_and_read_marked(
             Vec::new()
         };
     }
+    let batch_markers = batch_markers();
     let single = if first < last {
         let s0 = first >> JOURNAL_PAGE_STRIPE_SHIFT;
         let s1 = (last - 1) >> JOURNAL_PAGE_STRIPE_SHIFT;
@@ -345,15 +360,20 @@ fn journal_record_and_read_marked(
         let mut out = Vec::new();
         {
             let mut j = journal_shard_write(shard);
-            for &(page, mask) in pages {
-                let before = j.insert(page, now).unwrap_or(0);
-                if before != now {
-                    bump_region_epochs(page * PAGE, (page + 1) * PAGE);
-                }
-                if d4k {
-                    prevs.push((page, before, mask));
+            {
+                let mut batch = j.marker_batch(batch_markers);
+                for &(page, mask) in pages {
+                    let before = batch.insert(page, now).unwrap_or(0);
+                    if before != now {
+                        bump_region_epochs(page * PAGE, (page + 1) * PAGE);
+                    }
+                    if d4k {
+                        prevs.push((page, before, mask));
+                    }
                 }
             }
+            // The batch dropped under this write lock, publishing its last
+            // chunk mark before the existing marked read.
             if first < last {
                 j.extend_noted(first, last, marks, &mut out);
             }
@@ -378,9 +398,10 @@ fn journal_record_and_read_marked(
         let mut prevs: Vec<(usize, u64, u16)> = Vec::new();
         {
             let mut j = journal_shard_write(shard);
+            let mut batch = j.marker_batch(batch_markers);
             while i < pages.len() && (pages[i].0 >> JOURNAL_PAGE_STRIPE_SHIFT) == stripe {
                 let (page, mask) = pages[i];
-                let before = j.insert(page, now).unwrap_or(0);
+                let before = batch.insert(page, now).unwrap_or(0);
                 if before != now {
                     bump_region_epochs(page * PAGE, (page + 1) * PAGE);
                 }
@@ -410,9 +431,14 @@ fn journal_record_and_read_marked(
 }
 
 fn journal_record_range(first: usize, last: usize, now: u64) {
+    journal_record_range_with_batch(first, last, now, crate::cpu_experiment::journal_marker_batch)
+}
+
+fn journal_record_range_with_batch(first: usize, last: usize, now: u64, batch_markers: impl FnOnce() -> bool) {
     if first >= last {
         return;
     }
+    let batch_markers = batch_markers();
     let clear_sub = dirty4k();
     let s0 = first >> JOURNAL_PAGE_STRIPE_SHIFT;
     let s1 = (last - 1) >> JOURNAL_PAGE_STRIPE_SHIFT;
@@ -423,8 +449,9 @@ fn journal_record_range(first: usize, last: usize, now: u64) {
         let mut prevs: Vec<(usize, u64)> = Vec::new();
         {
             let mut j = journal_shard_write(shard);
+            let mut batch = j.marker_batch(batch_markers);
             for page in lo..hi {
-                let before = j.insert(page, now).unwrap_or(0);
+                let before = batch.insert(page, now).unwrap_or(0);
                 if clear_sub {
                     prevs.push((page, before));
                 }
@@ -3515,6 +3542,71 @@ mod watch_tests {
         let read2 = journal_read_range(first, last);
         assert_eq!(read2, read);
         journal_clear_range(first, last);
+    }
+
+    #[test]
+    fn journal_marker_batch_preserves_real_single_and_multi_shard_reads_and_subpages() {
+        use crate::shadow::cold_skip::CHUNK_PAGES as C;
+        let _guard = WATCH_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let boundary = 0x7e_c400usize;
+        assert_eq!(boundary % (1 << JOURNAL_PAGE_STRIPE_SHIFT), 0);
+        let (first, last) = (boundary - 2 * C, boundary + 2 * C);
+        let run = |enabled| {
+            journal_clear_range(first, last);
+            let mut snapshots = Vec::new();
+            let mut record = |pages: &[(usize, u16)], now, lo, hi, kernel_sub| {
+                let mut marks = Vec::new();
+                let written = journal_record_and_read_marked_with_batch(
+                    pages, now, lo, hi, kernel_sub, Some(&mut marks), || enabled,
+                );
+                let mut reread_marks = Vec::new();
+                let reread = journal_read_range_marked(lo, hi, Some(&mut reread_marks));
+                // The direct marked result (even in the single-shard
+                // branch which reads without releasing its write lock)
+                // must see the final marker of every chunk.
+                assert_eq!(reread, written);
+                assert_eq!(reread_marks, marks);
+                // Global shard note counters are not reset by test clear;
+                // exact note values are compared in the local Written tests.
+                snapshots.push((written, marks.into_iter().map(|m| m.0).collect::<Vec<_>>(), subpages(lo * PAGE, hi * PAGE)));
+            };
+            // Single-shard path. Several consecutive marks in the same
+            // chunk, including repeated-page same-asking masks, then
+            // a different chunk and back to the first one.
+            record(&[
+                (first + 1, 0x0001),
+                (first + 2, 0x0002),
+                (first + 1, 0x0004),
+                (first + C + 1, 0x0010),
+                (first + 1, 0x0020),
+                (first + C + 2, 0x0040),
+            ], 110, first, boundary, true);
+            // Multi-shard path, deliberately not in page order. Revisit a
+            // shard (its previous burst must already have been flushed).
+            record(&[
+                (boundary, 0x0001),
+                (boundary + 1, 0x0002),
+                (boundary - 1, 0x0004),
+                (boundary + 1, 0x0008),
+                (boundary - 2, 0x0010),
+                (boundary - 1, 0x0020),
+            ], 120, first, last, true);
+            // Non-kernel note promotes previously tracked subpages.
+            record(&[(boundary + 1, 0xffff), (boundary + 2, 0xffff)], 100, first, last, false);
+            drop(record);
+            journal_record_range_with_batch(boundary - 2, boundary + 3, 90, || enabled);
+            let mut marks = Vec::new();
+            let written = journal_record_and_read_marked_with_batch(
+                &[], 0, first, last, true, Some(&mut marks), || panic!("read-only asks do not start a batch"),
+            );
+            let mut read_marks = Vec::new();
+            assert_eq!(journal_read_range_marked(first, last, Some(&mut read_marks)), written);
+            assert_eq!(marks, read_marks);
+            snapshots.push((written, marks.into_iter().map(|m| m.0).collect(), subpages(first * PAGE, last * PAGE)));
+            journal_clear_range(first, last);
+            snapshots
+        };
+        assert_eq!(run(false), run(true));
     }
 
     #[test]

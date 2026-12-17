@@ -49,6 +49,50 @@ pub(crate) struct Written {
     max_asking: u64,
 }
 
+/// One burst of page notes while the caller holds its journal shard's
+/// write guard. Only consecutive marks for the *same* chunk are coalesced:
+/// every note still increments the counter and inserts the page immediately.
+/// The exclusive borrow prevents even a same-shard marked read until the
+/// pending mark is flushed, including on early return/unwind.
+pub(crate) struct MarkerBatch<'a> {
+    journal: &'a mut Written,
+    enabled: bool,
+    mark: bool,
+    pending: Option<(usize, u64)>,
+}
+
+impl MarkerBatch<'_> {
+    pub(crate) fn insert(&mut self, page: usize, asking: u64) -> Option<u64> {
+        if !self.enabled {
+            return self.journal.insert(page, asking);
+        }
+        self.note(page, asking, self.mark)
+    }
+
+    fn note(&mut self, page: usize, asking: u64, mark: bool) -> Option<u64> {
+        if !self.enabled || !mark {
+            return self.journal.note(page, asking, mark);
+        }
+        let pending = &mut self.pending;
+        self.journal.note_with_mark(page, asking, mark, |marks, chunk, note| {
+            if let Some((previous, at)) = *pending
+                && previous != chunk
+            {
+                marks.insert(previous, at);
+            }
+            *pending = Some((chunk, note));
+        })
+    }
+}
+
+impl Drop for MarkerBatch<'_> {
+    fn drop(&mut self) {
+        if let Some((chunk, mark)) = self.pending.take() {
+            self.journal.marks.insert(chunk, mark);
+        }
+    }
+}
+
 /// Snapshot of the same journal marks as an ordinary marked read, but with
 /// tuples from already-verified unchanged chunks omitted. The verification
 /// vector used to produce this must also be used by the stale planner.
@@ -83,6 +127,17 @@ impl Written {
         self.note(page, asking, mode() != 0)
     }
 
+    /// Notes under the caller's existing shard write lock. With the
+    /// experiment off, insert takes the original per-page path.
+    pub(crate) fn marker_batch(&mut self, enabled: bool) -> MarkerBatch<'_> {
+        MarkerBatch {
+            journal: self,
+            enabled,
+            mark: enabled && mode() != 0,
+            pending: None,
+        }
+    }
+
     /// Clears tracked pages and chunk marks overlapping `[first, last)` in tests.
     #[cfg(test)]
     pub(crate) fn clear_range(&mut self, first: usize, last: usize) {
@@ -101,10 +156,25 @@ impl Written {
     }
 
     fn note(&mut self, page: usize, asking: u64, mark: bool) -> Option<u64> {
+        self.note_with_mark(page, asking, mark, |marks, chunk, note| {
+            marks.insert(chunk, note);
+        })
+    }
+
+    /// Shared per-page chronology. Only the marks map update may be
+    /// deferred, not the per-page asking, high-water bound, counter, or
+    /// return of the previous asking.
+    fn note_with_mark(
+        &mut self,
+        page: usize,
+        asking: u64,
+        mark: bool,
+        set_mark: impl FnOnce(&mut BTreeMap<usize, u64>, usize, u64),
+    ) -> Option<u64> {
         self.max_asking = self.max_asking.max(asking);
         if mark {
             self.notes += 1;
-            self.marks.insert(page / CHUNK_PAGES, self.notes);
+            set_mark(&mut self.marks, page / CHUNK_PAGES, self.notes);
         }
         self.pages.insert(page, asking)
     }
@@ -432,6 +502,133 @@ mod tests {
         j.clear_range(0, 512);
         assert!(!j.has_newer(0, 512, 0, true));
         assert_eq!(j.max_asking, high);
+    }
+
+    fn check_marker_batch_journals(base: &Written, batched: &Written) {
+        assert_eq!(base.pages, batched.pages);
+        assert_eq!(base.marks, batched.marks);
+        assert_eq!(base.notes, batched.notes);
+        assert_eq!(base.max_asking, batched.max_asking);
+    }
+
+    #[test]
+    fn journal_marker_batch_coalesces_marks_not_notes_and_flushes_before_read() {
+        let mut base = Written::new();
+        let mut batched = Written::new();
+        {
+            let mut batch = batched.marker_batch(true);
+            for (p, asking, mark) in [(3, 10, true), (3, 10, true), (5, 8, true)] {
+                assert_eq!(batch.note(p, asking, mark), base.note(p, asking, mark));
+            }
+            // Three ordinary notes; no marks-map insert is needed yet.
+            assert_eq!(batch.journal.notes, 3);
+            assert_eq!(batch.pending, Some((0, 3)));
+            assert!(batch.journal.marks.is_empty());
+            for (p, asking, mark) in [
+                (CHUNK_PAGES + 3, 20, true),
+                (2 * CHUNK_PAGES, 40, false),
+                (CHUNK_PAGES + 1, 3, true),
+            ] {
+                assert_eq!(batch.note(p, asking, mark), base.note(p, asking, mark));
+            }
+            assert_eq!(batch.journal.marks.get(&0), Some(&3));
+            assert_eq!(batch.pending, Some((1, 5)));
+            assert_eq!(batch.journal.max_asking, 40); // independent of marks
+            // A prior chunk can reappear (no sorting or merging notes).
+            assert_eq!(batch.note(3, 12, true), base.note(3, 12, true));
+            assert_eq!(batch.journal.marks.get(&1), Some(&5));
+            assert_eq!(batch.pending, Some((0, 6)));
+        }
+        // Out-of-order asking, same-page replacement, disabled note and
+        // repeated chunks all yield exactly the ordinary journal.
+        check_marker_batch_journals(&base, &batched);
+        let (mut a, mut am, mut b, mut bm) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        base.extend_noted(0, 3 * CHUNK_PAGES, Some(&mut am), &mut a);
+        batched.extend_noted(0, 3 * CHUNK_PAGES, Some(&mut bm), &mut b);
+        assert_eq!(a, b);
+        assert_eq!(am, bm);
+        assert_eq!(bm, vec![(0, 6), (1, 5)]);
+    }
+
+    #[test]
+    fn journal_marker_batch_flushes_on_unwind_and_disabled_mode_never_marks() {
+        let mut base = Written::new();
+        let mut batched = Written::new();
+        base.note(1, 7, true);
+        base.note(1, 8, true);
+        base.note(2, 3, false);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut batch = batched.marker_batch(true);
+            batch.note(1, 7, true);
+            batch.note(1, 8, true);
+            batch.note(2, 3, false);
+            panic!("unwind while last chunk is pending");
+        }));
+        assert!(result.is_err());
+        check_marker_batch_journals(&base, &batched);
+        // The flag-off path still writes each mark immediately.
+        {
+            let mut batch = batched.marker_batch(false);
+            assert_eq!(batch.note(2, 11, true), base.note(2, 11, true));
+            assert_eq!(batch.journal.marks, base.marks);
+            assert_eq!(batch.pending, None);
+        }
+        check_marker_batch_journals(&base, &batched);
+        // Cold skip off means no marks/counter even with marker batching on.
+        let mut unmarked = Written::new();
+        {
+            let mut batch = unmarked.marker_batch(true);
+            assert_eq!(batch.note(0, 2, false), None);
+            assert_eq!(batch.note(0, 1, false), Some(2));
+            assert_eq!(batch.pending, None);
+        }
+        assert!(unmarked.marks.is_empty());
+        assert_eq!(unmarked.notes, 0);
+        assert_eq!(unmarked.max_asking, 2);
+        assert_eq!(unmarked.pages.get(&0), Some(&1));
+    }
+
+    #[test]
+    fn journal_marker_batch_randomized_matches_each_insert_and_marked_read() {
+        let mut base = Written::new();
+        let mut batched = Written::new();
+        let mut seed = 0x5417a2da81u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for burst in 0..2000 {
+            if burst % 7 == 0 {
+                let lo = next() as usize % 512;
+                let hi = lo + next() as usize % 64;
+                base.clear_range(lo, hi);
+                batched.clear_range(lo, hi);
+            }
+            {
+                let mut batch = batched.marker_batch(burst % 3 != 0);
+                let count = next() as usize % 64; // including empty bursts
+                let mut chunk = next() as usize % 16;
+                for i in 0..count {
+                    if i % 7 == 0 { chunk = next() as usize % 16; }
+                    let p = chunk * CHUNK_PAGES + next() as usize % CHUNK_PAGES;
+                    let asking = next() % 128;
+                    let mark = i % 5 != 0;
+                    assert_eq!(batch.note(p, asking, mark), base.note(p, asking, mark));
+                    assert_eq!(batch.journal.notes, base.notes);
+                    assert_eq!(batch.journal.max_asking, base.max_asking);
+                }
+            }
+            check_marker_batch_journals(&base, &batched);
+            let lo = next() as usize % 512;
+            let hi = lo + next() as usize % 128;
+            let (mut a, mut am, mut b, mut bm) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+            base.extend_noted(lo, hi, Some(&mut am), &mut a);
+            batched.extend_noted(lo, hi, Some(&mut bm), &mut b);
+            assert_eq!(a, b);
+            assert_eq!(am, bm);
+        }
     }
 
     #[test]
