@@ -1,0 +1,89 @@
+name: Structural CPU experiments ZIP
+on:
+  push:
+    branches: [experiment/structural-four]
+    paths-ignore: ['docs/**', 'README.md', 'PROVENANCE.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - name: Clone public source with automatic Git object format
+        run: git clone --depth=1 --branch experiment/structural-four https://github.com/NeNoModz/ReZ .
+      - name: Preserve package shell script line endings
+        shell: pwsh
+        run: |
+          Get-ChildItem linux -Filter *.sh | ForEach-Object {
+            $text = [IO.File]::ReadAllText($_.FullName).Replace("`r`n", "`n")
+            [IO.File]::WriteAllText($_.FullName, $text, [Text.UTF8Encoding]::new($false))
+          }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Validate baseline and focused cache tests
+        shell: pwsh
+        run: |
+          python tools/check_baseline.py
+          if ($LASTEXITCODE) { throw 'Baseline check failed' }
+          ./scripts/TEST_REZ_ENV.ps1
+          foreach ($filter in 'cpu_experiment::', 'resource_membership::', 'refresh_cache::', 'owner_index::', 'cpu_bundle_', 'flight_metadata_tests::', 'lazy_touch_and_submit_tests::', 'journal_prune', 'range_blocks::', 'finals_prune', 'geometry_index') {
+            cargo test --locked -p rez-gpu --lib $filter
+            if ($LASTEXITCODE) { throw "CPU experiment tests failed: $filter" }
+          }
+          cargo test --locked -p rez-pipeline --lib
+          if ($LASTEXITCODE) { throw 'Cache tests failed' }
+      - name: Check diagnostic baseline
+        shell: pwsh
+        run: |
+          cargo check --locked -p rez-gpu --features diagnostics
+          if ($LASTEXITCODE) { throw 'Diagnostic check failed' }
+      - name: Build engine
+        shell: pwsh
+        run: ./scripts/BUILD_AMD.ps1 -CpuTarget x86-64-v3
+      - name: Test and build launcher
+        shell: pwsh
+        run: |
+          npm ci --prefix launcher
+          if ($LASTEXITCODE) { throw 'npm install failed' }
+          cargo test --locked --manifest-path launcher/src-tauri/Cargo.toml
+          if ($LASTEXITCODE) { throw 'Launcher tests failed' }
+          Push-Location launcher
+          npm run build
+          if ($LASTEXITCODE) { throw 'Launcher build failed' }
+          Pop-Location
+      - name: Fetch verified dependencies and package
+        shell: pwsh
+        run: |
+          ./scripts/FETCH_PACKAGE_DEPS.ps1 -OutDirectory "$PWD/package-deps"
+          $artifact = Get-ChildItem build/artifacts -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          ./scripts/PACKAGE_AMD.ps1 -Artifact $artifact.FullName -Version 2.4.0-structural.1 -RuntimeDlls "$PWD/package-deps" -Sdl3Dll "$PWD/package-deps/SDL3.dll" -OutDirectory "$PWD/dist"
+          $inner = Get-ChildItem dist -Filter *.zip | Select-Object -First 1
+          Copy-Item scripts/TEST_A_BASELINE.cmd,scripts/TEST_B_JOURNAL.cmd,scripts/TEST_C_DESCRIPTOR.cmd,scripts/TEST_D_FINALS.cmd,scripts/TEST_E_GEOMETRY.cmd,scripts/TEST_F_COMBINED.cmd dist/package/
+          Copy-Item docs/STRUCTURAL_EXPERIMENTS.md dist/package/STRUCTURAL-EXPERIMENTS.md
+          Remove-Item $inner.FullName
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [IO.Compression.ZipFile]::CreateFromDirectory("$PWD/dist/package", $inner.FullName, [IO.Compression.CompressionLevel]::Optimal, $false)
+          New-Item -ItemType Directory -Force dist/package/local-releases | Out-Null
+          Copy-Item $inner.FullName dist/package/local-releases/v2.4.0-structural.1.zip
+          (Get-FileHash $inner.FullName -Algorithm SHA256).Hash | Set-Content dist/package/local-releases/v2.4.0-structural.1.zip.sha256
+          Copy-Item launcher/src-tauri/target/release/rez-launcher.exe dist/package/ReZ-Launcher.exe
+          Copy-Item scripts/START_REZ_LAUNCHER.cmd dist/package/START_REZ_LAUNCHER.cmd
+          Copy-Item docs/REZ_STATUS.md dist/package/DEVELOPMENT-STATUS.md
+          Copy-Item docs/STRUCTURAL_EXPERIMENTS.md dist/package/STRUCTURAL-EXPERIMENTS.md
+          Copy-Item scripts/TEST_A_BASELINE.cmd,scripts/TEST_B_JOURNAL.cmd,scripts/TEST_C_DESCRIPTOR.cmd,scripts/TEST_D_FINALS.cmd,scripts/TEST_E_GEOMETRY.cmd,scripts/TEST_F_COMBINED.cmd dist/package/
+          Compress-Archive -Path dist/package/* -DestinationPath dist/ReZ-Structural-experiments.zip -Force
+          (Get-FileHash dist/ReZ-Structural-experiments.zip -Algorithm SHA256).Hash | Set-Content dist/ReZ-Structural-experiments.zip.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReZ-Structural-experiments
+          path: |
+            dist/ReZ-Structural-experiments.zip
+            dist/ReZ-Structural-experiments.zip.sha256
+          if-no-files-found: error
+          retention-days: 14

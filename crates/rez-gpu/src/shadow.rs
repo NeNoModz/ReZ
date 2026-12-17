@@ -1119,6 +1119,53 @@ fn plan_stale_spans(
     }
 }
 
+/// Exercise the actual planner with ordinary and pruned watch snapshots.
+/// The watch-side differential test owns the captured journals and the
+/// verification vector, and carries the resulting state across refreshes.
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn journal_prune_assert_plan(
+    start: usize,
+    len: usize,
+    copied: &mut [u64],
+    verified: &mut Vec<u64>,
+    from: usize,
+    to: usize,
+    now: u64,
+    written: &[(usize, u64)],
+    subs: &[(usize, u64, u64, u16)],
+    marks: &[(usize, u64)],
+    read: &cold_skip::PrunedWrites,
+    pruned_subs: &[(usize, u64, u64, u16)],
+) -> (Vec<(usize, usize)>, usize, usize) {
+    assert_eq!(marks, read.marks.as_slice());
+    assert_eq!(!written.is_empty(), read.any_written);
+    let mut other_copied = copied.to_vec();
+    let mut other_verified = verified.clone();
+    let normal = plan_stale_spans(
+        start, len, copied, Some(&mut *verified), from, to, now, written, subs, Some(marks),
+    );
+    let pruned = plan_stale_spans(
+        start,
+        len,
+        &mut other_copied,
+        Some(&mut other_verified),
+        from,
+        to,
+        now,
+        &read.written,
+        pruned_subs,
+        Some(&read.marks),
+    );
+    assert_eq!(normal.runs, pruned.runs);
+    assert_eq!((normal.walked, normal.passed), (pruned.walked, pruned.passed));
+    assert_eq!(&*copied, other_copied.as_slice());
+    assert_eq!(*verified, other_verified);
+    #[cfg(feature = "diagnostics")]
+    assert_eq!(normal.why, pruned.why);
+    (normal.runs, normal.walked, normal.passed)
+}
+
 fn plan_stale_piece_spans(
     start: usize,
     len: usize,
@@ -3595,6 +3642,16 @@ impl Shadow {
                 marks.clear();
             }
 
+            // Experiment: only the initial ahead-covered journal-only path
+            // can omit historical tuples. Keep the original guarded/kernel
+            // fallbacks, their asks/notes, and all piece refreshes intact.
+            if mode != WATCHED_GUARDED && skip && crate::cpu_experiment::journal_prune()
+                && let Some((now, plan)) = self.plan_stale_ahead_pruned(from, to)
+            {
+                let copied = self.copy_stale_plan(plan, true);
+                return self.finish_ahead_refresh(from, to, now, copied);
+            }
+
             if let Some((now, written)) =
                 crate::watch::writes_marked(from, to, false, skip.then_some(&mut marks))
             {
@@ -3619,20 +3676,7 @@ impl Shadow {
                     &subs,
                     skip.then_some(marks.as_slice()),
                 );
-                if let Some(ep) = crate::watch::clean_ahead_or_journal(from, to, now, None) {
-                    let mut spans = self.clean_spans.lock().unwrap_or_else(|e| e.into_inner());
-                    if spans.len() >= 8192 {
-                        spans.clear();
-                    }
-                    spans.insert((from, to), (false, now, ep));
-                }
-                #[cfg(feature = "diagnostics")]
-                {
-                    use crate::copystat::{C, add};
-                    add(C::Checked, (to - from) as u64);
-                    add(C::Unchanged, (to - from).saturating_sub(copied) as u64);
-                }
-                return copied;
+                return self.finish_ahead_refresh(from, to, now, copied);
             }
 
             marks.clear();
@@ -3679,6 +3723,51 @@ impl Shadow {
         to - from
     }
 
+    fn finish_ahead_refresh(&self, from: usize, to: usize, now: u64, copied: usize) -> usize {
+        if let Some(ep) = crate::watch::clean_ahead_or_journal(from, to, now, None) {
+            let mut spans = self.clean_spans.lock().unwrap_or_else(|e| e.into_inner());
+            if spans.len() >= 8192 {
+                spans.clear();
+            }
+            spans.insert((from, to), (false, now, ep));
+        }
+        #[cfg(feature = "diagnostics")]
+        {
+            use crate::copystat::{C, add};
+            add(C::Checked, (to - from) as u64);
+            add(C::Unchanged, (to - from).saturating_sub(copied) as u64);
+        }
+        copied
+    }
+
+    /// Same asked value and marks as writes_marked's initial AHEAD branch.
+    /// Keep verification stable from capture through planning. Lock order
+    /// is copied -> verified (copy_stale), copied -> journal (stale_why);
+    /// the AHEAD read guard is released before acquiring the shard locks.
+    /// No OS ask, pending-note wait, guard operation or copying takes place
+    /// with these locks held. Diagnostic observation remains on the baseline
+    /// path (the experiment is disabled in diagnostic builds).
+    fn plan_stale_ahead_pruned(&self, from: usize, to: usize) -> Option<(u64, StalePlan)> {
+        let mut copied = self.copied.lock().unwrap_or_else(|e| e.into_inner());
+        let mut verified = self.verified.lock().unwrap_or_else(|e| e.into_inner());
+        let (now, read) = crate::watch::writes_ahead_pruned(from, to, self.start as usize / PAGE, &verified)?;
+        self.watched.store(1, Ordering::Relaxed);
+        let subs = crate::watch::subpages_pruned(from, to, &read);
+        let plan = plan_stale_spans(
+            self.start as usize,
+            self.len as usize,
+            &mut copied,
+            Some(&mut verified),
+            from,
+            to,
+            now,
+            &read.written,
+            &subs,
+            Some(&read.marks),
+        );
+        Some((now, plan))
+    }
+
     /// Copies the pages of `[from, to)` written after their last copy
     /// (`written`: last writes by page, in page order; `now`: this
     /// asking), whole pages within the buffer, or only contiguous dirty 4 KiB
@@ -3711,6 +3800,12 @@ impl Shadow {
                 marks,
             )
         };
+        self.copy_stale_plan(plan, marks.is_some())
+    }
+
+    /// Execute the unchanged planner's ordered runs after all planning
+    /// locks have been released.
+    fn copy_stale_plan(&self, plan: StalePlan, marked: bool) -> usize {
         #[cfg(feature = "diagnostics")]
         for (x, y, first_copy) in plan.why {
             crate::regions::why(
@@ -3724,7 +3819,7 @@ impl Shadow {
         for (a, b) in plan.runs {
             bytes += self.copy(a, b);
         }
-        if marks.is_some() {
+        if marked {
             COLD_SKIP[0].fetch_add(plan.walked as u64, Ordering::Relaxed);
             COLD_SKIP[1].fetch_add(plan.passed as u64, Ordering::Relaxed);
         }

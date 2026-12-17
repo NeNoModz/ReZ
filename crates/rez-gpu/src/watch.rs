@@ -155,6 +155,41 @@ pub(crate) fn subpages(start: usize, end: usize) -> Vec<(usize, u64, u64, u16)> 
     out
 }
 
+/// Read exactly the sub-page entries in the chunks the marked planner will
+/// walk, using its captured selection (never consult live chunk marks here).
+/// As in `subpages`, each shard's entries are read under one shared lock.
+pub(crate) fn subpages_pruned(
+    start: usize,
+    end: usize,
+    read: &crate::shadow::cold_skip::PrunedWrites,
+) -> Vec<(usize, u64, u64, u16)> {
+    if !read.any_written || !dirty4k() || start >= end {
+        return Vec::new();
+    }
+    let (first, last) = (start / PAGE, end.div_ceil(PAGE));
+    let s0 = first >> JOURNAL_PAGE_STRIPE_SHIFT;
+    let s1 = (last - 1) >> JOURNAL_PAGE_STRIPE_SHIFT;
+    let mut out = Vec::new();
+    let mut kept = 0;
+    for stripe in s0..=s1 {
+        let lo = first.max(stripe << JOURNAL_PAGE_STRIPE_SHIFT);
+        let hi = last.min((stripe + 1) << JOURNAL_PAGE_STRIPE_SHIFT);
+        while read.kept.get(kept).is_some_and(|r| r.end <= lo) {
+            kept += 1;
+        }
+        if read.kept.get(kept).is_none_or(|r| r.start >= hi) {
+            continue;
+        }
+        let sub = SUB_JOURNALS[stripe & (JOURNAL_SHARDS - 1)]
+            .read()
+            .unwrap_or_else(|e| e.into_inner());
+        for r in read.kept[kept..].iter().take_while(|r| r.start < hi) {
+            out.extend(sub.range(r.start.max(lo)..r.end.min(hi)).map(|(&p, &(a, b, m))| (p, a, b, m)));
+        }
+    }
+    out
+}
+
 #[inline]
 fn journal_shard(page: usize) -> usize {
     (page >> JOURNAL_PAGE_STRIPE_SHIFT) & (JOURNAL_SHARDS - 1)
@@ -992,14 +1027,9 @@ fn writes_marked_into(
     }
     // Fast read-only path: when asked ahead for the submission, parallel
     // refresh threads share the journal without serializing on write-watch locks.
-    if AHEAD_ACTIVE.load(Ordering::Acquire) && first < last {
-        let ahead = AHEAD.read().unwrap_or_else(|e| e.into_inner());
-        if ahead_contains(&ahead.ranges, first, last) {
-            let asked = ahead.asked;
-            drop(ahead);
-            journal_read_range_into(first, last, marks, out);
-            return Some(asked);
-        }
+    if let Some(asked) = ahead_asking(first, last) {
+        journal_read_range_into(first, last, marks, out);
+        return Some(asked);
     }
     // A known view: the kernel asking would fail.
     if guarded && known_view(first * PAGE) {
@@ -1040,6 +1070,58 @@ fn writes_marked_into(
     out.extend(fresh);
     drop(ww);
     Some(now)
+}
+
+/// The initial ahead-covered branch of writes_marked_into. The AHEAD guard
+/// is dropped before reading journals, just as for the ordinary read.
+fn ahead_asking(first: usize, last: usize) -> Option<u64> {
+    if !AHEAD_ACTIVE.load(Ordering::Acquire) || first >= last {
+        return None;
+    }
+    let ahead = AHEAD.read().unwrap_or_else(|e| e.into_inner());
+    ahead_contains(&ahead.ranges, first, last).then_some(ahead.asked)
+}
+
+/// Prune extraction only for an ahead-covered asking. On a miss this does
+/// no reset, guard operation, timestamp allocation, or journal read: the
+/// caller must use the ordinary writes_marked path, without the shadow
+/// locks used to keep verification stable for this fast path.
+pub(crate) fn writes_ahead_pruned(
+    start: usize,
+    end: usize,
+    base_page: usize,
+    verified: &[u64],
+) -> Option<(u64, crate::shadow::cold_skip::PrunedWrites)> {
+    let _zone = rez_tracy::zone_fine!("write watch: pruned ahead range");
+    if start >= end {
+        return None;
+    }
+    let (first, last) = (start / PAGE, end.div_ceil(PAGE));
+    let asked = ahead_asking(first, last)?;
+    Some((asked, journal_read_pruned(first, last, base_page, verified)))
+}
+
+fn journal_read_pruned(
+    first: usize,
+    last: usize,
+    base_page: usize,
+    verified: &[u64],
+) -> crate::shadow::cold_skip::PrunedWrites {
+    use crate::shadow::cold_skip::{CHUNK_PAGES, PrunedWrites};
+    const _: () = assert!((1usize << JOURNAL_PAGE_STRIPE_SHIFT) % CHUNK_PAGES == 0);
+    let mut read = PrunedWrites::default();
+    if first >= last {
+        return read;
+    }
+    let s0 = first >> JOURNAL_PAGE_STRIPE_SHIFT;
+    let s1 = (last - 1) >> JOURNAL_PAGE_STRIPE_SHIFT;
+    for stripe in s0..=s1 {
+        let lo = first.max(stripe << JOURNAL_PAGE_STRIPE_SHIFT);
+        let hi = last.min((stripe + 1) << JOURNAL_PAGE_STRIPE_SHIFT);
+        let j = journal_shard_read(stripe & (JOURNAL_SHARDS - 1));
+        j.extend_pruned(lo, hi, base_page, verified, &mut read);
+    }
+    read
 }
 
 /// [`journal_read_range_marked`] into the caller's `out` (appended, not
@@ -3410,6 +3492,125 @@ mod watch_tests {
         );
         let read2 = journal_read_range(first, last);
         assert_eq!(read2, read);
+        journal_clear_range(first, last);
+    }
+
+    #[test]
+    fn journal_prune_matches_marked_planner_across_chunks_and_shards() {
+        use crate::shadow::cold_skip::CHUNK_PAGES as C;
+        let _guard = WATCH_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let boundary = 0x5b_0000usize; // aligned to a 64 MiB journal stripe
+        assert_eq!(boundary % (1 << JOURNAL_PAGE_STRIPE_SHIFT), 0);
+        let first = boundary - C - 3;
+        let last = boundary + 2 * C + 7;
+        // The copy and both ends of its requested range need not start on a
+        // page/chunk boundary. The first and last chunks are partial slices.
+        let start = first * PAGE + 315;
+        let end = last * PAGE - 129;
+        journal_clear_range(first, last);
+        // Three chunks with historical entries and two with no mark/pages.
+        let initial: Vec<_> = (first..boundary + C).map(|p| (p, 0x0002)).collect();
+        let _ = journal_record_and_read(&initial, 80, first, last, true);
+        let prev = {
+            let mut a = AHEAD.write().unwrap_or_else(|e| e.into_inner());
+            let old = (
+                std::mem::replace(&mut a.ranges, vec![(first, last)]),
+                a.asked,
+                a.kept,
+                AHEAD_ACTIVE.load(Ordering::Acquire),
+            );
+            a.asked = 100;
+            a.kept = false;
+            AHEAD_ACTIVE.store(true, Ordering::Release);
+            old
+        };
+
+        let mut copied = vec![0; last - first];
+        // Deliberately exercise the initially-short verification vector.
+        let mut verified = vec![0; (last - first).div_ceil(C)];
+        let refresh = |copied: &mut [u64], verified: &mut Vec<u64>, from, to| {
+            let mut marks = Vec::new();
+            let (now, written) = writes_marked(from, to, false, Some(&mut marks)).expect("ahead");
+            let (ask_pruned, read) = writes_ahead_pruned(from, to, first, verified).expect("ahead");
+            assert_eq!(now, ask_pruned);
+            let subs = if written.is_empty() { Vec::new() } else { subpages(from, to) };
+            let pruned_subs = subpages_pruned(from, to, &read);
+            let retained = |p: usize| read.kept.iter().any(|r| r.contains(&p));
+            assert_eq!(read.written, written.iter().copied().filter(|w| retained(w.0)).collect::<Vec<_>>());
+            assert_eq!(pruned_subs, subs.iter().copied().filter(|s| retained(s.0)).collect::<Vec<_>>());
+            let (runs, walked, passed) = crate::shadow::journal_prune_assert_plan(
+                start, end - start, copied, verified, from, to, now, &written, &subs, &marks, &read, &pruned_subs,
+            );
+            (read, pruned_subs.len(), runs, walked, passed)
+        };
+        assert!(writes_ahead_pruned(start - PAGE, end, first, &verified).is_none());
+        assert!(writes_ahead_pruned(start, start, first, &verified).is_none());
+        let (read, _, runs, walked, passed) = refresh(&mut copied, &mut verified, start, end);
+        assert_eq!(read.written.len(), initial.len());
+        assert_eq!(runs, vec![(start, end)]);
+        assert_eq!((walked, passed), (last - first, 0));
+
+        // All chunks verified: omit *every* historical tuple, despite the
+        // original written-is-empty branch taking the sub-page read.
+        let (read, sub_count, runs, walked, passed) = refresh(&mut copied, &mut verified, start, end);
+        assert!(read.any_written);
+        assert!(read.written.is_empty() && read.kept.is_empty() && runs.is_empty());
+        assert_eq!(sub_count, 0);
+        assert_eq!((walked, passed), (0, last - first));
+
+        // Invalidate one chunk on EACH side of a shard boundary, keeping
+        // the other chunks cold. Dirty 4 KiB runs across that boundary
+        // merge exactly as on the baseline path.
+        let ep = region_epoch(start, end);
+        let _ = journal_record_and_read(&[(boundary - 1, 0x8000), (boundary, 0x0001)], 120, first, last, true);
+        assert_ne!(region_epoch(start, end), ep);
+        assert!(clean_ahead_or_journal(start, end, 100, Some(ep)).is_none());
+        AHEAD.write().unwrap_or_else(|e| e.into_inner()).asked = 130;
+        let (read, sub_count, runs, walked, passed) = refresh(&mut copied, &mut verified, start, end);
+        assert_eq!(read.written.len(), 2 * C);
+        assert_eq!(sub_count, 2 * C);
+        assert_eq!(read.kept, vec![boundary - C..boundary + C]);
+        assert_eq!((walked, passed), (2 * C, last - first - 2 * C));
+        assert_eq!(runs, vec![(boundary * PAGE - KERNEL_PAGE, boundary * PAGE + KERNEL_PAGE)]);
+
+        // Epoch changes from view/remap notification alone are not journal
+        // marks. This experiment doesn't substitute epochs for verification
+        // or change the clean-span check. Compare after an epoch-only bump
+        // and then after the runtime's explicit whole-page write note.
+        let ep = region_epoch(start, end);
+        bump_region_epochs(start, start + 1);
+        assert_ne!(region_epoch(start, end), ep);
+        assert!(clean_ahead_or_journal(start, end, 130, Some(ep)).is_some());
+        let (read, _, runs, walked, _) = refresh(&mut copied, &mut verified, start + 1, end - 1);
+        assert!(read.written.is_empty() && runs.is_empty());
+        assert_eq!(walked, 0);
+        journal_record_range(first, first + 1, 140);
+        AHEAD.write().unwrap_or_else(|e| e.into_inner()).asked = 150;
+        let (_, _, runs, walked, _) = refresh(&mut copied, &mut verified, start, end);
+        assert_eq!(runs, vec![(start, (first + 1) * PAGE)]);
+        assert_eq!(walked, 3);
+
+        // A zero or missing verification slot may not omit a chunk even
+        // when there is no journal mark. A partial requesting span also
+        // may not verify a previously unverified whole chunk.
+        verified[3] = 0;
+        verified.truncate(4);
+        let from = (boundary + C + 4) * PAGE + 1;
+        let to = end - 1;
+        let (read, _, runs, walked, passed) = refresh(&mut copied, &mut verified, from, to);
+        assert!(!read.any_written && read.written.is_empty() && runs.is_empty());
+        assert_eq!(read.kept, vec![from / PAGE..last]);
+        assert_eq!((walked, passed), (last - from / PAGE, 0));
+        assert_eq!(verified[3], 0); // partial span, despite all copied pages fresh
+        assert_eq!(verified[4], 1); // whole slice of final chunk walked
+
+        {
+            let mut a = AHEAD.write().unwrap_or_else(|e| e.into_inner());
+            a.ranges = prev.0;
+            a.asked = prev.1;
+            a.kept = prev.2;
+            AHEAD_ACTIVE.store(prev.3, Ordering::Release);
+        }
         journal_clear_range(first, last);
     }
 

@@ -67,6 +67,10 @@ const RUNTIME_ONLY: &[&str] = &[
     "REZ_CPU_OWNER_INDEX",
     "REZ_CPU_FLIGHT_FILTER",
     "REZ_FLIGHT_METADATA",
+    "REZ_JOURNAL_PRUNE",
+    "REZ_DESCRIPTOR_BLOCKS",
+    "REZ_FINALS_PRUNE",
+    "REZ_GEOMETRY_INDEX",
 
     // Profile storage is independent of pipeline descriptions. The actual
     // post-processing settings are hashed separately in identity_now.

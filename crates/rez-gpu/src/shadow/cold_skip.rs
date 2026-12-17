@@ -45,6 +45,24 @@ pub(crate) struct Written {
     notes: u64,
 }
 
+/// Snapshot of the same journal marks as an ordinary marked read, but with
+/// tuples from already-verified unchanged chunks omitted. The verification
+/// vector used to produce this must also be used by the stale planner.
+#[derive(Default)]
+pub(crate) struct PrunedWrites {
+    pub(crate) written: Vec<(usize, u64)>,
+    pub(crate) marks: Vec<(usize, u64)>,
+    /// Page ranges of chunks the planner WILL walk (sorted and coalesced).
+    pub(crate) kept: Vec<Range<usize>>,
+    /// Whether the *unfiltered* read contained any historical write. Needed
+    /// to preserve the original written-empty branch before reading subs.
+    pub(crate) any_written: bool,
+}
+
+fn unchanged(verified: &[u64], at: usize, mark: u64) -> bool {
+    verified.get(at).is_some_and(|&v| v != 0 && mark < v)
+}
+
 impl Written {
     /// Creates an empty journal shard.
     pub(crate) const fn new() -> Self {
@@ -99,6 +117,69 @@ impl Written {
             marks.extend(self.marks.range(chunks).map(|(&c, &m)| (c, m)));
         }
         out.extend(self.pages.range(first..last).map(|(&p, &w)| (p, w)));
+    }
+
+    /// Like `extend_noted`, called under the very same shard lock, but
+    /// materialize page tuples only from chunks the planner would walk.
+    /// Chunk indexes are global, including for a shadow starting mid-chunk.
+    /// The shard boundaries are aligned to chunk boundaries.
+    pub(crate) fn extend_pruned(
+        &self,
+        first: usize,
+        last: usize,
+        base_page: usize,
+        verified: &[u64],
+        out: &mut PrunedWrites,
+    ) {
+        if first >= last {
+            return;
+        }
+        let mark_start = out.marks.len();
+        let chunks = first / CHUNK_PAGES..last.div_ceil(CHUNK_PAGES);
+        out.marks.extend(self.marks.range(chunks).map(|(&c, &m)| (c, m)));
+        let slice = &out.marks[mark_start..];
+        let mut marks = slice.iter().peekable();
+        let mut kept_start = None;
+        // Preserve the old logical empty check without walking the skipped
+        // tuples or relying on an absent mark to imply an absent page.
+        if !out.any_written {
+            out.any_written = self.pages.range(first..last).next().is_some();
+        }
+        for span in spans(first, last - 1) {
+            let chunk = span.start / CHUNK_PAGES;
+            let mark = if marks.peek().is_some_and(|m| m.0 == chunk) {
+                marks.next().unwrap().1
+            } else {
+                0
+            };
+            let at = chunk.saturating_sub(base_page / CHUNK_PAGES);
+            if unchanged(verified, at, mark) {
+                if let Some(lo) = kept_start.take() {
+                    append_kept(&self.pages, lo..span.start, &mut out.written, &mut out.kept);
+                }
+            } else {
+                kept_start.get_or_insert(span.start);
+            }
+        }
+        if let Some(lo) = kept_start {
+            append_kept(&self.pages, lo..last, &mut out.written, &mut out.kept);
+        }
+    }
+}
+
+fn append_kept(
+    pages: &BTreeMap<usize, u64>,
+    range: Range<usize>,
+    written: &mut Vec<(usize, u64)>,
+    kept: &mut Vec<Range<usize>>,
+) {
+    written.extend(pages.range(range.clone()).map(|(&p, &w)| (p, w)));
+    if let Some(prev) = kept.last_mut()
+        && prev.end == range.start
+    {
+        prev.end = range.end;
+    } else {
+        kept.push(range);
     }
 }
 
@@ -156,7 +237,7 @@ impl<'a> Chunks<'a> {
     /// not advanced since.
     pub(crate) fn unchanged(&self, span: &Range<usize>) -> bool {
         let (at, mark) = self.of(span.start);
-        self.verified.get(at).is_some_and(|&v| v != 0 && mark < v)
+        unchanged(self.verified, at, mark)
     }
 
     /// Records completion of `span`: stores `mark + 1` if all pages in the

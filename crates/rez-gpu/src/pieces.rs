@@ -118,6 +118,10 @@ use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
 
 use crate::shadow::Shadow;
 
+#[path = "pieces/free_runs.rs"]
+mod free_runs;
+use free_runs::FreeRuns;
+
 /// A large buffer's bytes, and a slot of the address range.
 pub(crate) const LARGE: u64 = 256 << 20;
 /// The bytes at the end of every buffer no piece takes.
@@ -249,7 +253,7 @@ struct Buffer {
     /// The slots it takes.
     slots: u32,
     /// A large buffer's free units: first unit → units, apart.
-    free: Option<BTreeMap<u32, u32>>,
+    free: Option<FreeRuns>,
     /// A large buffer that is a reserved one: its memory follows its
     /// pieces' spans.
     sparse: Option<Arc<crate::sparse::Sparse>>,
@@ -465,7 +469,7 @@ impl State {
             }
             crate::descriptor::stage::changed(start, start + u64::from(slots) * LARGE);
         }
-        let free = large.then(|| BTreeMap::from([(0, UNITS)]));
+        let free = large.then(|| FreeRuns::new(UNITS, crate::cpu_experiment::geometry_index()));
         self.buffers.insert(slot, Buffer { resource, slots, free, sparse });
         if large {
             self.large_made += 1;
@@ -634,8 +638,8 @@ fn upload(len: u64) -> Option<Cut> {
 }
 
 /// `n` units from the first free run that has them.
-fn take_units(free: &mut BTreeMap<u32, u32>, n: u32) -> Option<u32> {
-    let (&first, &len) = free.iter().find(|&(_, &len)| len >= n)?;
+fn take_units(free: &mut FreeRuns, n: u32) -> Option<u32> {
+    let (first, len) = free.first_fit(n)?;
     free.remove(&first);
     if len > n {
         free.insert(first + n, len - n);
@@ -644,7 +648,7 @@ fn take_units(free: &mut BTreeMap<u32, u32>, n: u32) -> Option<u32> {
 }
 
 /// Units `[first, first + n)` free again, joined with their neighbours.
-fn give(free: &mut BTreeMap<u32, u32>, mut first: u32, mut n: u32) {
+fn give(free: &mut FreeRuns, mut first: u32, mut n: u32) {
     if let Some((&a, &len)) = free.range(..first).next_back()
         && a + len == first
     {
@@ -1542,6 +1546,38 @@ pub(crate) fn report(frames: f64) {
         );
         for line in std::mem::take(&mut *OVER_NAMED.lock().unwrap_or_else(|e| e.into_inner())).iter() {
             tracing::debug!("  pieces, a buffer object made over bytes of a live piece: {line}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod geometry_index_tests {
+    use super::*;
+    #[test]
+    fn geometry_index_matches_split_merge_and_failed_allocation_rollback() {
+        let mut base = FreeRuns::new(8192, false);
+        let mut indexed = FreeRuns::new(8192, true);
+        let mut live = Vec::new();
+        let mut seed = 0x123987u64;
+        for step in 0..30000 {
+            seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17;
+            if step % 3 == 0 && !live.is_empty() {
+                let i = seed as usize % live.len();
+                let (at, n) = live.swap_remove(i);
+                give(&mut base, at, n); give(&mut indexed, at, n);
+            } else {
+                let n = (seed % 257) as u32;
+                let a = take_units(&mut base,n);
+                let b = take_units(&mut indexed,n);
+                assert_eq!(a,b);
+                if let Some(at) = a {
+                    if step % 7 == 0 || n == 0 {
+                        // Same rollback as sparse.span failure; no later fit.
+                        give(&mut base,at,n); give(&mut indexed,at,n);
+                    } else { live.push((at,n)); }
+                }
+            }
+            assert_eq!(base.iter().collect::<Vec<_>>(), indexed.iter().collect::<Vec<_>>());
         }
     }
 }

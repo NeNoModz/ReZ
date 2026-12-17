@@ -43,6 +43,32 @@ pub(crate) fn flight_metadata() -> bool {
     *ON.get_or_init(|| std::env::var("REZ_FLIGHT_METADATA").is_ok_and(|v| v == "1"))
 }
 
+// Each structural experiment is independent of both older master switches.
+// Diagnostics retain baseline behavior; differential helpers test both paths.
+pub(crate) fn journal_prune() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_JOURNAL_PRUNE").is_ok_and(|v| v == "1"))
+}
+
+pub(crate) fn descriptor_blocks() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_DESCRIPTOR_BLOCKS").is_ok_and(|v| v == "1"))
+}
+
+pub(crate) fn finals_prune() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_FINALS_PRUNE").is_ok_and(|v| v == "1"))
+}
+
+pub(crate) fn geometry_index() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_GEOMETRY_INDEX").is_ok_and(|v| v == "1"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
