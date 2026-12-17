@@ -1834,7 +1834,7 @@ fn memory_advice() -> memory::Advice {
     let config = read_config();
     let adapters = gpu_adapters();
     let vendor = effective_vendor(&config.gpu_vendor, nvidia::detected_vendor(adapters));
-    let script = start_script(&config.selected).map(|(_, s)| s).unwrap_or_default();
+    let script = shown_tag(&config).and_then(|tag| start_script(&tag).ok()).map(|(_, s)| s).unwrap_or_default();
     memory::advice(card_vram_mb(adapters, vendor), memory::reach(&script))
 }
 
@@ -5209,5 +5209,25 @@ mod portable_package_tests {
         assert_eq!(portable_versions(&exe), Some(root.join("versions")));
         assert!(valid_tag("v2.4.0-complete.1"));
         std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod bundled_memory_tests {
+    use super::*;
+    #[test]
+    fn bundled_scripts_accept_card_target_and_kept_texture_values() {
+        let script = format!("{}\n{}", include_str!("../../../scripts/PLAY_AMD.ps1"), include_str!("../../../scripts/ENV_AMD.ps1"));
+        let reach = memory::reach(&script);
+        assert!(reach.card_budget && reach.kept_mips);
+        let (switches, env) = memory::plan(reach, 16384, Some(88), 2048, 0, 0);
+        assert!(switches.contains(&"CARD_BUDGET_MB=14417".to_string()));
+        assert!(env.contains(&("REZ_KEPT_MIPS_MB", "2048".to_string())));
+        assert!(script.contains("$env:REZ_CARD_BUDGET_MB = $v"));
+        assert!(script.contains("'--card-budget'"));
+        let saved = Config { texture_room: 88, vram_manual: true, kept_mips_mb: 2048, ..Config::default() };
+        let restored: Config = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        assert_eq!(restored.kept_mips_mb, 2048);
+        assert_eq!(memory::manual_vram_pct(restored.vram_manual, restored.texture_room), Some(88));
     }
 }

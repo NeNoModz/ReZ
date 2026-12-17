@@ -377,10 +377,10 @@
               <h4 class="mem-title" data-i18n="mem.title">Memory (VRAM and RAM)</h4>
               <p class="muted small" id="mem-card"></p>
               <label class="switch"><input type="checkbox" id="mem-vram-auto"><span></span><b data-i18n="mem.auto">Automatic VRAM (the game decides; recommended)</b></label>
-              <div class="field"><label data-i18n="mem.vram">VRAM target (% of the card memory the game may use)</label>
+              <div class="field"><label data-i18n="mem.vram">Card memory target (% of VRAM)</label>
                 <input type="range" id="mem-vram" min="50" max="95" step="1"><span class="value" id="mem-vram-v"></span></div>
               <p class="small mem-warn" id="mem-vram-warn" data-i18n="mem.risk" hidden>Above 88 % the card can run out of memory: risk of a game or graphics hang (black screen, driver reset). Use at your own risk.</p>
-              <div class="field"><label data-i18n="mem.kept">Kept fine textures (MB; 0 = automatic, 1024)</label>
+              <div class="field"><label data-i18n="mem.kept">Kept texture levels (MB; 0 = automatic)</label>
                 <input type="number" id="mem-kept" min="0" max="4096" step="128" inputmode="numeric"></div>
               <div class="field"><label data-i18n="mem.stream">Streaming budget (MB; 0 = the game’s own, can only lower it)</label>
                 <input type="number" id="mem-stream" min="0" max="16000" step="250" inputmode="numeric"></div>

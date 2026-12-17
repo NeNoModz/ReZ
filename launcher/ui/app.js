@@ -29,7 +29,7 @@ const STRINGS = {
     'q.performance': 'Performance', 'settings.fg': 'Frame generation (FSR picture). Below 30 real FPS fast things can look double: set it to Off', off: 'Off',
     'settings.aniso': 'Texture filtering', 'aniso.game': "The game's own", 'aniso.16': '16x anisotropic',
     'settings.room': 'Room for textures (% of VRAM)', 'settings.reserve': 'VRAM reserve (MiB)',
-    'mem.title': 'Memory (VRAM and RAM)', 'mem.auto': 'Automatic VRAM (the game decides; recommended)', 'mem.vram': 'VRAM target (% of the card memory the game may use)', 'mem.risk': 'Above 88 % the card can run out of memory: risk of a game or graphics hang (black screen, driver reset). Use at your own risk.', 'mem.kept': 'Kept fine textures (MB; 0 = automatic, 1024)', 'mem.stream': 'Streaming budget (MB; 0 = the game’s own, can only lower it)', 'mem.inflate': 'RAM for decompressed streaming data (MB; 0 = automatic by your RAM)', 'mem.note': 'Applied when you press PLAY on V2.2 and later. Out-of-range values are not saved.', 'mem.reset': 'Reset memory', 'mem.card': 'Card: {mb} MB of VRAM. If you set it by hand, recommended: {pct} %.', 'mem.cardunknown': 'The card’s VRAM could not be read. Recommended: {pct} %.', 'mem.range': 'Out of range: {min}-{max} MB, or 0 for automatic.',
+    'mem.title': 'Memory (VRAM and RAM)', 'mem.auto': 'Automatic VRAM (the game decides; recommended)', 'mem.vram': 'Card memory target (% of VRAM)', 'mem.risk': 'Above 88 % the card can run out of memory: risk of a game or graphics hang (black screen, driver reset). Use at your own risk.', 'mem.kept': 'Kept texture levels (MB; 0 = automatic)', 'mem.stream': 'Streaming budget (MB; 0 = the game’s own, can only lower it)', 'mem.inflate': 'RAM for decompressed streaming data (MB; 0 = automatic by your RAM)', 'mem.note': 'Applied when you press PLAY on V2.2 and later. Out-of-range values are not saved.', 'mem.reset': 'Reset memory', 'mem.card': 'Card: {mb} MB of VRAM. If you set it by hand, recommended: {pct} %.', 'mem.cardunknown': 'The card’s VRAM could not be read. Recommended: {pct} %.', 'mem.range': 'Out of range: {min}-{max} MB, or 0 for automatic.',
     'settings.game.h': 'Game', 's.fps': 'FPS at the top', 's.panel': 'Stats panel', 's.full': 'Fullscreen',
     's.mouse': 'Capture the mouse', 's.ime': 'English keyboard', 's.discord': 'Discord Rich Presence',
     's.build': 'Build for your processor', 'build.auto': 'Automatic (recommended)', 'build.zen2': 'AMD Zen 2 or newer', 'build.generic': 'Generic (Intel and older AMD)',
@@ -1940,10 +1940,18 @@ $('#nv-heap-off').onclick = (e) => nvProfile('remove', e.currentTarget);
 let memAdvice = null;
 let memAsked = false;
 let memTag = null;
+function memoryVersion() {
+  const installed = state?.installed || [];
+  return installed.includes(state?.config?.selected) ? state.config.selected : (installed[installed.length - 1] || '');
+}
 async function loadMemoryAdvice() {
   memAsked = true;
-  try { memAdvice = await invoke('memory_advice'); } catch { memAdvice = null; }
-  if (memAdvice) renderMemory();
+  const tag = memoryVersion();
+  let result = null;
+  try { result = await invoke('memory_advice'); } catch { /* keep controls visible with status */ }
+  if (memoryVersion() !== tag) return;
+  memAdvice = result;
+  renderMemory();
 }
 function isV22(tag) {
   const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(tag || '');
@@ -1954,7 +1962,7 @@ function isV22(tag) {
 // V2.2 on: the engine ignores the start picture (V2.3 takes it again), the VRAM reserve and the REZ_MENU_* picture
 // settings (its own F1 menu decides), so they are hidden instead of looking like they work.
 function hideDeadV22Settings() {
-  const v22 = isV22(state?.config?.selected);
+  const v22 = isV22(memoryVersion());
   const picture = $('#play-picture')?.closest('.field');
   if (picture) picture.hidden = v22 && !state?.picture_modes;
   const reserve = $('#texture-reserve-field');
@@ -1968,19 +1976,26 @@ function hideDeadV22Settings() {
 function renderMemory() {
   hideDeadV22Settings();
   const panel = $('#mem-panel'); if (!panel) return;
-  panel.hidden = !isV22(state?.config?.selected);
+  const tag = memoryVersion();
+  panel.hidden = !isV22(tag);
   if (panel.hidden) return;
-  if (memTag !== state.config.selected) { memTag = state.config.selected; memAdvice = null; memAsked = false; }
-  if (!memAdvice) { if (!memAsked) loadMemoryAdvice(); return; }
+  if (memTag !== tag) { memTag = tag; memAdvice = null; memAsked = false; }
+  if (!memAdvice) {
+    $('#mem-card').textContent = memAsked ? 'Memory controls are loading or unavailable. Select an installed version to retry.' : 'Reading memory capabilities…';
+    for (const id of ['#mem-vram', '#mem-kept', '#mem-stream', '#mem-inflate', '#mem-vram-auto']) $(id).disabled = true;
+    if (!memAsked) loadMemoryAdvice();
+    return;
+  }
   // Only what this version's start hands on to the engine is shown.
   const r = memAdvice.reach || {};
-  for (const [id, on] of [['#mem-vram', r.card_budget && memAdvice.vram_mb > 0], ['#mem-kept', r.kept_mips], ['#mem-stream', r.stream_budget], ['#mem-inflate', r.inflate_cache]]) $(id).closest('.field').hidden = !on;
-  $('#mem-vram-auto').closest('.switch').hidden = !(r.card_budget && memAdvice.vram_mb > 0);
+  for (const [id, on] of [['#mem-vram', r.card_budget && memAdvice.vram_mb > 0], ['#mem-kept', r.kept_mips], ['#mem-stream', r.stream_budget], ['#mem-inflate', r.inflate_cache]]) { $(id).closest('.field').hidden = false; $(id).disabled = !on; }
+  $('#mem-vram-auto').closest('.switch').hidden = false;
+  $('#mem-vram-auto').disabled = !(r.card_budget && memAdvice.vram_mb > 0);
   const c = state.config, auto = !c.vram_manual;
   const pct = auto ? memAdvice.auto_pct : Math.min(Math.max(c.texture_room, memAdvice.min_pct), memAdvice.max_pct);
   $('#mem-card').textContent = (memAdvice.vram_mb ? t('mem.card').replace('{mb}', memAdvice.vram_mb) : t('mem.cardunknown')).replace('{pct}', memAdvice.auto_pct);
   $('#mem-vram-auto').checked = auto;
-  $('#mem-vram').disabled = auto; $('#mem-vram').value = pct; $('#mem-vram-v').textContent = `${pct} %`;
+  $('#mem-vram').disabled = auto || !(r.card_budget && memAdvice.vram_mb > 0); $('#mem-vram').value = pct; $('#mem-vram-v').textContent = `${pct} %`;
   $('#mem-vram-warn').hidden = pct <= memAdvice.safe_pct;
   $('#mem-kept').value = c.kept_mips_mb ?? 0; $('#mem-stream').value = c.stream_budget_mb ?? 0; $('#mem-inflate').value = c.inflate_cache_mb ?? 0;
 }
