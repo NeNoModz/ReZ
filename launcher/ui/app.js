@@ -1988,14 +1988,14 @@ function renderMemory() {
   }
   // Only what this version's start hands on to the engine is shown.
   const r = memAdvice.reach || {};
-  for (const [id, on] of [['#mem-vram', r.card_budget && memAdvice.vram_mb > 0], ['#mem-kept', r.kept_mips], ['#mem-stream', r.stream_budget], ['#mem-inflate', r.inflate_cache]]) { $(id).closest('.field').hidden = false; $(id).disabled = !on; }
+  for (const [id, on] of [['#mem-vram', (r.card_target || (r.card_budget && memAdvice.vram_mb > 0))], ['#mem-kept', r.kept_mips], ['#mem-stream', r.stream_budget], ['#mem-inflate', r.inflate_cache]]) { $(id).closest('.field').hidden = false; $(id).disabled = !on; }
   $('#mem-vram-auto').closest('.switch').hidden = false;
-  $('#mem-vram-auto').disabled = !(r.card_budget && memAdvice.vram_mb > 0);
+  $('#mem-vram-auto').disabled = !((r.card_target || (r.card_budget && memAdvice.vram_mb > 0)));
   const c = state.config, auto = !c.vram_manual;
   const pct = auto ? memAdvice.auto_pct : Math.min(Math.max(c.texture_room, memAdvice.min_pct), memAdvice.max_pct);
   $('#mem-card').textContent = (memAdvice.vram_mb ? t('mem.card').replace('{mb}', memAdvice.vram_mb) : t('mem.cardunknown')).replace('{pct}', memAdvice.auto_pct);
   $('#mem-vram-auto').checked = auto;
-  $('#mem-vram').disabled = auto || !(r.card_budget && memAdvice.vram_mb > 0); $('#mem-vram').value = pct; $('#mem-vram-v').textContent = `${pct} %`;
+  $('#mem-vram').disabled = auto || !((r.card_target || (r.card_budget && memAdvice.vram_mb > 0))); $('#mem-vram').value = pct; $('#mem-vram-v').textContent = `${pct} %`;
   $('#mem-vram-warn').hidden = pct <= memAdvice.safe_pct;
   $('#mem-kept').value = c.kept_mips_mb ?? 0; $('#mem-stream').value = c.stream_budget_mb ?? 0; $('#mem-inflate').value = c.inflate_cache_mb ?? 0;
 }

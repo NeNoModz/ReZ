@@ -3243,7 +3243,7 @@ fn engine_env(config: &Config, tag: &str, dir: &Path, script_text: &str, own: bo
         // then stays 80, or the engine would take the percentage of it again), else as the room.
         let pct = memory::manual_vram_pct(config.vram_manual, config.texture_room);
         let reach = memory::reach(script_text);
-        let room = pct.filter(|_| !(reach.card_budget && card_mb > 0)).unwrap_or(80);
+        let room = pct.filter(|_| !(reach.card_target || (reach.card_budget && card_mb > 0))).unwrap_or(80);
         set_texture_room_arg(args, room);
         // PREPARE takes no arguments from here: the same value by the variable ENV_AMD.ps1 reads.
         memory_env.push(("REZ_TEXTURE_ROOM_PERCENT", room.to_string()));
@@ -5219,9 +5219,10 @@ mod bundled_memory_tests {
     fn bundled_scripts_accept_card_target_and_kept_texture_values() {
         let script = format!("{}\n{}", include_str!("../../../scripts/PLAY_AMD.ps1"), include_str!("../../../scripts/ENV_AMD.ps1"));
         let reach = memory::reach(&script);
-        assert!(reach.card_budget && reach.kept_mips);
+        assert!(reach.card_target && reach.card_budget && reach.kept_mips);
         let (switches, env) = memory::plan(reach, 16384, Some(88), 2048, 0, 0);
-        assert!(switches.contains(&"CARD_BUDGET_MB=14417".to_string()));
+        assert!(switches.contains(&"VRAM_TARGET_PCT=88".to_string()));
+        assert!(!switches.iter().any(|s| s.starts_with("CARD_BUDGET_MB=")), "do not apply the percentage twice");
         assert!(env.contains(&("REZ_KEPT_MIPS_MB", "2048".to_string())));
         assert!(script.contains("$env:REZ_CARD_BUDGET_MB = $v"));
         assert!(script.contains("'--card-budget'"));

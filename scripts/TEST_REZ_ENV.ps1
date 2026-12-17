@@ -17,8 +17,9 @@ try {
     $env:REZ_OWNED_ADDONS = '0'
     Set-BogdyEngineEnvironment -Root $root -Cache (Join-Path $root 'cache') -Data (Join-Path $root 'data') | Out-Null
     if ($env:REZ_OWNED_ADDONS -ne '0') { throw 'Owned-content Off was lost' }
-    $env:REZ_LAUNCHER_SWITCHES = 'GPU_VENDOR=AMD;CARD_BUDGET_MB=14417;KEPT_MIPS_MB=2048'
+    $env:REZ_LAUNCHER_SWITCHES = 'GPU_VENDOR=AMD;CARD_BUDGET_MB=14417;VRAM_TARGET_PCT=88;KEPT_MIPS_MB=2048'
     Set-BogdyEngineEnvironment -Root $root -Cache (Join-Path $root 'cache') -Data (Join-Path $root 'data') | Out-Null
+    if ($env:REZ_VRAM_TARGET_PCT -ne '88') { throw 'In-game card target percentage was lost' }
     if ($env:REZ_CARD_BUDGET_MB -ne '14417') { throw 'Manual card memory target was lost' }
     if ($env:REZ_KEPT_MIPS_MB -ne '2048') { throw 'Manual kept texture levels were lost' }
     Write-Output 'ReZ launcher inputs survive startup environment setup'
