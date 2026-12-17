@@ -71,6 +71,10 @@ const RUNTIME_ONLY: &[&str] = &[
     "REZ_DESCRIPTOR_BLOCKS",
     "REZ_FINALS_PRUNE",
     "REZ_GEOMETRY_INDEX",
+    "REZ_PLANNER_INDEX",
+    "REZ_RELAY_SPARSE",
+    "REZ_GEOMETRY_OVERLAP",
+    "REZ_FLIGHT_SNAPSHOTS",
 
     // Profile storage is independent of pipeline descriptions. The actual
     // post-processing settings are hashed separately in identity_now.

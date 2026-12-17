@@ -274,6 +274,46 @@ struct Upload {
     used: u64,
 }
 
+/// Pieces whose system copy meets one REACH bucket. With the overlap
+/// experiment, the prefix contains exactly the pieces starting in this
+/// bucket, and the suffix contains pieces crossing into it. The baseline
+/// keeps the original append order and never uses the prefix.
+#[derive(Default)]
+struct SystemBucket {
+    addresses: Vec<u64>,
+    starts_len: usize,
+}
+
+impl SystemBucket {
+    fn insert(&mut self, address: u64, home: bool, indexed: bool) {
+        self.addresses.push(address);
+        if indexed && home {
+            // Insert at the home/crossing boundary without shifting a
+            // potentially large suffix. Results are sorted by address by
+            // meeting, so bucket-local insertion order is immaterial.
+            let last = self.addresses.len() - 1;
+            self.addresses.swap(self.starts_len, last);
+            self.starts_len += 1;
+        }
+    }
+
+    fn remove(&mut self, address: u64, home: bool, indexed: bool) {
+        let before = self.addresses.len();
+        self.addresses.retain(|&a| a != address);
+        if indexed && home {
+            self.starts_len -= before - self.addresses.len();
+        }
+    }
+
+    fn candidates(&self, first: bool, indexed: bool) -> &[u64] {
+        if indexed && !first {
+            &self.addresses[..self.starts_len]
+        } else {
+            &self.addresses
+        }
+    }
+}
+
 #[derive(Default)]
 struct State {
     /// By first slot.
@@ -284,7 +324,7 @@ struct State {
     pieces: BTreeMap<u64, Piece>,
     /// By each [`REACH`] bytes of the arena its system copy meets (pieces'
     /// system ranges may meet each other's).
-    by_system: HashMap<usize, Vec<u64>>,
+    by_system: HashMap<usize, SystemBucket>,
     /// A buffer object's piece.
     by_object: HashMap<usize, u64>,
     resting: VecDeque<(u64, Rest)>,
@@ -347,14 +387,42 @@ impl State {
 
     /// Live pieces whose system range meets `[a, b)`, by address.
     fn meeting(&self, a: usize, b: usize) -> Vec<u64> {
+        self.meeting_with_index(a, b, crate::cpu_experiment::geometry_overlap())
+    }
+
+    fn meeting_with_index(&self, a: usize, b: usize, indexed: bool) -> Vec<u64> {
         let mut found = Vec::new();
-        for part in a / REACH..=(b.max(a + 1) - 1) / REACH {
+        let first = a / REACH;
+        for part in first..=(b.max(a + 1) - 1) / REACH {
             let Some(there) = self.by_system.get(&part) else { continue };
-            found.extend(there.iter().copied().filter(|address| self.pieces.get(address).is_some_and(|p| p.meets(a, b))));
+            // A meeting piece that started before this query's first
+            // bucket must cross into that bucket. Otherwise it is found in
+            // its own start bucket. No need to visit its other memberships.
+            found.extend(there.candidates(part == first, indexed).iter().copied()
+                .filter(|address| self.pieces.get(address).is_some_and(|p| p.meets(a, b))));
         }
         found.sort_unstable();
         found.dedup();
         found
+    }
+
+    fn index_piece(&mut self, address: u64, system: usize, used: usize, indexed: bool) {
+        let home = system / REACH;
+        for part in home..=(system + used.max(1) - 1) / REACH {
+            self.by_system.entry(part).or_default().insert(address, part == home, indexed);
+        }
+    }
+
+    fn unindex_piece(&mut self, address: u64, system: usize, used: usize, indexed: bool) {
+        let home = system / REACH;
+        for part in home..=(system + used.max(1) - 1) / REACH {
+            if let Some(there) = self.by_system.get_mut(&part) {
+                there.remove(address, part == home, indexed);
+                if there.addresses.is_empty() {
+                    self.by_system.remove(&part);
+                }
+            }
+        }
     }
 
     /// What waited for submissions that have now finished is free again.
@@ -532,14 +600,7 @@ impl State {
     fn release(&mut self, address: u64) {
         let Some(p) = self.pieces.remove(&address) else { return };
         crate::descriptor::stage::left(address, address + p.len.max(1));
-        for part in p.system / REACH..=(p.system + p.used.max(1) - 1) / REACH {
-            if let Some(there) = self.by_system.get_mut(&part) {
-                there.retain(|&a| a != address);
-                if there.is_empty() {
-                    self.by_system.remove(&part);
-                }
-            }
-        }
+        self.unindex_piece(address, p.system, p.used, crate::cpu_experiment::geometry_overlap());
         if self.by_object.get(&p.object) == Some(&address) {
             self.by_object.remove(&p.object);
         }
@@ -751,9 +812,7 @@ pub fn make(object: usize, vtable: usize, system: usize, len: usize, bind: u16) 
                 bound: false,
             },
         );
-        for part in system / REACH..=(system + len.max(1) - 1) / REACH {
-            s.by_system.entry(part).or_default().push(address);
-        }
+        s.index_piece(address, system, len, crate::cpu_experiment::geometry_overlap());
         s.by_object.insert(object, address);
         (address, id)
     };
@@ -1578,6 +1637,165 @@ mod geometry_index_tests {
                 }
             }
             assert_eq!(base.iter().collect::<Vec<_>>(), indexed.iter().collect::<Vec<_>>());
+        }
+    }
+}
+
+#[cfg(test)]
+mod geometry_overlap_tests {
+    use super::*;
+
+    // Use real Piece/State indexing and meeting paths without creating GPU
+    // resources. Production make/release call the same index/unindex helpers.
+    fn add(s: &mut State, address: u64, system: usize, used: usize, indexed: bool) {
+        s.next_id += 1;
+        let p = Piece {
+            id: s.next_id,
+            slot: 0,
+            offset: address,
+            len: (used as u64).max(1).next_multiple_of(UNIT),
+            system,
+            used,
+            object: address as usize,
+            bind: 0,
+            kind: Kind::Other,
+            written: false,
+            span: None,
+            #[cfg(feature = "diagnostics")]
+            bound: false,
+        };
+        assert!(s.pieces.insert(address, p).is_none());
+        s.index_piece(address, system, used, indexed);
+    }
+
+    fn remove(s: &mut State, address: u64, indexed: bool) {
+        if let Some(p) = s.pieces.remove(&address) {
+            s.unindex_piece(address, p.system, p.used, indexed);
+        }
+    }
+
+    fn check_buckets(base: &State, indexed: &State) {
+        assert_eq!(base.by_system.len(), indexed.by_system.len());
+        for (&part, original) in &base.by_system {
+            let bucket = &indexed.by_system[&part];
+            let mut want = original.addresses.clone();
+            let mut actual = bucket.addresses.clone();
+            want.sort_unstable();
+            actual.sort_unstable();
+            assert_eq!(actual, want);
+            assert!(!actual.is_empty());
+            for (i, address) in bucket.addresses.iter().enumerate() {
+                let p = &indexed.pieces[address];
+                assert_eq!(i < bucket.starts_len, part == p.system / REACH);
+                assert!(p.system / REACH <= part && part <= (p.system + p.used.max(1) - 1) / REACH);
+            }
+        }
+    }
+
+    fn check_query(base: &State, indexed: &State, a: usize, b: usize) {
+        // Independent oracle over the authoritative pieces, in address order.
+        let want: Vec<_> = base.pieces.iter()
+            .filter(|(_, p)| p.system < b && a < p.system + p.used.max(1))
+            .map(|(&address, _)| address).collect();
+        assert_eq!(base.meeting_with_index(a, b, false), want, "baseline {a:#x}..{b:#x}");
+        assert_eq!(indexed.meeting_with_index(a, b, true), want, "indexed {a:#x}..{b:#x}");
+    }
+
+    #[test]
+    fn geometry_overlap_prunes_crossing_memberships_and_preserves_boundaries() {
+        let (mut base, mut indexed) = (State::default(), State::default());
+        // Mix home/crossing inserts in deliberately nonascending GPU address
+        // order, including a one-byte zero-used piece and exact bucket ends.
+        for (address, system, used) in [
+            (0x500, REACH - 1, REACH * 256 + 1),
+            (0x300, REACH, 0),
+            (0x100, REACH * 2, REACH),
+            (0x400, REACH * 3 - 1, 1),
+            (0x200, REACH * 3, 2),
+        ] {
+            add(&mut base, address, system, used, false);
+            add(&mut indexed, address, system, used, true);
+        }
+        check_buckets(&base, &indexed);
+        for (a, b) in [
+            (REACH - 2, REACH - 1),
+            (REACH - 1, REACH),
+            (REACH, REACH + 1),
+            (REACH + 1, REACH * 2),
+            (REACH * 2, REACH * 3),
+            (REACH * 3 - 1, REACH * 3 + 1),
+            (REACH * 3, REACH * 3),
+            (REACH * 255, REACH * 257),
+            (0, REACH * 258),
+        ] {
+            check_query(&base, &indexed, a, b);
+        }
+        // A wide query still probes the occupied buckets, but only performs
+        // a candidate lookup for the long crossing piece once.
+        let first = REACH;
+        let last = REACH * 256;
+        let visited = |s: &State, enabled| {
+            (first / REACH..=(last - 1) / REACH).filter_map(|part| {
+                s.by_system.get(&part).map(|bucket| bucket.candidates(part == first / REACH, enabled).len())
+            }).sum::<usize>()
+        };
+        assert!(visited(&base, false) > 250);
+        assert_eq!(visited(&indexed, true), 5);
+
+        for address in [0x300, 0x500, 0x100, 0x400, 0x200] {
+            remove(&mut base, address, false);
+            remove(&mut indexed, address, true);
+            check_buckets(&base, &indexed);
+            check_query(&base, &indexed, 0, REACH * 258);
+        }
+        assert!(indexed.by_system.is_empty());
+        // Reuse a GPU address with a changed system range and new creation
+        // ID. It must not leave its previous home or crossing entries.
+        add(&mut base, 0x500, REACH * 5 + 2, 0, false);
+        add(&mut indexed, 0x500, REACH * 5 + 2, 0, true);
+        check_buckets(&base, &indexed);
+        check_query(&base, &indexed, REACH * 5 + 2, REACH * 5 + 3);
+        check_query(&base, &indexed, REACH * 5 + 3, REACH * 6);
+    }
+
+    #[test]
+    fn geometry_overlap_randomized_remove_remake_reuse_and_query() {
+        let (mut base, mut indexed) = (State::default(), State::default());
+        let mut seed = 0xb82f1da72u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed as usize
+        };
+        for step in 0..10_000 {
+            let address = ((next() % 96 + 1) as u64) * UNIT;
+            remove(&mut base, address, false);
+            remove(&mut indexed, address, true);
+            if step % 3 != 0 {
+                let system = (next() % 64) * REACH + if step % 4 == 0 { 0 } else { next() % REACH };
+                let used = match step % 7 {
+                    0 => 0,
+                    1 => 1,
+                    2 => REACH,
+                    3 => REACH * 3,
+                    _ => next() % (REACH * 12),
+                };
+                add(&mut base, address, system, used, false);
+                add(&mut indexed, address, system, used, true);
+            }
+            check_buckets(&base, &indexed);
+            for i in 0..4 {
+                let a = next() % (76 * REACH);
+                let b = match (step + i) % 6 {
+                    0 => a, // preserve even the original zero-range predicate
+                    1 => a.saturating_sub(1),
+                    2 => a + 1,
+                    3 => a.next_multiple_of(REACH) + REACH,
+                    _ => a + next() % (24 * REACH),
+                };
+                check_query(&base, &indexed, a, b);
+            }
         }
     }
 }

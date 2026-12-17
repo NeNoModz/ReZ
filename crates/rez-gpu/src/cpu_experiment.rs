@@ -69,6 +69,30 @@ pub(crate) fn geometry_index() -> bool {
     *ON.get_or_init(|| std::env::var("REZ_GEOMETRY_INDEX").is_ok_and(|v| v == "1"))
 }
 
+pub(crate) fn planner_index() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_PLANNER_INDEX").is_ok_and(|v| v == "1"))
+}
+
+pub(crate) fn relay_sparse() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_RELAY_SPARSE").is_ok_and(|v| v == "1"))
+}
+
+pub(crate) fn geometry_overlap() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_GEOMETRY_OVERLAP").is_ok_and(|v| v == "1"))
+}
+
+pub(crate) fn flight_snapshots() -> bool {
+    if cfg!(feature = "diagnostics") { return false; }
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("REZ_FLIGHT_SNAPSHOTS").is_ok_and(|v| v == "1"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

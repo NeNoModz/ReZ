@@ -5777,6 +5777,7 @@ struct Line {
     /// `written` by owner (`Shadow` pointer, or `0` for read-backs), joined
     /// per owner so an aliased `Shadow` refresh sees writes of other copies.
     by_copy: Vec<(usize, usize, usize)>,
+    range_cache: flight_ranges::Cache,
     /// Host lists in the flights.
     lists: usize,
     /// A settle has taken the line and is not done: a signal still goes
@@ -5801,6 +5802,12 @@ struct Line {
 // say) nearly every submission would wait; where they lie has not been
 // looked at in a run.
 
+impl Line {
+    fn capture_ranges(&mut self) -> flight_ranges::Capture {
+        self.range_cache.capture(&self.written, &self.by_copy, crate::cpu_experiment::flight_snapshots())
+    }
+}
+
 // SAFETY: D3D12 objects (free-threaded) and host lists nothing records
 // into; touched under the lock.
 unsafe impl Send for Line {}
@@ -5809,6 +5816,7 @@ static LINE: Mutex<Line> = Mutex::new(Line {
     line: Vec::new(),
     written: Vec::new(),
     by_copy: Vec::new(),
+    range_cache: flight_ranges::Cache::new(),
     lists: 0,
     settling: false,
     poke: false,
@@ -5906,10 +5914,8 @@ impl ReadSettle {
 
     fn begin(runs: &[&HostList]) -> Self {
         READ_SETTLES[1].fetch_add(Self::flying(), Ordering::Relaxed);
-        let (written, by_copy) = {
-            let line = line();
-            (line.written.clone(), line.by_copy.clone())
-        };
+        let capture = { line().capture_ranges() };
+        let (written, by_copy) = &*capture;
         let (mut before, mut total) = (None, 0u64);
         for list in runs {
             for step in &list.deferred().copies {
@@ -6279,8 +6285,8 @@ fn plan_card_order(runs: &[&HostList]) {
     }
     // The card copies go in a list of the card's own work.
     let card = CARD_WORK.lock().unwrap_or_else(|e| e.into_inner()).is_some();
-    let (written, by_copy, owners) = {
-        let line = line();
+    let (capture, owners) = {
+        let mut line = line();
         if line.written.is_empty() {
             return;
         }
@@ -6296,8 +6302,9 @@ fn plan_card_order(runs: &[&HostList]) {
                 }
             }
         }
-        (line.written.clone(), line.by_copy.clone(), owners)
+        (line.capture_ranges(), owners)
     };
+    let (written, by_copy) = &*capture;
     let any_written = |from: usize, to: usize| touches(&written, from, to);
     // The steps, one list after another: (list, step index, step address, kind,
     // the title bytes it touches, the copy pointer it names). Kinds: 0 copy
@@ -6355,6 +6362,35 @@ fn plan_card_order(runs: &[&HostList]) {
     if items.iter().any(|t| t.kind == 5) {
         return;
     }
+    // Build only on a hazardous query and only for larger submissions.
+    // Reports are replayed in original ordinal order; both copy source and
+    // destination intervals must be included before applying the old body.
+    let item_index = std::cell::OnceCell::new();
+    let owner_ranges = std::cell::OnceCell::new();
+    let item_candidates = |a, b| {
+        let index = item_index.get_or_init(|| {
+            if !crate::cpu_experiment::planner_index() || items.len() < 64 { return None; }
+            let mut ranges = Vec::with_capacity(items.len());
+            for (i, u) in items.iter().enumerate() {
+                ranges.push((u.from, u.to, i));
+                if u.kind == 0 {
+                    // Overflow takes the baseline path; do not introduce an
+                    // eager arithmetic failure for an unvisited source.
+                    let end = u.src.checked_add(u.to.checked_sub(u.from)?)?;
+                    ranges.push((u.src, end, i));
+                }
+            }
+            Some(range_index::Index::new(ranges))
+        });
+        range_index::candidates(index.as_ref(), items.len(), a, b)
+    };
+    let owner_candidates = |a, b| {
+        let index = owner_ranges.get_or_init(|| {
+            (crate::cpu_experiment::planner_index() && by_copy.len() >= 64)
+                .then(|| range_index::Index::new(by_copy.iter().enumerate().map(|(i, &(_, a, b))| (a, b, i))))
+        });
+        range_index::candidates(index.as_ref(), by_copy.len(), a, b)
+    };
     if fill_late() {
         let met = items.iter().filter(|t| t.kind == 1 && any_written(t.from, t.to)).count();
         FILL_LATE[3].fetch_add(met as u64, Ordering::Relaxed);
@@ -6419,7 +6455,10 @@ fn plan_card_order(runs: &[&HostList]) {
                     if !usable(&source, src, len) || !usable(&dest, dst, len) || key(&source) == key(&dest) {
                         return Err("the fed heap's copy, too short, or the same copy");
                     }
-                    if by_copy.iter().any(|&(o, a, b)| a < src + len && src < b && o != key(&source)) {
+                    if owner_candidates(src, src + len).any(|i| {
+                        let (o, a, b) = by_copy[i];
+                        a < src + len && src < b && o != key(&source)
+                    }) {
                         return Err("another copy's shaders write its source");
                     }
                     // The other steps over the destination's bytes. One before
@@ -6432,7 +6471,8 @@ fn plan_card_order(runs: &[&HostList]) {
                     // after it that reads them, and anything that writes
                     // them, keeps the settle.
                     let mut extra: Vec<(Arc<crate::shadow::Shadow>, usize, usize)> = Vec::new();
-                    for (m, u) in items.iter().enumerate() {
+                    for m in item_candidates(dst, dst + len) {
+                        let u = &items[m];
                         if m == n {
                             continue;
                         }
@@ -6516,12 +6556,17 @@ fn plan_card_order(runs: &[&HostList]) {
                     // CPU writes nothing there that the card copy wrote.
                     let mut pieces = Vec::new();
                     let mut sources = Vec::new();
-                    for &(o, a, b) in by_copy.iter().filter(|&&(o, a, b)| o != mine && a < to && from < b) {
+                    for owner_at in owner_candidates(from, to) {
+                        let (o, a, b) = by_copy[owner_at];
+                        if !(o != mine && a < to && from < b) { continue; }
                         let (a, b) = (a.max(from), b.min(to));
                         if o == 0 {
                             return Err("a read-back writes those bytes");
                         }
-                        if by_copy.iter().any(|&(p, c, d)| p != o && c < b && a < d) {
+                        if owner_candidates(a, b).any(|i| {
+                            let (p, c, d) = by_copy[i];
+                            p != o && c < b && a < d
+                        }) {
                             return Err("two copies' shaders write the same bytes");
                         }
                         let source = owners.iter().find(|w| w.0 == o).map(|w| w.1.clone()).ok_or("the writing flight is being landed")?;
@@ -6749,13 +6794,12 @@ fn flying() -> bool {
 /// read or write it anywhere; what the flights write is not there yet.
 fn late_blocked(runs: &[&HostList]) -> Option<usize> {
     let _zone = rez_tracy::zone!("late_blocked");
-    let (written, by_copy) = {
-        let line = line();
-        if line.written.is_empty() {
-            return None;
-        }
-        (line.written.clone(), line.by_copy.clone())
+    let capture = {
+        let mut line = line();
+        if line.written.is_empty() { return None; }
+        line.capture_ranges()
     };
+    let (written, by_copy) = &*capture;
     blocked_by(&written, &by_copy, runs, true)
 }
 
@@ -10056,7 +10100,7 @@ impl Host {
             let differs = unsafe { std::slice::from_raw_parts(differs as *const u32, dwords) };
             let mut seen = std::collections::HashSet::new();
             for plan in plans {
-                let flags: Vec<(usize, u32, bool)> = plan
+                let flags = || plan
                     .ranges
                     .iter()
                     .flat_map(|r| {
@@ -10064,13 +10108,18 @@ impl Host {
                             let flagged = !r.compared || differs.get((r.at + p) as usize).is_none_or(|&d| d != 0);
                             (std::sync::Arc::as_ptr(&r.shadow) as usize, r.span.first + p, flagged)
                         })
-                    })
-                    .collect();
-                let fetched = flagged_pieces(&flags);
+                    });
+                let sparse = crate::cpu_experiment::relay_sparse()
+                    .then(|| relay_sparse::Pieces::new(flags().filter_map(|(c,p,on)| on.then_some((c,p)))));
+                let fetched = if sparse.is_some() { Default::default() }
+                    else { flagged_pieces(&flags().collect::<Vec<_>>()) };
                 for r in &plan.ranges {
                     let copy = std::sync::Arc::as_ptr(&r.shadow) as usize;
-                    for p in 0..r.span.pieces {
-                        if !fetched.contains(&(copy, r.span.first + p)) {
+                    let offsets = sparse.as_ref().map_or_else(
+                        || relay_sparse::Offsets::All(0..r.span.pieces),
+                        |index| index.offsets(copy, r.span.first, r.span.pieces));
+                    for p in offsets {
+                        if sparse.is_none() && !fetched.contains(&(copy, r.span.first + p)) {
                             continue;
                         }
                         let (lo, hi) = r.shadow.card_piece(&r.span, p);
@@ -10292,16 +10341,24 @@ impl Host {
                             }
                             tickets.insert((copy, r.span.first + p), entry);
                         }
-                        flags.push((copy, r.span.first + p, flag != 0));
+                        let piece = r.span.first + p;
+                        if !crate::cpu_experiment::relay_sparse() {
+                            flags.push((copy, piece, flag != 0));
+                        }
                     }
                 }
-                let fetched = flagged_pieces(&flags);
+                let sparse = crate::cpu_experiment::relay_sparse()
+                    .then(|| relay_sparse::Pieces::new(tickets.keys().copied()));
+                let fetched = if sparse.is_some() { Default::default() } else { flagged_pieces(&flags) };
                 let mut seen = std::collections::HashSet::new();
                 for r in &plan.ranges {
                     let copy = Arc::as_ptr(&r.shadow) as usize;
-                    for p in 0..r.span.pieces {
+                    let offsets = sparse.as_ref().map_or_else(
+                        || relay_sparse::Offsets::All(0..r.span.pieces),
+                        |index| index.offsets(copy, r.span.first, r.span.pieces));
+                    for p in offsets {
                         let piece = r.span.first + p;
-                        if !fetched.contains(&(copy, piece)) {
+                        if sparse.is_none() && !fetched.contains(&(copy, piece)) {
                             continue;
                         }
                         let (lo, hi) = r.shadow.card_piece(&r.span, p);
@@ -10457,6 +10514,7 @@ impl Host {
                 line: items,
                 written,
                 by_copy,
+                range_cache,
                 lists,
                 settling,
                 poke,
@@ -10496,6 +10554,7 @@ impl Host {
             join_ranges(written, ranges);
             join_copy_ranges(by_copy, copy_ranges);
             in_air_changed(written, by_copy);
+            range_cache.invalidate();
             *settling = false;
             // What queues hold is looked at by the helper thread (it takes
             // locks a waiter may hold); the landed lists are reset by the
@@ -11143,7 +11202,7 @@ impl Host {
         };
         let most = {
             let mut line = line();
-            let Line { line: items, written, by_copy, lists: flying, .. } = &mut *line;
+            let Line { line: items, written, by_copy, range_cache, lists: flying, .. } = &mut *line;
             join_ranges(
                 written,
                 sent.back
@@ -11164,6 +11223,7 @@ impl Host {
                     .chain(closed_in_line(&sent.closed)),
             );
             in_air_changed(written, by_copy);
+            range_cache.invalidate();
             *flying += order.len();
             items.push(Late::Run(Flight {
                 number: sent.number,
@@ -11254,7 +11314,7 @@ impl Host {
         let number = sent.number;
         {
             let mut line = line();
-            let Line { line: items, written, by_copy, lists: flying, .. } = &mut *line;
+            let Line { line: items, written, by_copy, range_cache, lists: flying, .. } = &mut *line;
             join_ranges(
                 written,
                 sent.back
@@ -11275,6 +11335,7 @@ impl Host {
                     .chain(closed_in_line(&sent.closed)),
             );
             in_air_changed(written, by_copy);
+            range_cache.invalidate();
             *flying += 1;
             items.push(Late::Run(Flight {
                 number,
@@ -19343,3 +19404,10 @@ fn barycentrics_are_emulated_where_missing_or_asked() {
 #[cfg(test)]
 #[path = "host/flight_metadata_tests.rs"]
 mod flight_metadata_tests;
+
+#[path = "host/range_index.rs"]
+mod range_index;
+#[path = "host/relay_sparse.rs"]
+mod relay_sparse;
+#[path = "host/flight_ranges.rs"]
+mod flight_ranges;
