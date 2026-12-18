@@ -9,6 +9,7 @@ permissions:
   actions: read
 jobs:
   package:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[launcher-repair]')
     runs-on: windows-2025
     timeout-minutes: 120
     steps:

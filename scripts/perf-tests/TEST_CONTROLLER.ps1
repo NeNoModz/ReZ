@@ -7,6 +7,7 @@ foreach($key in $keys){$saved[$key]=[Environment]::GetEnvironmentVariable($key,'
 try{
     New-Item -ItemType Directory -Force "$root/perf-tests","$root/scripts","$root/shader-replace-amd" | Out-Null
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'START_TEST.ps1') -Destination "$root/perf-tests/START_TEST.ps1"
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'BOOTSTRAP.ps1') -Destination "$root/perf-tests/BOOTSTRAP.ps1"
     [IO.File]::WriteAllText("$root/rez-engine.exe",'fixture-engine')
     [IO.File]::WriteAllText("$root/shader-replace-amd/base.dxil",'core')
     foreach($mode in 'triangle','vector','probes','all'){
@@ -28,7 +29,14 @@ $ErrorActionPreference='Stop'
     foreach($key in $keys){[Environment]::SetEnvironmentVariable($key,'before','Process')}
     & "$root/perf-tests/START_TEST.ps1" -ValidateOnly
     foreach($mode in 'core','packed','fused','triangle','vector','probes','all'){
-        & "$root/perf-tests/START_TEST.ps1" -Mode $mode
+        if($mode -eq 'all'){
+            $pathBefore=$env:PATH
+            try{
+                $env:PATH="$env:SystemRoot\System32;$env:SystemRoot"
+                & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$root/perf-tests/BOOTSTRAP.ps1" -Mode $mode
+                if($LASTEXITCODE){throw 'Windows PowerShell bootstrap failed without pwsh on PATH'}
+            }finally{$env:PATH=$pathBefore}
+        }else{& "$root/perf-tests/START_TEST.ps1" -Mode $mode}
         $got=Get-Content -LiteralPath "$root/captured.json" -Raw | ConvertFrom-Json
         $packed=if($mode -in 'packed','all'){'hash'}else{'off'}
         $fused=if($mode -in 'fused','all'){'1'}else{'0'}
@@ -44,7 +52,7 @@ $ErrorActionPreference='Stop'
     $rejected=$false
     try{& "$root/perf-tests/START_TEST.ps1" -ValidateOnly}catch{$rejected=$_.Exception.Message -like '*checksum mismatch*'}
     if(!$rejected){throw 'Mismatched engine was accepted'}
-    Write-Output 'COMBINED_CONTROLLER_OK 7 modes, child flags, overlays, environment restoration, path punctuation, preserved switches and checksum rejection'
+    Write-Output 'COMBINED_CONTROLLER_OK 7 modes, child flags, overlays, environment restoration, path punctuation, preserved switches, checksum rejection and Windows PowerShell bootstrap with pwsh absent from PATH'
 }finally{
     foreach($key in $keys){[Environment]::SetEnvironmentVariable($key,$saved[$key],'Process')}
     if(Test-Path -LiteralPath $root){Remove-Item -LiteralPath $root -Recurse -Force}

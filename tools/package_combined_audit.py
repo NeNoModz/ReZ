@@ -27,6 +27,12 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def test_command(mode):
+    return ('@echo off\r\nsetlocal EnableExtensions DisableDelayedExpansion\r\n'
+            f'"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0perf-tests\\BOOTSTRAP.ps1" -Mode {mode}\r\n'
+            'if errorlevel 1 pause\r\n').encode('ascii')
+
+
 def run(*args):
     subprocess.run([sys.executable, *map(str, args)], cwd=ROOT, check=True)
 
@@ -105,14 +111,12 @@ def main():
     counts['all'] = len(list(all_folder.rglob('*.dxil')))
     tests = package / 'perf-tests'
     shutil.copy2(ROOT / 'scripts/perf-tests/START_TEST.ps1', tests / 'START_TEST.ps1')
+    shutil.copy2(ROOT / 'scripts/perf-tests/BOOTSTRAP.ps1', tests / 'BOOTSTRAP.ps1')
     shutil.copy2(ROOT / 'docs/COMBINED_TEST_GUIDE.md', package / 'READ_ME_FIRST.md')
     for name in ['LICENSE', 'NOTICE.md']:
         shutil.copy2(ROOT / name, tests / name)
     for name, mode in MODES.items():
-        command = ('@echo off\r\nsetlocal EnableExtensions DisableDelayedExpansion\r\n'
-                   f'pwsh.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0perf-tests\\START_TEST.ps1" -Mode {mode}\r\n'
-                   'if errorlevel 1 pause\r\n')
-        (package / name).write_bytes(command.encode('ascii'))
+        (package / name).write_bytes(test_command(mode))
     files = []
     for file in sorted(package.rglob('*')):
         if file.is_file() and file.name != 'READ_ME_FIRST.md':

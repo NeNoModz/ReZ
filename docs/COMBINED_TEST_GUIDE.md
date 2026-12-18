@@ -2,6 +2,8 @@
 
 This is an AMD update for an existing REZ package, not a standalone installation. It includes the optimized engine, its matching AMD shader pack, the earlier RT shader experiments, and the latest probe histogram experiment. Existing game files, launcher, runtime DLLs, XeSS/FSR files and mod-menu files are reused.
 
+PowerShell 7 is required. If missing, run `winget install --id Microsoft.PowerShell --source winget` in Command Prompt, then close the terminal completely and reopen it. The test buttons also find standard PowerShell 7 installations outside PATH and pass the correct path to the existing play scripts.
+
 1. Close the game. Copy your existing REZ renderer folder to a short path such as `C:\REZ-Test`. Keep the original renderer folder untouched. The game installation itself does not need copying.
 2. Extract this update into `C:\REZ-Test`, replacing the engine and AMD shaders in that copy. Keep the existing `PLAY.cmd`, launcher and runtime folders there.
 3. Start `TEST_0_CORE_ONLY.cmd` for the updated core with optional experiments off. Start `TEST_6_ALL.cmd` to try every experiment in this pack together. The other buttons isolate one optional experiment at a time.

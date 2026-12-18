@@ -53,6 +53,7 @@ try{
     Remove-Item env:REZ_GPU_TIMING -ErrorAction SilentlyContinue
     Write-Output "REZ test: $Mode | engine $($manifest.engineCommit) | packed=$env:REZ_RT_INSTANCE_LOOKUP | fused=$env:REZ_CARD_FUSED"
     & (Join-Path $root 'PLAY.cmd')
+    if($LASTEXITCODE -ne 0){throw "The game or play script exited with code $LASTEXITCODE. See the preceding message."}
 }finally{
     foreach($key in $keys){[Environment]::SetEnvironmentVariable($key,$previous[$key],'Process')}
 }
