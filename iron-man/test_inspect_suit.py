@@ -3,6 +3,7 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 from inspect_suit import inspect
 
 
@@ -63,6 +64,33 @@ class IntakeTests(unittest.TestCase):
     def test_binary_bounds_rejected(self):
         self.doc["buffers"] = [{"byteLength": 128}]; self.write()
         with self.assertRaises(ValueError): inspect(self.path)
+
+    def test_large_embedded_assets_are_streamed_and_source_is_identified(self):
+        self.doc["asset"]["extras"] = {"title": "Iron-Man Mark 85 | Rigged", "author": "Artist",
+                                        "license": "CC-BY-4.0", "source": "https://example.org/model"}
+        body = json.dumps(self.doc).encode()
+        body += b" " * (-len(body) % 4)
+        length = 130 << 20  # Larger than the old 128 MiB limit; sparse test file.
+        size = 28 + len(body) + length
+        with self.path.open("wb") as stream:
+            stream.write(struct.pack("<4sIIII", b"glTF", 2, size, len(body), 0x4E4F534A))
+            stream.write(body)
+            stream.write(struct.pack("<I4s", length, b"BIN\x00"))
+            stream.seek(length - 1, 1); stream.write(b"\x00")
+        with patch.object(Path, "read_bytes", side_effect=AssertionError("Whole-model read")):
+            report = inspect(self.path)
+        self.assertEqual(report["bytes"], size)
+        self.assertEqual(report["asset_title"], "Iron-Man Mark 85 | Rigged")
+        self.assertEqual(report["provenance"]["author"], "Artist")
+        self.assertEqual(report["joint_names"], ["Chest", "Faceplate"])
+        self.assertFalse(report["game_ready"])
+
+    def test_duplicate_binary_chunks_rejected(self):
+        self.write()
+        raw = self.path.read_bytes() + struct.pack("<I4sI", 4, b"BIN\x00", 0) * 2
+        raw = raw[:8] + struct.pack("<I", len(raw)) + raw[12:]
+        self.path.write_bytes(raw)
+        with self.assertRaisesRegex(ValueError, "Duplicate"): inspect(self.path)
 
 
 if __name__ == "__main__":

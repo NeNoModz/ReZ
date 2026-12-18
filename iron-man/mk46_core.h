@@ -1,4 +1,4 @@
-// REZ Mark XLVI gameplay controller. Engine independent; no game hooks here.
+// REZ Iron Man gameplay controller (original Mark XLVI filename). No game hooks here.
 // Asset/rig readiness is mandatory: an ordinary character cannot enter suit mode.
 #pragma once
 #include <algorithm>

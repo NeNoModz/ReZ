@@ -1,4 +1,4 @@
-"""Read-only Mark XLVI asset intake. Reports missing rig/material/faceplate work.
+"""Read-only suit asset intake. Reports missing rig/material/faceplate work.
 
 This inspects a legitimately downloaded GLB/glTF. It neither downloads viewer
 geometry nor treats a textured preview as an installable GTA model.
@@ -10,39 +10,58 @@ import math
 from pathlib import Path
 import struct
 
-MAX_BYTES = 128 << 20
+MAX_BYTES = 512 << 20
+MAX_JSON = 16 << 20
+
+
+def read_document(path):
+    """Read bounded JSON, seek over textures/geometry, and hash in small chunks."""
+    size = path.stat().st_size
+    if size > MAX_BYTES:
+        raise ValueError("Model exceeds the 512 MiB intake limit")
+    with path.open("rb") as stream:
+        header = stream.read(12)
+        binary_size = None
+        if header[:4] == b"glTF":
+            if len(header) != 12:
+                raise ValueError("Truncated GLB header")
+            _, version, expected = struct.unpack("<4sII", header)
+            if version != 2 or expected != size:
+                raise ValueError("Expected a complete GLB 2 file")
+            document, binary_size, at, have_binary = None, 0, 12, False
+            while at < size:
+                chunk = stream.read(8)
+                if len(chunk) != 8:
+                    raise ValueError("Truncated GLB chunk header")
+                length, kind = struct.unpack("<I4s", chunk)
+                if length % 4 or at + 8 + length > size:
+                    raise ValueError("Invalid GLB chunk length")
+                if kind == b"JSON":
+                    if document is not None or at != 12 or length > MAX_JSON:
+                        raise ValueError("GLB must start with one bounded JSON chunk")
+                    document = json.loads(stream.read(length).decode("utf-8"))
+                else:
+                    if kind == b"BIN\x00":
+                        if have_binary:
+                            raise ValueError("Duplicate GLB binary chunk")
+                        have_binary, binary_size = True, length
+                    stream.seek(length, 1)
+                at += 8 + length
+            if document is None:
+                raise ValueError("Missing GLB JSON")
+        else:
+            if size > MAX_JSON:
+                raise ValueError("glTF JSON exceeds the 16 MiB intake limit")
+            stream.seek(0)
+            document = json.load(stream)
+        stream.seek(0)
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    return document, binary_size, size, digest
 
 
 def inspect(path):
     path = Path(path)
-    if path.stat().st_size > MAX_BYTES:
-        raise ValueError("Model exceeds the 128 MiB intake limit")
-    raw = path.read_bytes()
-    if raw[:4] == b"glTF":
-        if len(raw) < 20:
-            raise ValueError("Truncated GLB header")
-        _, version, size = struct.unpack_from("<4sII", raw)
-        if version != 2 or size != len(raw):
-            raise ValueError("Expected a complete GLB 2 file")
-        at, document, binary_size = 12, None, 0
-        while at < len(raw):
-            if at + 8 > len(raw):
-                raise ValueError("Truncated GLB chunk header")
-            length, kind = struct.unpack_from("<I4s", raw, at)
-            if length % 4 or at + 8 + length > len(raw):
-                raise ValueError("Invalid GLB chunk length")
-            body = raw[at + 8:at + 8 + length]
-            if kind == b"JSON":
-                if document is not None or at != 12:
-                    raise ValueError("GLB must start with one JSON chunk")
-                document = json.loads(body.decode("utf-8"))
-            elif kind == b"BIN\x00":
-                binary_size += length
-            at += 8 + length
-        if document is None:
-            raise ValueError("Missing GLB JSON")
-    else:
-        document, binary_size = json.loads(raw.decode("utf-8")), None
+    document, binary_size, size, digest = read_document(path)
     if document.get("asset", {}).get("version") != "2.0":
         raise ValueError("Expected glTF 2.0")
     nodes = document.get("nodes", [])
@@ -132,10 +151,14 @@ def inspect(path):
         blockers.append("No separately named moving faceplate; inspect and separate/rig the mask")
     if not materials:
         blockers.append("No materials")
+    extras = document.get("asset", {}).get("extras", {})
     return {
-        "file": path.name, "sha256": hashlib.sha256(raw).hexdigest(),
-        "target": "Iron Man Mark XLVI (Civil War)", "mesh_count": mesh_count,
+        "file": path.name, "sha256": digest, "bytes": size,
+        "asset_title": extras.get("title", path.stem),
+        "provenance": {k: extras[k] for k in ("author", "license", "source") if k in extras},
+        "mesh_count": mesh_count,
         "triangles": triangles, "joints": len(joints), "weighted_primitives": skinned,
+        "joint_names": [names[index] for index in sorted(joints)],
         "animations": len(document.get("animations", [])), "faceplate_candidates": faceplates,
         "materials": [m.get("name", "unnamed") for m in materials],
         "external_assets": external, "preparation_needed": blockers,

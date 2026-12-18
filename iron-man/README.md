@@ -1,63 +1,109 @@
-# REZ Iron Man — Mark XLVI
+# REZ Iron Man — Mark 85 working asset
 
-Target selected by the user: the Civil War Mark XLVI, mechanical armour.
-This branch is development source, **not an installable Iron Man mod**.
-The Spotify package and released menu are unchanged by these files.
+The user supplied a rigged Endgame Mark 85 after initially selecting Civil War's
+Mark XLVI. Current asset work uses that supplied Mark 85. The shared controller
+still has its original `mk46_core.h` filename and namespace.
+
+**Development source and a Blender/glTF asset checkpoint, not an installable
+Iron Man mod.** No game-validated flight, weapons or FPS result is claimed.
+The released menu/radio packages are separate from this development work.
 
 ## Implemented and checked
 
-- Engine-independent C++ controller for suit deployment, hover/cruise/boost,
-  controlled landing, faceplate timing, repulsor cooldown, charged unibeam,
-  reactor/thermal state, and restoration requests on loss of the player/rig.
-- Mandatory asset and rig gates: without both, no suit mode or weapon event.
-- Velocity easing that stays consistent across frame rates; invalid inputs,
-  paused frames and frame stalls cannot make unbounded impulses or attacks.
-- A read-only GLB/glTF intake script that reports meshes, weighted primitives,
-  joints, named faceplate candidates, materials, textures and preparation gaps.
-  It always reports `game_ready: false`: a Blender model is not a game resource.
+- Shared engine-independent controller: suit deployment, hover/cruise/boost,
+  controlled landing, mask timing, repulsor cooldown, charged unibeam,
+  reactor/thermal state and restoration requests on loss of player/rig.
+- Asset and rig gates: an ordinary character cannot enter suit mode merely
+  because the controller is present. Tuning remains provisional.
+- Streaming GLB intake now accepts the user's 186,719,740-byte model without
+  loading the entire binary/embedded textures into the JSON parser. It records
+  actual asset title, attribution, SHA-256 and joint names. Eleven checks cover
+  the intake, including a sparse 130 MiB binary and duplicate chunk rejection.
+- A reproducible Blender 4.3.2 preparation recipe for the exact supplied model.
+  It retains the original 66 joints, adds an independent faceplate bone and
+  binds five named effect origins to palms, chest and boot soles.
+- The checked working copy has **160,245 triangles**, reduced from the source's
+  639,859. Blender discards six degenerate source triangles on import. Thirteen
+  4K textures become 2K in this copy; all original materials are retained. This
+  is an asset budget reduction, not proof of equal visual quality or FPS gain.
+- Four authored development clips: hover, streamline cruise pose, repulsor aim,
+  and a faceplate motion prototype. Cruise needs whole-body orientation from the
+  future game adapter. The mask hinge demonstrates independent articulation;
+  it is not represented as finished Mark 85 nanotech deployment or a finished
+  helmet interior/under-mask face.
+- Actual exported binary validation checks inverse binds, every vertex's
+  weights and bone indices, triangle bounds, animation key movement and sockets.
+  The working export checks 150,797 vertices, 67 joints and all four clips.
+- The imported glTF has a non-zero default Hips pose. Preparation preserves it
+  and converts the mask pivot from posed coordinates into bone rest coordinates;
+  clearing every bone to identity incorrectly shifts the suit by about a metre.
+  Metric fit is provisionally 2 m with feet on the ground, pending game fitting.
 
-These are controller events/math, not game-validated flight or weapons. Reactor
-numbers and speeds are provisional gameplay tuning, not claims about movie canon.
+The original uploaded GLB is read-only and remains unchanged. Source SHA-256:
+`56c8e2be80c8ecc1216afd83858d82c92824bc14bf023685b1a8baaf15afc017`.
+Generated assets are retained privately as development checkpoints, not in Git.
 
-## Asset and game integration still required
+## Model attribution
 
-The full feature needs the actual licensed Mark XLVI mesh/textures, a checked
-game skeleton and pivots, moving faceplate and segmented armour or compatible
-skinning, flight/landing poses, effects anchored to palms/boots/chest, collision
-handling, aim/impact logic, sound, HUD and a game adapter. None is represented
-as working merely because the controller tests pass.
+Rigged/retextured source: **9A Films / Nihar Arora**, *Iron-Man Mark 85 | Rigged*:
+https://sketchfab.com/3d-models/iron-man-mark-85-rigged-dde1085c464d4f8da259fe6669ae4dd2
+The source listing credits the original model by **LLIypuk**; that original
+listing credits modeling by **Harlow fx**:
+https://sketchfab.com/3d-models/iron-man-mark-85-8da781aa74024366844b36444c650d69
+Both listings specify CC Attribution; the supplied GLB records CC BY 4.0.
+https://creativecommons.org/licenses/by/4.0/
+Changes and attribution are recorded beside each generated working asset.
 
-Candidate source: **Iron Man mark 46**, jamesmiller, CC BY 4.0:
+The earlier Mark XLVI candidate was not downloaded:
 https://sketchfab.com/3d-models/iron-man-mark-46-ac34a9dfbd5347d0814bff7793a8310b
-The live official download requires Sketchfab sign-in. The model has not been
-downloaded, inspected, rigged or redistributed. Its page's licence is recorded
-for attribution once it is actually used; the actual downloaded contents must
-be inspected before deciding whether it is suitable. No preview geometry is scraped.
+It is not a dependency of this supplied-model workflow. No Sketchfab account
+sign-in is required to work on the user's uploaded file.
 
-The checked toolchain offers a promising addon route:
+## Native game integration still required
 
-- `vicerpf` commit `d696151def7271219c0ada5e55b4aeda8bc70b55` allows writing
-  edited positions/normals/UVs back on the existing topology and skeleton.
-  `fit` can place new triangle geometry in a donor **static prop**, within its
-  available independent-triangle budget. It does not import an arbitrary new
-  skinned character, material or skeleton. Lower LODs/culling need separate work.
-- `vicerpf-modloader` commit `5478185b6e320e2b6ce15664bc80a97a20f19008`
-  documents newly added loose streamed models plus `.ztyp` archetypes. This
-  could register separate armour pieces with new names, retaining the world's
-  original props. An in-game run under larp is reported upstream; REZ is untested.
-- The existing menu has checked entity attachments, bone access and particles,
-  but the Iron Man adapter still needs its own asset/pose/game checks. Standard
-  noclip alone does not satisfy this request and will not be relabelled as Iron Man.
+The game needs its own skeleton/bind reference and a real native asset path;
+placing a `.glb` in `mods` does not install the armour.
 
-Game donor resources and the target rig must come from the user's own install;
-no proprietary game files are in this branch. Addon registration, visuals,
-animation and performance must be checked in the actual game before delivery.
+`EXPORT_GAME_REFERENCES.cmd` uses Windows PowerShell **5.1**, obtains the
+SHA-256-pinned official `vicerpf` 0.6.0 Windows x64 reader, and exports the named
+male/female humanoid base fragments plus up to three static donor references
+from the user's own game. Its permitted operations are catalogue/find/convert/
+read, with output in a new helper folder. No repack/install/loader command runs.
+The generated private reference ZIP contains no game EXE, save or credentials.
+The bootstrap is checked on Windows; reading a real game remains a user run.
 
-## Local checks
+The inspected upstream toolchain offers a possible addon route, not a finished
+arbitrary-character importer:
+
+- `vicerpf` 0.6.0 is pinned at `8577dd196c24e49135ab8790611a69ed57ecb6da`.
+  Existing-model edits keep topology and skeleton. `fit` can put new triangles
+  into a donor **static prop** within its independent-triangle budget; it cannot
+  directly import this arbitrary skinned character/material/skeleton. Existing
+  lower LODs and donor collision/culling need separate work.
+- Animation import supports editing a native clip's existing bones/frames.
+- `vicerpf-modloader` at `5478185b6e320e2b6ce15664bc80a97a20f19008`
+  documents registering new loose streamed models plus `.ztyp` archetypes.
+  Separate bone-attached armour with new names could avoid replacing world
+  props. The upstream reports in-game addon tests; this path is untested in REZ.
+- The menu has entity attachment, guarded bone access and particle helpers.
+  Iron Man still needs native armour conversion/registration, retargeting and
+  pose playback, collision-aware flight, anchored effects, aim/impact logic,
+  sound, HUD, menu integration and an actual game/performance check.
+
+Standard noclip and a model rendered over the backbuffer do not satisfy these
+native armour/physics requirements. No renderer, shaders, FSR/XeSS or frame
+pacing is changed by the asset preparation or reference reader.
+
+## Local checks and preparation
 
 ```
-g++ -std=c++17 -Wall -Wextra -Werror -pedantic iron-man/check_core.cpp -o /tmp/mk46-check
-/tmp/mk46-check
+g++ -std=c++17 -Wall -Wextra -Werror -pedantic iron-man/check_core.cpp -o /tmp/ironman-check
+/tmp/ironman-check
 python -m unittest discover -s iron-man -p 'test_*.py' -v
-python iron-man/inspect_suit.py path/to/legitimately-downloaded-suit.glb
+blender -b --factory-startup --python iron-man/prepare_mk85.py -- --input supplied.glb --output fresh-working-folder --preview
+python iron-man/check_prepared.py fresh-working-folder/REZ-Mark85-Working.glb
+blender -b --factory-startup --python iron-man/check_blender_asset.py -- fresh-working-folder/REZ-Mark85-Working.glb
 ```
+
+The preparation script requires a fresh output directory. It reports
+`game_ready: false` even after all Blender/glTF checks pass.
