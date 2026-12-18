@@ -3930,9 +3930,11 @@ struct CardWork {
 
 /// What the fetch inside flights needs ([`inflight_fetch`], [`CARD_FETCH`]).
 struct CardInflight {
+    // Fixed at creation. Never switch ticket counters while plans are live.
+    fused: Option<card_fused::Pass>,
     root: ID3D12RootSignature,
     pso: ID3D12PipelineState,
-    /// PC memory, mapped (buffer, mapping, bytes): dword 0 the counter of
+    /// PC memory, mapped (buffer, mapping, bytes): dword 0 the legacy counter of
     /// tickets, then one dword per dword of `CardWork::differs`, the entry
     /// of that piece.
     table: (ID3D12Resource, usize, u64),
@@ -4281,7 +4283,17 @@ cbuffer Span : register(b0) {
     uint pieces;
     uint out_at;
     uint compare;
+#ifdef REZ_CARD_FUSED
+    uint landed;
+    uint slots;
+#endif
 };
+#ifdef REZ_CARD_FUSED
+RWStructuredBuffer<uint> table : register(u2);
+RWStructuredBuffer<uint> fetched : register(u3);
+RWStructuredBuffer<uint> counter : register(u4);
+groupshared uint ticket;
+#endif
 StructuredBuffer<uint> now : register(t0);
 RWStructuredBuffer<uint> hashes : register(u0);
 RWStructuredBuffer<uint> differs : register(u1);
@@ -4310,6 +4322,51 @@ void main(uint3 group : SV_GroupID, uint t : SV_GroupIndex) {
     h ^= h >> 16;
     part[t] = h;
     GroupMemoryBarrierWithGroupSync();
+#ifdef REZ_CARD_FUSED
+    // Addition in each uint component wraps modulo 2^32. Reduce eight
+    // columns independently and let lane zero sum their eight totals.
+    if (t < 8u) {
+        uint4 column = part[t];
+        [unroll]
+        for (uint i = 8u; i < 64u; i += 8u) column += part[t + i];
+        part[t] = column;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (t == 0u) {
+        uint4 sum = part[0];
+        [unroll]
+        for (uint i = 1u; i < 8u; ++i) sum += part[i];
+        uint hw = piece * 4u;
+        uint4 old = uint4(hashes[hw], hashes[hw + 1u], hashes[hw + 2u], hashes[hw + 3u]);
+        hashes[hw] = sum.x;
+        hashes[hw + 1u] = sum.y;
+        hashes[hw + 2u] = sum.z;
+        hashes[hw + 3u] = sum.w;
+        bool changed = any(sum != old);
+        uint index = out_at / 4u + group.x;
+        differs[index] = changed ? 1u : 0u;
+        uint entry = 0xffffffffu;
+        if (changed) {
+            InterlockedAdd(counter[0], 1u, entry);
+        }
+        table[1u + index] = entry;
+        ticket = entry;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    uint k = ticket;
+    if (k != 0xffffffffu && (k - landed) < slots) {
+        uint into = (k % slots) * SLOT_WORDS;
+        [loop]
+        for (uint at = lo + t * 16u; at < hi; at += 1024u) {
+            uint w = at / 4u;
+            uint d = into + (at - lo) / 4u;
+            fetched[d] = now[w];
+            fetched[d + 1u] = now[w + 1u];
+            fetched[d + 2u] = now[w + 2u];
+            fetched[d + 3u] = now[w + 3u];
+        }
+    }
+#else
     if (t != 0u || group.x >= pieces) return;
     uint4 all = uint4(0u, 0u, 0u, 0u);
     [loop]
@@ -4332,6 +4389,7 @@ void main(uint3 group : SV_GroupID, uint t : SV_GroupIndex) {
         hashes[hw + 2u] = all.z;
         hashes[hw + 3u] = all.w;
     }
+#endif
 }
 "#;
 
@@ -4596,6 +4654,8 @@ impl CardCompares {
         Some(at)
     }
 }
+
+mod card_fused;
 
 #[cfg(test)]
 mod card_compare_tests;
@@ -9397,6 +9457,7 @@ impl Host {
                     ..Default::default()
                 })?;
                 Ok(CardInflight {
+                    fused: card_fused::Pass::optional(self),
                     root,
                     pso,
                     table: (table, table_data as usize, 4 + results),
@@ -9765,11 +9826,12 @@ impl Host {
                         allocator.Reset()?;
                         list.Reset(allocator, None)?;
                     }
-                    const NAME: &str = "layer: compare of card copies";
+                    let fused = flown && work.inflight.as_ref().is_some_and(|f| f.fused.is_some());
+                    let name = if fused { "layer: fused compare and fetch of card copies" } else { "layer: compare of card copies" };
                     if let Some(tail) = tail {
-                        tail.mark(NAME);
+                        tail.mark(name);
                     } else {
-                        crate::cardzones::layer(list, false, NAME);
+                        crate::cardzones::layer(list, false, name);
                     }
                     // What the submission's shaders wrote, first.
                     list.ResourceBarrier(&[D3D12_RESOURCE_BARRIER {
@@ -9781,17 +9843,32 @@ impl Host {
                             }),
                         },
                     }]);
-                    list.SetComputeRootSignature(&work.root);
-                    list.SetPipelineState(&work.pso);
+                    // The runs use disjoint hash and result indices per shadow.
+                    // Only the ticket counter is shared, and now is read-only
+                    // throughout. The opening UAV barrier still orders flights.
+                    let mut constants = [0u32; 8];
+                    constants[5] = if flown { 2 } else { 1 };
+                    let mut every = true;
+                    if fused {
+                        let flight = work.inflight.as_mut().unwrap();
+                        let pass = flight.fused.as_mut().unwrap();
+                        pass.bind(list, &flight.table.0, &flight.fetched.0);
+                        constants[6] = flight.landed;
+                        constants[7] = flight.fetched.2;
+                    } else {
+                        list.SetComputeRootSignature(&work.root);
+                        list.SetPipelineState(&work.pso);
+                    }
                     list.SetComputeRootUnorderedAccessView(3, work.differs.0.GetGPUVirtualAddress());
                     for run in &compares.runs {
                         let shadow = &plan.ranges[run.owner].shadow;
                         let Some((_, Some(before), size)) = shadow.card_sides() else {
+                            every = false;
                             continue;
                         };
-                        let [first, skew, size, pieces, out_at] = run.constants(size);
-                        let constants = [first, skew, size, pieces, out_at, if flown { 2 } else { 1 }];
-                        list.SetComputeRoot32BitConstants(0, 6, constants.as_ptr().cast(), 0);
+                        constants[..5].copy_from_slice(&run.constants(size));
+                        let pieces = run.pieces;
+                        list.SetComputeRoot32BitConstants(0, if fused { 8 } else { 6 }, constants.as_ptr().cast(), 0);
                         list.SetComputeRootShaderResourceView(1, shadow.buffer.GetGPUVirtualAddress());
                         list.SetComputeRootUnorderedAccessView(2, before.GetGPUVirtualAddress());
                         list.Dispatch(pieces, 1, 1);
@@ -9800,7 +9877,10 @@ impl Host {
                     // The fetch inside the flight (`inflight_fetch`): behind
                     // every compare of the list, the pieces they flagged go
                     // to slots in the PC's memory.
-                    if flown && let Some(inflight) = &work.inflight {
+                    if fused {
+                        plan.inflight = every;
+                        plan.inflight_landed = constants[6];
+                    } else if flown && let Some(inflight) = &work.inflight {
                         list.ResourceBarrier(&[D3D12_RESOURCE_BARRIER {
                             Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
                             Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
