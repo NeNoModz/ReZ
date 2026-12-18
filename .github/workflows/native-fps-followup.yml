@@ -1,7 +1,5 @@
 name: REZ native FPS validation follow-up
 on:
-  push:
-    branches: ['perf/rez-native-fps-audit']
   workflow_dispatch:
 permissions:
   contents: read

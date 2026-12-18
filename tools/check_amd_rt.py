@@ -70,10 +70,29 @@ def original_sources(tmp):
     return Path(tmp) / "shaders/replace-amd"
 
 
+def counter_operations(text):
+    # DXIL.rst, opcode table. DXC may share one intrinsic spelling between
+    # WaveAllBitCount (135) and WavePrefixBitCount (136). Only count calls.
+    calls = re.findall(r"\bcall\s+[^@\n]*@dx\.op\.([\w.]+)\(\s*i32\s+(\d+)\b", text)
+    return Counter(f"{op} {name}" for name, op in calls if op in {"78", "110", "135", "136"})
+
+
+def check_counter_parser():
+    sample = """
+      declare i32 @dx.op.waveBitCount(i32, i1)
+      %1 = call i32 @dx.op.waveBitCount(i32 135, i1 true)
+      %2 = call i32 @dx.op.waveBitCount(i32 136, i1 true)
+      %3 = call i32 @dx.op.waveAllBitCount.i1(i32 135, i1 false)
+    """
+    ops = counter_operations(sample)
+    assert ops == {"135 waveBitCount": 1, "136 waveBitCount": 1, "135 waveAllBitCount.i1": 1}
+
+
 def inspect_dxil(blob, assembly):
     text = assembly.read_text(encoding="utf-8", errors="replace")
     calls = re.findall(r"\bcall\s+[^@\n]*@dx\.op\.(\w+)", text)
     counts = Counter(calls)
+    ops = counter_operations(text)
     flags = re.findall(r"call i32 @dx\.op\.allocateRayQuery\(i32 178, i32 (\d+)\)", text)
     assert len(flags) == counts["allocateRayQuery"], (assembly, "unparsed ray flags")
     return {
@@ -83,7 +102,8 @@ def inspect_dxil(blob, assembly):
         "triangleOnly": sum(bool(int(v) & 0x200) for v in flags),
         "flags": dict(Counter(flags)),
         "atomicBinOp": counts["atomicBinOp"],
-        "waveActiveCountBits": counts["waveAllBitCount"] + counts["waveActiveCountBits"],
+        "counterOperations": dict(ops),
+        "waveActiveCountBits": sum(n for key, n in ops.items() if key.startswith("135 ")),
         "waveIsFirstLane": counts["waveIsFirstLane"],
     }
 
@@ -148,6 +168,10 @@ def compile_modes(dxc, programs, out, diagnostics):
         group = [r[name] for r in rows.values() if name in r]
         if group:
             totals[name] = {"files": len(group), **{k: sum(r[k] for r in group) for k in METRICS}}
+            operations = Counter()
+            for record in group:
+                operations.update(record["counterOperations"])
+            totals[name]["counterOperations"] = dict(operations)
     if not totals["original"]["allocations"]:
         errors.append("No ray queries detected in reference set")
     for metric in ("atomicBinOp", "waveActiveCountBits"):
@@ -166,6 +190,7 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, help="Keep shader overlays, assembly and summary.json")
     parser.add_argument("--diagnostics", action="store_true", help="Also restore counters on instrumented shaders")
     options = parser.parse_args()
+    check_counter_parser()
     programs = check_sources()
     if options.dxc:
         if options.out:

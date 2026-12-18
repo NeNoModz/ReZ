@@ -63,3 +63,26 @@ distribution over the same stationary and high-speed driving route, weather and 
 in alternating order. Keep the same graphics, RT, XeSS/FSR and frame-generation settings. Check alpha
 foliage, translucent shadows, roads and nearby/distant geometry. A compiled shader difference alone
 cannot certify image parity or a massive FPS increase.
+
+## First Windows evidence
+
+Production Rust upload planning matched 20,000 randomized batches. Median planner times included
+256 reverse-ordered disjoint uploads: 2,043.8 ns -> 711.5 ns; overlapping batches retain their
+fallback and show noise/small overhead rather than a universal improvement. The synthetic fragmented
+allocator case (1,024 holes, 4,096 impossible-fit requests) measured 4,331,500 ns -> 6,600 ns.
+These measurements are from a hosted Windows CPU, not game frame times.
+
+The first DXC run compiled all 72 program/variant entries in original, counters-off and triangle-only
+modes plus 12 counters-restored binaries. Atomics fell from 225 to 93 static call sites; first-lane
+checks fell from 134 to 2. Ray-query allocations remain 411. All unrelated baseline binaries and
+all counters-restored binaries matched their references exactly. The initial final check failed
+because it counted wave operations by an intrinsic alias rather than DXIL opcode 135; the corrected
+checker has a parser regression test and re-inspects the same hashed binaries.
+
+The isolated vector-load experiment compiled 12 variants successfully and reduced rawBufferLoad
+call sites from 4,426 to 4,242 with the same ray flags and atomic/wave operations. It remains a separate
+generated overlay; the shipping source pack has not adopted it.
+
+The first GPU integration run compiled and passed 994 tests, with one pre-existing branding fixture
+failure. The fixture now tests mixed-case REZ names and excludes legacy Bogdy names, with production
+cache behavior unchanged. A complete rerun and diagnostics check is tracked separately.
