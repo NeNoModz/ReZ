@@ -27,11 +27,14 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      - name: Check menu installation, revision selection and repeat-launch persistence
+      - name: Check launcher, portable folders, settings and menu persistence
         shell: pwsh
         run: |
-          cargo test --locked --manifest-path launcher/src-tauri/Cargo.toml --lib menus::
-          if ($LASTEXITCODE) { throw 'Menu regression checks failed' }
+          cargo test --locked --manifest-path launcher/src-tauri/Cargo.toml --lib
+          if ($LASTEXITCODE) { throw 'Launcher regression checks failed' }
+          node --check launcher/ui/app.js
+          if ($LASTEXITCODE) { throw 'Launcher UI syntax check failed' }
+          python -c "from pathlib import Path; h=Path('launcher/ui/index.html').read_text(); j=Path('launcher/ui/app.js').read_text(); assert 'view-experimental' in h and 'experiment-switches' in h and 'function renderExperiments()' in j and 'renderExperiments();' in j; print('EXPERIMENTAL_UI_RETAINED')"
       - name: Build replacement launcher
         shell: pwsh
         run: |

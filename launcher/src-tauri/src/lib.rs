@@ -247,7 +247,18 @@ fn local_app_data() -> Result<PathBuf, String> {
 fn launcher_dir() -> Result<PathBuf, String> {
     Ok(local_app_data()?.join("ReZ").join("launcher"))
 }
+fn portable_versions(exe: &Path) -> Option<PathBuf> {
+    let root = exe.parent()?;
+    let versions = root.join("versions");
+    let engine_beside_launcher = std::fs::read_dir(&versions).ok().is_some_and(|dirs| {
+        dirs.flatten().any(|d| d.path().join("rez-engine.exe").is_file())
+    });
+    (root.join("REZ-PORTABLE.txt").is_file() || engine_beside_launcher).then_some(versions)
+}
 fn versions_dir() -> Result<PathBuf, String> {
+    if let Some(dir) = std::env::current_exe().ok().as_deref().and_then(portable_versions) {
+        return Ok(dir);
+    }
     Ok(launcher_dir()?.join("versions"))
 }
 fn settings_file() -> Result<PathBuf, String> {
@@ -412,7 +423,7 @@ fn valid_tag(tag: &str) -> bool {
 #[serde(default)]
 pub struct Config {
     game_dir: String,
-    /// CPU-Complete launcher choices, kept distinct from these audit modes.
+    /// Explicit default-off CPU experiments selected by the player.
     experimental: BTreeMap<String, bool>,
     /// Linux: the Proton folder to use (one with `proton` in it); empty: PROTONPATH, else the newest GE-Proton or Proton Experimental.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -1275,8 +1286,8 @@ fn get_state() -> State {
 #[tauri::command]
 fn save_config(config: Config) -> Result<State, String> {
     let mut c = config;
-    c.f10.remove("language");
     c.experimental.retain(|key, _| EXPERIMENTAL_SWITCHES.contains(&key.as_str()));
+    c.f10.remove("language");
     if !c.selected.is_empty() && !valid_tag(&c.selected) {
         return Err("invalid version".into());
     }
@@ -1832,7 +1843,7 @@ fn memory_advice() -> memory::Advice {
     let config = read_config();
     let adapters = gpu_adapters();
     let vendor = effective_vendor(&config.gpu_vendor, nvidia::detected_vendor(adapters));
-    let script = start_script(&config.selected).map(|(_, s)| s).unwrap_or_default();
+    let script = shown_tag(&config).and_then(|tag| start_script(&tag).ok()).map(|(_, s)| s).unwrap_or_default();
     memory::advice(card_vram_mb(adapters, vendor), memory::reach(&script))
 }
 
@@ -3172,6 +3183,7 @@ fn start_plan(tag: &str, prepared: Option<bool>, safe: bool) -> Result<StartPlan
     if own {
         cmd.envs(own_start_env(config.skip_intro, |k| std::env::var(k).ok()));
     }
+    // Explicit zeros override inherited environment settings for reproducible baseline play.
     cmd.envs(experimental_env(&config.experimental));
     // A console of its own, as the release's .cmd launchers have: what the start says stays readable.
     #[cfg(launcher_windows)]
@@ -5172,5 +5184,77 @@ mod f10_start_tests {
         let switches = env(&off, V24_START);
         let switches = value(&switches, "REZ_LAUNCHER_SWITCHES").unwrap();
         assert!(switches.contains("HDR=0") && !switches.contains("HDR=1"), "{switches}");
+    }
+}
+
+#[cfg(test)]
+mod experimental_tests {
+    use super::*;
+    #[test]
+    fn baseline_and_selected_experiments_are_explicit_and_allowlisted() {
+        let empty = experimental_env(&BTreeMap::new());
+        assert_eq!(empty.len(), EXPERIMENTAL_SWITCHES.len() + 1);
+        assert!(empty.iter().all(|(_, value)| value == "0"));
+        let selected = BTreeMap::from([("REZ_COMMAND_PACK".into(), true), ("UNTRUSTED".into(), true)]);
+        let env = experimental_env(&selected);
+        assert_eq!(env.iter().filter(|(_, v)| v == "1").count(), 1);
+        assert!(env.iter().any(|(k,v)| k == "REZ_COMMAND_PACK" && v == "1"));
+        assert!(!env.iter().any(|(k,_)| k == "UNTRUSTED"));
+        let config: Config = serde_json::from_str("{}").unwrap();
+        assert!(config.experimental.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod portable_package_tests {
+    use super::*;
+    #[test]
+    fn portable_marker_selects_exact_bundled_versions_directory() {
+        let root = std::env::temp_dir().join(format!("rez-portable-test-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let exe = root.join("ReZ-Launcher.exe");
+        assert!(portable_versions(&exe).is_none());
+        std::fs::write(root.join("REZ-PORTABLE.txt"), "v2.4.0-complete.1").unwrap();
+        assert_eq!(portable_versions(&exe), Some(root.join("versions")));
+        assert!(valid_tag("v2.4.0-complete.1"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn real_sibling_engine_selects_portable_versions_without_a_marker() {
+        let root = std::env::temp_dir().join(format!("rez-portable-engine-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let version = root.join("versions/v2.4.0-complete.1");
+        std::fs::create_dir_all(version.join("mods")).unwrap();
+        let exe = root.join("ReZ-Launcher.exe");
+        assert!(portable_versions(&exe).is_none(), "an empty folder is not an engine");
+        std::fs::write(version.join("rez-engine.exe"), b"engine").unwrap();
+        let versions = portable_versions(&exe).expect("discover the actual sibling engine");
+        let zip = version.join("mods/BogdyMenu-1.0.0-rez.3-victory.zip");
+        std::fs::write(&zip, b"reference zip").unwrap();
+        std::fs::write(zip.with_file_name("BogdyMenu-1.0.0-rez.3-victory.zip.sha256"), b"checked during installation").unwrap();
+        assert_eq!(menus::bundled_zip(&[versions.join("v2.4.0-complete.1")]), Some(zip));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod bundled_memory_tests {
+    use super::*;
+    #[test]
+    fn bundled_scripts_accept_card_target_and_kept_texture_values() {
+        let script = format!("{}\n{}", include_str!("../../../scripts/PLAY_AMD.ps1"), include_str!("../../../scripts/ENV_AMD.ps1"));
+        let reach = memory::reach(&script);
+        assert!(reach.card_target && reach.card_budget && reach.kept_mips);
+        let (switches, env) = memory::plan(reach, 16384, Some(88), 2048, 0, 0);
+        assert!(switches.contains(&"VRAM_TARGET_PCT=88".to_string()));
+        assert!(!switches.iter().any(|s| s.starts_with("CARD_BUDGET_MB=")), "do not apply the percentage twice");
+        assert!(env.contains(&("REZ_KEPT_MIPS_MB", "2048".to_string())));
+        assert!(script.contains("$env:REZ_CARD_BUDGET_MB = $v"));
+        assert!(script.contains("'--card-budget'"));
+        let saved = Config { texture_room: 88, vram_manual: true, kept_mips_mb: 2048, ..Config::default() };
+        let restored: Config = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        assert_eq!(restored.kept_mips_mb, 2048);
+        assert_eq!(memory::manual_vram_pct(restored.vram_manual, restored.texture_room), Some(88));
     }
 }
