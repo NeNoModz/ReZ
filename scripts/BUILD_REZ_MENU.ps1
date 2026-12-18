@@ -22,7 +22,7 @@ if ($BaseMenuZip) {
     New-Item -ItemType Directory $source | Out-Null
     foreach($entry in $tree.tree | Where-Object {$_.type -eq 'blob'}){
         $path=[string]$entry.path
-        $wanted=$path.StartsWith('src/') -or $path.StartsWith('sdk/') -or $path.StartsWith('release/') -or $path -in @('build.bat','release-bogdy.bat','CHANGELOG.md','LICENSE','NOTICE','NOTICE-SOURCES.txt')
+        $wanted=$path.StartsWith('src/') -or $path.StartsWith('sdk/') -or $path.StartsWith('include/') -or $path.StartsWith('release/') -or $path -in @('build.bat','release-bogdy.bat','CHANGELOG.md','LICENSE','NOTICE','NOTICE-SOURCES.txt')
         if(!$wanted -or $path.StartsWith('src/res/')){continue}
         $destination=[IO.Path]::GetFullPath((Join-Path $source $path))
         if(!$destination.StartsWith($source+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Unsafe upstream path'}
