@@ -209,7 +209,9 @@ A view declared with `positions` adds to the interface:
 - `u252 space1`, the counters: the replacement may add to the 16 dwords from byte 34000
   (`crate::rt::POSITION_COUNTS_AT`): per block b (0 to 3) at dword 3b lanes at its position test, 3b + 1 lanes
   with positions, 3b + 2 normals of length 0; at 12 lanes at the facing test, at 13 lanes passing it. The
-  diagnostics report prints them per frame.
+  diagnostics report prints them per frame. The six AMD replacements with this instrumentation
+  leave it off by default. Compile those shaders with DXC flag `-D REZ_RT_COUNTS=1` to collect
+  the counters. The host diagnostics feature alone does not enable the shader writes.
 
 All three are root UAVs (`RWByteAddressBuffer`), read only but the counters: the pool is written on one list
 and read on others, on both queues, so it stays in unordered access. Root views have no bounds: read an

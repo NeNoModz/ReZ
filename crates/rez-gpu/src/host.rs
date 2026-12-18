@@ -24,6 +24,8 @@ use crate::askwhy::{Ask, Who};
 use crate::hostmem::Pool;
 
 mod cardwait;
+#[cfg(any(not(feature = "diagnostics"), test))]
+mod flight_window;
 mod sweepfree;
 pub(crate) mod sendprep;
 
@@ -440,6 +442,7 @@ impl<R: std::borrow::Borrow<ID3D12Resource>> CopyUp<R> {
 }
 
 mod amd_upload;
+mod copy_spans_fast;
 mod copy_stream;
 
 /// One upload's surviving destination bytes, `[from, to)`.
@@ -463,6 +466,9 @@ fn copy_spans(places: impl ExactSizeIterator<Item = (usize, u64, u64)>) -> Vec<C
     let mut spans: Vec<CopySpan> = Vec::with_capacity(starts.len());
     let mut active = std::collections::BinaryHeap::new();
     for buffer in starts.chunk_by(|a, b| a.0 == b.0) {
+        if copy_spans_fast::append_disjoint(buffer, &mut spans) {
+            continue;
+        }
         let mut next = buffer.iter().peekable();
         let mut at = buffer[0].1;
         loop {
@@ -9461,6 +9467,9 @@ impl Host {
         // ([`Host::graphics_send`]): the newest, and the host copies they
         // name (`None`: one of them is not known). Taken before the order of
         // the queue is held, which the line's lock must not be taken under.
+        #[cfg(not(feature = "diagnostics"))]
+        let air = self.latest_compute_flight();
+        #[cfg(feature = "diagnostics")]
         let air = self
             .flights(crate::queues::COMPUTE, 0, |flights, waited| {
                 let live: Vec<_> = flights.iter().filter(|f| f.0 > waited).collect();
@@ -9516,6 +9525,13 @@ impl Host {
         if !dirty.is_empty() || !copies.is_empty() {
             self.sends_made.store(true, Ordering::Relaxed);
         }
+        #[cfg(not(feature = "diagnostics"))]
+        if let Some(latest) = air
+            && (!dirty.is_empty() || !copies.is_empty())
+        {
+            self.order(crate::queues::GRAPHICS, latest, crate::queues::WHY_SEND);
+        }
+        #[cfg(feature = "diagnostics")]
         if let Some((latest, named)) = &air
             && (!dirty.is_empty() || !copies.is_empty())
         {
@@ -10714,13 +10730,46 @@ impl Host {
         Ok((marks, last))
     }
 
-    /// Whether host queue `of` still has work signalled above `floor` that
-    /// the card has not completed, checked without taking the `waited` or line locks.
+    /// The newest compute flight a graphics send must follow. Resource
+    /// names only classify this wait in diagnostics. Do not build Touch
+    /// maps under the line lock just to choose a diagnostic category.
+    #[cfg(not(feature = "diagnostics"))]
+    fn latest_compute_flight(&self) -> Option<u64> {
+        use crate::queues::{COMPUTE, GRAPHICS};
+        let latest = self.signalled[COMPUTE].load(Ordering::Acquire);
+        let waited = self.waited.lock().unwrap_or_else(|e| e.into_inner())[GRAPHICS];
+        if latest <= waited {
+            return None;
+        }
+        // SAFETY: a plain query.
+        let done = unsafe { self.fences[COMPUTE].GetCompletedValue() };
+        let covered = flight_window::covered(0, done, waited);
+        if latest <= covered {
+            return None;
+        }
+        let line = line();
+        let fences = line.line.iter().filter_map(|item| match item {
+            Late::Run(flight) if flight.queue == COMPUTE => Some(flight.fence),
+            _ => None,
+        });
+        flight_window::newest(fences, covered)
+    }
+
+    /// Whether host queue `of` has outstanding work that needs inspection.
+    /// Diagnostics also count pairs already ordered by a host wait.
     fn has_flights(&self, of: usize, floor: u64) -> bool {
         let latest = self.signalled[of].load(Ordering::Acquire);
         if latest <= floor {
             return false;
         }
+        #[cfg(not(feature = "diagnostics"))]
+        let floor = {
+            let waited = self.waited.lock().unwrap_or_else(|e| e.into_inner())[crate::queues::other(of)];
+            if latest <= waited {
+                return false;
+            }
+            floor.max(waited)
+        };
         // SAFETY: a plain query.
         let done = unsafe { self.fences[of].GetCompletedValue() };
         latest > floor.max(done)
@@ -10736,6 +10785,12 @@ impl Host {
         let waited = self.waited.lock().unwrap_or_else(|e| e.into_inner())[crate::queues::other(of)];
         // SAFETY: a plain query.
         let done = unsafe { self.fences[of].GetCompletedValue() };
+        // A host wait covers a prefix of the other queue. Keep the
+        // original title floor in the caller for bracketed(), including
+        // waits at intermediate marks. Diagnostics count the whole prefix.
+        #[cfg(not(feature = "diagnostics"))]
+        let floor = flight_window::covered(floor, done, waited);
+        #[cfg(feature = "diagnostics")]
         let floor = floor.max(done);
         if latest <= floor {
             return None;
@@ -10764,11 +10819,20 @@ impl Host {
     /// marked for the compute queue's lists ([`Host::sends_signal`]).
     fn graphics_send(&self, kind: usize, touches: impl Fn(&Touch) -> bool) {
         self.sends_made.store(true, Ordering::Relaxed);
+        #[cfg(not(feature = "diagnostics"))]
+        {
+            let _ = (kind, touches);
+            if let Some(latest) = self.latest_compute_flight() {
+                self.order(crate::queues::GRAPHICS, latest, crate::queues::WHY_SEND);
+            }
+        }
+        #[cfg(feature = "diagnostics")]
         let decided = self.flights(crate::queues::COMPUTE, 0, |flights, waited| {
             let live = |fence| fence > waited;
             let latest = flights.iter().rev().find(|f| live(f.0))?.0;
             Some((latest, flights.iter().any(|(fence, t)| live(*fence) && t.is_none_or(&touches))))
         });
+        #[cfg(feature = "diagnostics")]
         if let Some(Some((latest, named))) = decided {
             let why = if named { crate::queues::WHY_SEND } else { crate::queues::WHY_UNTOLD };
             if self.order(crate::queues::GRAPHICS, latest, why) && !named {

@@ -92,6 +92,7 @@
 // - Site 1: the committed instance's +52, +60 (three times), +112 and the triangle's +48 (twice) and +52 or +56, with
 //   hit kind and barycentrics [I: the hit's alpha material for the cell].
 // - Site 2: whether a triangle was committed and its t; no structure memory is read.
+#include "rt_geometry.hlsli"
 
 static uint _400;
 
@@ -125,8 +126,8 @@ struct SPIRV_Cross_Input
 };
 
 groupshared uint _65[512];
-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _736;
-static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _2265;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_NON_OPAQUE)> _736;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_CULL_BACK_FACING_TRIANGLES)> _2265;
 
 uint spvTextureSize(Texture1D<float4> Tex, uint Level, out uint Param)
 {

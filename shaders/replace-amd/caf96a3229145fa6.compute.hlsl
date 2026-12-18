@@ -33,6 +33,7 @@
 //   walk's group-shared stack is gone, and with the walk goes the translation's bound on its loop
 //   (4096 passes, which ended the program before its barriers).
 // The rest is the translation as it came: every name is a number of the decompile.
+#include "rt_geometry.hlsli"
 
 static bool _10055;
 static uint _10291;
@@ -3318,7 +3319,7 @@ void comp_main()
                                 if ((0.0f <= rq_tmax) && !any(isnan(rq_origin)) && !any(isnan(rq_direction)))
                                 {
                                     RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
-                                    RayQuery<RAY_FLAG_NONE> rq;
+                                    RayQuery<REZ_RT_FLAGS(RAY_FLAG_NONE)> rq;
                                     rq.TraceRayInline(scene, RAY_FLAG_NONE, _4196, rq_ray);
                                     while (rq.Proceed())
                                     {

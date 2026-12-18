@@ -61,6 +61,7 @@
 // compiler finds that address reaching the running values through the body's if-converted selects, in arms the
 // candidate's own conditions were not followed through to rule out. The walk's other registers reach the bodies
 // only in arms the candidate does not take (the compiled body does not depend on them).
+#include "rt_geometry.hlsli"
 
 static uint _737;
 
@@ -964,7 +965,7 @@ void comp_main()
                             if ((0.0f <= rq_tmax) && !any(isnan(rq_origin)) && !any(isnan(rq_direction)))
                             {
                                 RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
-                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq1;
+                                RayQuery<REZ_RT_FLAGS(RAY_FLAG_CULL_BACK_FACING_TRIANGLES)> rq1;
                                 rq1.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 218u, rq_ray);
                                 uint rq1_passes = 0u;
                                 while (rq1.Proceed())
@@ -1878,7 +1879,7 @@ void comp_main()
                         if ((0.0f <= rq_tmax) && !any(isnan(rq_origin)) && !any(isnan(rq_direction)))
                         {
                             RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
-                            RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> rq2;
+                            RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_NON_OPAQUE)> rq2;
                             rq2.TraceRayInline(scene1, RAY_FLAG_FORCE_NON_OPAQUE, 255u, rq_ray);
                             uint rq2_passes = 0u;
                             while (rq2.Proceed())
@@ -2281,7 +2282,7 @@ void comp_main()
                             if ((0.0f <= rq_tmax) && !any(isnan(rq_origin)) && !any(isnan(rq_direction)))
                             {
                                 RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
-                                RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> rq3;
+                                RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_NON_OPAQUE)> rq3;
                                 rq3.TraceRayInline(scene1, RAY_FLAG_FORCE_NON_OPAQUE, 255u, rq_ray);
                                 uint rq3_passes = 0u;
                                 while (rq3.Proceed())

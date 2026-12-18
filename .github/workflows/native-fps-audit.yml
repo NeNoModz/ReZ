@@ -1,0 +1,82 @@
+name: REZ native FPS audit
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cpu:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - name: Clone the tested revision
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/NeNoModz/ReZ .
+          if ($LASTEXITCODE) { throw 'Clone failed' }
+          git checkout --detach $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'Checkout failed' }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Standalone differential tests and CPU benchmarks
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force audit-results | Out-Null
+          python tools/check_baseline.py
+          if ($LASTEXITCODE) { throw 'Baseline check failed' }
+          python tools/bench_copy_spans.py 2>&1 | Tee-Object audit-results/copy-spans.txt
+          if ($LASTEXITCODE) { throw 'Upload differential test failed' }
+          python tools/bench_flight_window.py --rust 2>&1 | Tee-Object audit-results/flight-window.txt
+          if ($LASTEXITCODE) { throw 'Queue differential test failed' }
+          rustc --edition=2024 -O --test crates/rez-gpu/src/pieces/free_runs.rs -o audit-results/free-runs.exe
+          if ($LASTEXITCODE) { throw 'Allocator test compilation failed' }
+          ./audit-results/free-runs.exe 2>&1 | Tee-Object audit-results/free-runs-tests.txt
+          if ($LASTEXITCODE) { throw 'Allocator differential test failed' }
+          ./audit-results/free-runs.exe --ignored --nocapture 2>&1 | Tee-Object audit-results/free-runs-timing.txt
+          if ($LASTEXITCODE) { throw 'Allocator benchmark failed' }
+      - name: Compile and test GPU integration
+        shell: pwsh
+        run: |
+          cargo test --locked -p rez-gpu --lib 2>&1 | Tee-Object audit-results/gpu-tests.txt
+          if ($LASTEXITCODE) { throw 'GPU integration tests failed' }
+          cargo check --locked -p rez-gpu --features diagnostics
+          if ($LASTEXITCODE) { throw 'Diagnostic build failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: REZ-CPU-audit-results
+          path: audit-results/*.txt
+          retention-days: 30
+  shaders:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - name: Clone the tested revision
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/NeNoModz/ReZ .
+          if ($LASTEXITCODE) { throw 'Clone failed' }
+          git checkout --detach $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'Checkout failed' }
+      - name: Compile reference and both shader candidates with DXIL validation
+        shell: pwsh
+        run: |
+          $dxc=Get-ChildItem 'C:/Program Files (x86)/Windows Kits/10/bin/*/x64/dxc.exe' | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$dxc) { throw 'Windows SDK DXC unavailable' }
+          python tools/check_amd_rt.py --dxc $dxc.FullName --out audit-shaders --diagnostics
+          if ($LASTEXITCODE) { throw 'Shader validation failed' }
+          Copy-Item scripts/TRY_RT_AUDIT.ps1 audit-shaders/TRY_RT_AUDIT.ps1
+          Copy-Item docs/NATIVE_FPS_AUDIT.md audit-shaders/README.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: REZ-AMD-RT-audit
+          path: |
+            audit-shaders/summary.json
+            audit-shaders/original/
+            audit-shaders/baseline/
+            audit-shaders/candidate/
+            audit-shaders/diagnostics/
+            audit-shaders/TRY_RT_AUDIT.ps1
+            audit-shaders/README.md
+          retention-days: 30

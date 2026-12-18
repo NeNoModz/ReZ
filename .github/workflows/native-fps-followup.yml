@@ -1,0 +1,63 @@
+name: REZ native FPS validation follow-up
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cpu:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - name: Clone the tested revision
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/NeNoModz/ReZ .
+          if ($LASTEXITCODE) { throw 'Clone failed' }
+          git checkout --detach $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'Checkout failed' }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Test the GPU integration and diagnostic build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force followup-results | Out-Null
+          python tools/check_baseline.py
+          if ($LASTEXITCODE) { throw 'Baseline check failed' }
+          cargo test --locked -p rez-gpu --lib 2>&1 | Tee-Object followup-results/gpu-tests.txt
+          if ($LASTEXITCODE) { throw 'GPU integration tests failed' }
+          cargo check --locked -p rez-gpu --features diagnostics 2>&1 | Tee-Object followup-results/diagnostics.txt
+          if ($LASTEXITCODE) { throw 'Diagnostic build failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: REZ-GPU-integration-results
+          path: followup-results/*.txt
+          retention-days: 30
+  vector:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Clone the tested revision
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/NeNoModz/ReZ .
+          if ($LASTEXITCODE) { throw 'Clone failed' }
+          git checkout --detach $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'Checkout failed' }
+      - name: Compare isolated position-load shaders
+        shell: pwsh
+        run: |
+          $dxc=Get-ChildItem 'C:/Program Files (x86)/Windows Kits/10/bin/*/x64/dxc.exe' | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$dxc) { throw 'DXC unavailable' }
+          python tools/check_rt_vector_dxil.py --dxc $dxc.FullName --out audit-vector
+          if ($LASTEXITCODE) { throw 'Vector-load compiler check failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: REZ-vector-load-audit
+          path: |
+            audit-vector/summary.json
+            audit-vector/scalar/
+            audit-vector/vector/
+          retention-days: 30

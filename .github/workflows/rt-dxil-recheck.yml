@@ -1,0 +1,42 @@
+name: REZ RT validated DXIL accounting
+on:
+  push:
+    branches: ['perf/rez-native-fps-audit']
+    paths: ['tools/check_amd_rt.py', 'tools/recheck_rt_dxil.py', 'scripts/TRY_RT_AUDIT.ps1', '.github/workflows/rt-dxil-recheck.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  accounting:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Clone the tested revision
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/NeNoModz/ReZ .
+          if ($LASTEXITCODE) { throw 'Clone failed' }
+          git checkout --detach $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'Checkout failed' }
+      - uses: actions/download-artifact@v4
+        with:
+          name: REZ-AMD-RT-audit
+          run-id: 50263634444
+          github-token: ${{ github.token }}
+          path: audit-shaders
+      - name: Recount validated binaries without changing their hashes
+        shell: pwsh
+        run: |
+          $dxc=Get-ChildItem 'C:/Program Files (x86)/Windows Kits/10/bin/*/x64/dxc.exe' | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$dxc) { throw 'DXC unavailable' }
+          python tools/recheck_rt_dxil.py --dxc $dxc.FullName --out audit-shaders
+          if ($LASTEXITCODE) { throw 'DXIL accounting failed' }
+          Copy-Item scripts/TRY_RT_AUDIT.ps1 audit-shaders/TRY_RT_AUDIT.ps1
+          Copy-Item docs/NATIVE_FPS_AUDIT.md audit-shaders/README.md
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: REZ-AMD-RT-validated-trial
+          path: audit-shaders/
+          retention-days: 30

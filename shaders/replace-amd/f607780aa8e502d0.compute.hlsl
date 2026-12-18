@@ -39,6 +39,7 @@
 //   0x1148 is -1: with the instance's flags (no cull disable, clockwise front) a
 //   positive denominator, a front face, is rejected: cull front faces. Force opaque,
 //   first hit and t min 0 as the near walk.
+#include "rt_geometry.hlsli"
 
 static uint _162;
 
@@ -68,8 +69,8 @@ struct SPIRV_Cross_Input
 };
 
 groupshared uint _42[512];
-static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> _619;
-static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_FRONT_FACING_TRIANGLES> _715;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH)> _619;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_FRONT_FACING_TRIANGLES)> _715;
 
 void comp_main()
 {

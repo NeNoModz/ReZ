@@ -33,6 +33,7 @@
 //   (0xaec, 0xaf8): t min 0; it sets v7 to its node pointer (0 before the walk) and
 //   v4 to t. v14 counts iterations from 0 (0x180, 0x894); the code after X takes
 //   a count past 0xfffe as a hit.
+#include "rt_geometry.hlsli"
 
 ByteAddressBuffer table_lists : register(t252, space1);
 ByteAddressBuffer view_shifts : register(t253, space1);
@@ -57,7 +58,7 @@ struct SPIRV_Cross_Input
     uint gl_LocalInvocationIndex : SV_GroupIndex;
 };
 
-static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _241;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_CULL_BACK_FACING_TRIANGLES)> _241;
 
 uint spvPackHalf2x16(float2 value)
 {

@@ -206,6 +206,7 @@
 // ## Open
 // - As f22a's: the resources' register numbers, the record bits' meaning, which scenes T5 +0x60 and +0xc0 are, and
 //   whether the order-dependent accumulator values (ties, v19's bit 31) differ visibly under a host traversal.
+#include "rt_geometry.hlsli"
 
 static uint _583;
 
@@ -236,9 +237,9 @@ struct SPIRV_Cross_Input
 };
 
 groupshared uint _47[512];
-static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _1116;
-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1416;
-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1606;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_CULL_BACK_FACING_TRIANGLES)> _1116;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_NON_OPAQUE)> _1416;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_NON_OPAQUE)> _1606;
 
 void comp_main()
 {
