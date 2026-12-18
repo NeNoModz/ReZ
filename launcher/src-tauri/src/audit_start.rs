@@ -75,6 +75,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn audit_plan_rejects_missing_and_invalid_profiles_instead_of_using_defaults() {
+        let root = std::env::temp_dir().join(format!("rez-audit-invalid-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("config.json");
+        assert!(plan(&root, Some(&path)).err().unwrap().contains("Cannot read saved launcher settings"));
+        std::fs::write(&path, b"invalid json").unwrap();
+        assert!(plan(&root, Some(&path)).err().unwrap().contains("Invalid launcher settings"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"invalid json");
+        std::fs::write(&path, b"{}").unwrap();
+        assert!(plan(&root, Some(&path)).err().unwrap().contains("saved game folder is unavailable"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn audit_plan_reuses_the_gui_environment_and_targets_the_test_copy() {
         let root = std::env::temp_dir().join(format!("rez-audit-plan-{}", std::process::id()));
         std::fs::create_dir_all(root.join("scripts")).unwrap();
