@@ -1,0 +1,55 @@
+name: REZ profiled shader exporter
+on:
+  push:
+    branches: [perf/rez-combined-test-pack]
+    paths: ['tools/hot-shader-export/**', '.github/workflows/hot-shader-export.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Clone source revision
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/NeNoModz/ReZ .
+          if ($LASTEXITCODE) { throw 'Clone failed' }
+          git checkout --detach $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'Checkout failed' }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Test and build read-only exporter
+        shell: pwsh
+        run: |
+          cargo test --locked --manifest-path tools/hot-shader-export/Cargo.toml
+          if ($LASTEXITCODE) { throw 'Exporter tests failed' }
+          cargo build --locked --release --manifest-path tools/hot-shader-export/Cargo.toml
+          if ($LASTEXITCODE) { throw 'Exporter build failed' }
+          New-Item -ItemType Directory staged | Out-Null
+          Copy-Item tools/hot-shader-export/target/release/rez-hot-shader-export.exe staged/
+          Copy-Item tools/hot-shader-export/EXPORT_HOT_SHADERS.*,tools/hot-shader-export/README.txt staged/
+          Copy-Item LICENSE staged/LICENSE.txt
+          Copy-Item NOTICE.md staged/NOTICE.md
+          $tokens=$null; $parseErrors=$null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path staged/EXPORT_HOT_SHADERS.ps1),[ref]$tokens,[ref]$parseErrors) | Out-Null
+          if ($parseErrors.Count) { throw 'Wrapper parse errors' }
+          New-Item -ItemType Directory fixture/pipelines | Out-Null
+          [IO.File]::WriteAllBytes((Join-Path (Resolve-Path fixture/pipelines) 'created-shaders.bin'),[Text.Encoding]::ASCII.GetBytes('VICPSHD1'))
+          $before=(Get-FileHash fixture/pipelines/created-shaders.bin).Hash
+          & "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File staged/EXPORT_HOT_SHADERS.ps1 -CacheDirectory (Resolve-Path fixture) 2>&1 | ForEach-Object { "Expected empty-cache rejection: $_" }
+          if ($LASTEXITCODE -eq 0) { throw 'Wrapper accepted an empty cache' }
+          $global:LASTEXITCODE=0
+          if ((Get-FileHash fixture/pipelines/created-shaders.bin).Hash -ne $before) { throw 'Source cache was changed' }
+          if (Get-ChildItem staged -Directory) { throw 'An empty export created an output folder' }
+          Write-Output 'EXPORTER_WINDOWS_OK: wrapper rejects empty cache; source bytes unchanged'
+          Compress-Archive -Path staged/* -DestinationPath REZ-Hot-Shader-Exporter.zip
+          (Get-FileHash REZ-Hot-Shader-Exporter.zip -Algorithm SHA256).Hash | Set-Content REZ-Hot-Shader-Exporter.zip.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REZ-Hot-Shader-Exporter
+          path: |
+            REZ-Hot-Shader-Exporter.zip
+            REZ-Hot-Shader-Exporter.zip.sha256
