@@ -1,0 +1,86 @@
+name: REZ wide source audit
+on:
+  push:
+    branches: [perf/rez-wide-source-audit]
+    paths:
+      - 'crates/**'
+      - 'docs/baseline-lock.json'
+      - 'tools/check_baseline.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  engine:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - name: Clone the tested revision
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/NeNoModz/ReZ .
+          if ($LASTEXITCODE) { throw 'Clone failed' }
+          git checkout --detach $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'Checkout failed' }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Baseline and pure range coverage validation
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force wide-results | Out-Null
+          python tools/check_baseline.py 2>&1 | Tee-Object wide-results/baseline.txt
+          if ($LASTEXITCODE) { throw 'Baseline check failed' }
+          rustc --edition=2024 -O --test crates/rez-gpu/src/host/card_hash_runs.rs -o wide-results/hash-runs.exe
+          if ($LASTEXITCODE) { throw 'Planner test compilation failed' }
+          ./wide-results/hash-runs.exe --nocapture 2>&1 | Tee-Object wide-results/hash-runs.txt
+          if ($LASTEXITCODE) { throw 'Planner tests failed' }
+      - name: Renderer integration and mandatory WARP execution
+        shell: pwsh
+        run: |
+          cargo test --locked -p rez-gpu --lib -- --nocapture 2>&1 | Tee-Object wide-results/gpu-tests.txt
+          if ($LASTEXITCODE) { throw 'Renderer tests failed' }
+          if (!(Select-String -LiteralPath wide-results/gpu-tests.txt -SimpleMatch 'CARD_HASH_RUNS_WARP_OK')) { throw 'Mandatory hash-run execution evidence missing' }
+          cargo check --locked -p rez-gpu --features diagnostics 2>&1 | Tee-Object wide-results/diagnostics.txt
+          if ($LASTEXITCODE) { throw 'Diagnostics build failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: REZ-wide-engine-proof
+          path: wide-results/*.txt
+          retention-days: 30
+  shaders:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - name: Clone the tested revision
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/NeNoModz/ReZ .
+          if ($LASTEXITCODE) { throw 'Clone failed' }
+          git checkout --detach $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'Checkout failed' }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile production variants and execute probe histogram checks
+        shell: pwsh
+        run: |
+          $dxc=Get-ChildItem 'C:/Program Files (x86)/Windows Kits/10/bin/*/x64/dxc.exe' | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$dxc) { throw 'Windows SDK DXC unavailable' }
+          python tools/rt_probe_bins.py --out probe-audit --dxc $dxc.FullName
+          if ($LASTEXITCODE) { throw 'Probe shader audit failed' }
+          if (!(Select-String -LiteralPath probe-audit/warp-results.txt -SimpleMatch 'PROBE_BINS_WARP_OK')) { throw 'Mandatory probe execution evidence missing' }
+          Copy-Item scripts/TRY_PROBE_BINS.ps1 probe-audit/TRY_PROBE_BINS.ps1
+          Copy-Item docs/WIDE_SOURCE_AUDIT.md probe-audit/README.md
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: REZ-probe-histogram-trial
+          path: |
+            probe-audit/reference/
+            probe-audit/probes/
+            probe-audit/summary.json
+            probe-audit/warp-results.txt
+            probe-audit/TRY_PROBE_BINS.ps1
+            probe-audit/README.md
+          retention-days: 30
