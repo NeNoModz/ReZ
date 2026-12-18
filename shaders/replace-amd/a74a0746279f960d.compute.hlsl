@@ -115,6 +115,7 @@
 //   triangle's +48 (geometry, twice) and +52 or +56 (primitive, by the pointer's kind), and the hit kind and
 //   barycentrics [I: the hit's material and surface point for the probe's gather].
 // - Site 3: only whether a triangle was committed and its t, with the front-face t the body kept.
+#include "rt_geometry.hlsli"
 
 static uint _491;
 
@@ -150,9 +151,9 @@ struct SPIRV_Cross_Input
 };
 
 groupshared uint _66[512];
-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1010;
-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1611;
-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _3611;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_NON_OPAQUE)> _1010;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_NON_OPAQUE)> _1611;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_NON_OPAQUE)> _3611;
 
 uint spvTextureSize(Texture1D<float4> Tex, uint Level, out uint Param)
 {

@@ -187,6 +187,7 @@
 //   commits); it starts from the registers site 5's body kept. Committed as site 5, t max v30.
 //   The candidate: t v47, hit kind v57, triangle pointer v33, instance pointer v34. The body
 //   reads the candidate instance's +52, +60 and +48 and its triangle's +48.
+#include "rt_geometry.hlsli"
 
 static uint _491;
 
@@ -224,14 +225,14 @@ struct SPIRV_Cross_Input
 };
 
 groupshared uint _67[512];
-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1058;
-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1198;
-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1845;
-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _2284;
-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _2912;
-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _3431;
-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _3569;
-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _5707;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_NON_OPAQUE)> _1058;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_NON_OPAQUE)> _1198;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_NON_OPAQUE)> _1845;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_NON_OPAQUE)> _2284;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_NON_OPAQUE)> _2912;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_NON_OPAQUE)> _3431;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_NON_OPAQUE)> _3569;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_NON_OPAQUE)> _5707;
 
 uint spvTextureSize(Texture1D<float4> Tex, uint Level, out uint Param)
 {

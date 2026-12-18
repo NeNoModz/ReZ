@@ -111,6 +111,7 @@
 // - Sites 1 and 2: the committed instance's +52, +60 (three times), +112 and the triangle's +48 (twice) and +52 or
 //   +56, with the hit kind and barycentrics [I: the hit's material and point for the gather].
 // - Site 3: whether a triangle was committed, its t and the front-face t the body kept.
+#include "rt_geometry.hlsli"
 
 static uint _564;
 
@@ -146,9 +147,9 @@ struct SPIRV_Cross_Input
 };
 
 groupshared uint _66[512];
-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1085;
-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1696;
-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _4389;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_NON_OPAQUE)> _1085;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_NON_OPAQUE)> _1696;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_NON_OPAQUE)> _4389;
 
 uint spvTextureSize(Texture1D<float4> Tex, uint Level, out uint Param)
 {
