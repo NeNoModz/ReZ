@@ -27,3 +27,16 @@ No target GPU timing, native FPS increase or whole-game visual parity is establi
 ## Reviewed source
 
 `host.rs` adds the conditional fused shader body, fixed in-flight pass selection and command recording. New `host/card_fused.rs` owns the separate PSO and persistent GPU counter; its WARP tests verify shader outputs. `pipeline/manifest.rs` excludes the independent host-work switch from title PSO cache identity. The baseline manifest records only these reviewed core changes, preserving previous audit exceptions.
+
+## Recorded Windows result
+
+Source commit `b57ed3556063a0a2439a8c4daa4d04d81c6abe88be379c80976de31da7be5c54` passed [Windows validation](https://github.com/NeNoModz/ReZ/actions/runs/50285253809). The [raw evidence artifact](https://github.com/NeNoModz/ReZ/actions/runs/50285253809/artifacts/17221853053) contains library test output, diagnostics compilation, baseline and startup-switch logs.
+
+- GPU library: 1,000 passed, 0 failed, 38 existing GPU/manual tests ignored.
+- Mandatory fused WARP test executed: 25 paired compare/fetch runs, 145 piece comparisons, reference and fused hash words equal. Flags, ticket permutations, GPU counter/header separation, full fetched slot contents and untouched padding passed independent expected-data assertions.
+- Five skews (0, 1, 15, 16, 65,535), clean rechecks, one changed word, full changes, ticket wrap/NONE and ring overflow passed.
+- In those paired runs, reference compare/fetch required 50 dispatches and fused required 25. Initial hash dispatches and one-time counter initialization are excluded from that count.
+- Earlier packed-instance WARP test also passed again: 1,011 expected outputs across four modes.
+- Diagnostics feature compilation, startup flag On/Off preservation and pinned baseline checks passed.
+
+The WARP fixture uses DEFAULT output buffers plus readback for portability, so it validates shader behavior and separate counter binding rather than measuring CPU-visible versus GPU-local memory speed. No RX 7800 XT timing, native FPS gain, general streaming behavior or whole-game image parity is proven by this result. This remains an opt-in experiment.
