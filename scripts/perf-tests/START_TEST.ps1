@@ -66,6 +66,7 @@ try{
     Remove-Item env:REZ_GPU_TIMING -ErrorAction SilentlyContinue
     Write-Output "REZ test: $Mode | engine $($manifest.engineCommit) | packed=$env:REZ_RT_INSTANCE_LOOKUP | fused=$env:REZ_CARD_FUSED"
     Write-Output "$($plan.summary) | config=$($plan.config_path)"
+    foreach($warning in $plan.warnings){Write-Warning $warning}
     $hostShell=[string]$plan.shell
     $playArgs=@($plan.arguments | ForEach-Object { [string]$_ })
     Push-Location $root

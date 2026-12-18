@@ -24,6 +24,8 @@ Each test reads the saved launcher profile through a small native helper built f
 
 The usual profile is `%LOCALAPPDATA%\ReZ\launcher\config.json`. If your launcher uses another profile, put its full filename in `perf-tests\launcher-config-path.txt`. Missing or invalid profiles produce an error instead of silently starting with default settings. Save your choices in the launcher before starting a test. These buttons remain separate from the experimental tab.
 
+The portable CPU-Complete launcher's VRAM percentage and explicit CPU switch choices use its current mapping too. If an enabled saved CPU switch has no implementation in this different audit engine, the console names it; carrying over a switch does not add that implementation to the engine. The engine and shaders are unchanged by the launcher repair.
+
 ## Useful comparison
 
 Use the same save, resolution, upscaler preset, frame generation and driver settings for every run. Let each mode finish pipeline learning and warm its cache before measuring. Keep a save backup, and close the game between modes.

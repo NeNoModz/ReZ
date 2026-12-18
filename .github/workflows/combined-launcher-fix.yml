@@ -27,6 +27,8 @@ jobs:
         run: |
           cargo test --locked --release --manifest-path launcher/src-tauri/Cargo.toml --lib audit_start::
           if ($LASTEXITCODE) { throw 'Launcher parity test failed' }
+          cargo test --locked --release --manifest-path launcher/src-tauri/Cargo.toml --lib memory::
+          if ($LASTEXITCODE) { throw 'VRAM mapping tests failed' }
           cargo build --locked --release --manifest-path launcher/src-tauri/Cargo.toml --bin rez-test-settings
           if ($LASTEXITCODE) { throw 'Settings bridge build failed' }
       - name: Test all modes, saved settings and bootstrap without pwsh on PATH

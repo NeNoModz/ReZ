@@ -10,6 +10,7 @@ pub struct AuditPlan {
     pub environment: Vec<(String, String)>,
     pub remove_environment: Vec<String>,
     pub summary: String,
+    pub warnings: Vec<String>,
 }
 
 pub fn plan(root: &Path, override_config: Option<&Path>) -> Result<AuditPlan, String> {
@@ -50,13 +51,23 @@ fn from_config(root: &Path, mut config: Config, path: PathBuf, shell: PathBuf) -
     let mut environment = engine_env(&config, tag, root, &source, own, &mut arguments);
     if own { environment.extend(own_start_env(config.skip_intro, |k| std::env::var(k).ok())); }
     environment.push(("NoDefaultCurrentDirectoryInExePath".into(), "1".into()));
+    environment.extend(experimental_env(&config.experimental));
+    // A copied CPU-Complete launcher can contain switches absent from this
+    // different audit engine. Preserve its choices, but never claim they run.
+    let binary = std::fs::read(root.join("rez-engine.exe")).map_err(|e| e.to_string())?;
+    let unsupported: Vec<_> = config.experimental.iter().filter(|(key, enabled)|
+        **enabled && !binary.windows(key.len()).any(|w| w == key.as_bytes()))
+        .map(|(key, _)| key.as_str()).collect();
+    let warnings = if unsupported.is_empty() { Vec::new() } else {
+        vec![format!("Saved CPU-Complete switches absent from this audit engine: {}. They require the CPU-Complete engine; these test buttons do not add their implementation.", unsupported.join(", "))]
+    };
     let summary = format!("Launcher settings: frame generator={}, picture={}, F10 choices={}, VRAM={}, RT={}",
         if config.frame_generator.is_empty() { "game menu" } else { &config.frame_generator },
         if config.own_picture.is_empty() { "game menu" } else { &config.own_picture },
         config.f10.len(), if config.vram_manual { "manual" } else { "auto" },
         if !config.rt_chosen { "game menu" } else if config.ray_tracing { "on" } else { "off" });
     Ok(AuditPlan { config_path: path, shell, arguments, environment,
-        remove_environment: if own { vec!["REZ_BCPACK_TABLES".into()] } else { Vec::new() }, summary })
+        remove_environment: if own { vec!["REZ_BCPACK_TABLES".into()] } else { Vec::new() }, summary, warnings })
 }
 
 #[cfg(test)]
@@ -73,6 +84,7 @@ mod tests {
         let source = start_source(&root).unwrap();
         for fg in ["xess", "fsr", "off"] {
             let c = Config { frame_generator: fg.into(), gpu_vendor: "AMD".into(), hdr_off: true,
+                experimental: BTreeMap::from([("REZ_COMMAND_PACK".into(), true)]),
                 rt_chosen: true, ray_tracing: false, owned_addons: true,
                 f10: BTreeMap::from([("resolution".into(), "2560x1440".into()),
                     ("upscaler".into(), "xess".into()), ("upscaler_mode".into(), "balanced".into()),
@@ -81,6 +93,8 @@ mod tests {
             let mut args = plan.arguments.clone();
             let expected = engine_env(&c, "v2.4.0-perf.audit", &root, &source, true, &mut args);
             for pair in expected { assert!(plan.environment.contains(&pair)); }
+            assert!(plan.environment.contains(&("REZ_COMMAND_PACK".into(), "1".into())));
+            assert!(plan.warnings.iter().any(|w| w.contains("REZ_COMMAND_PACK")));
             assert!(plan.arguments.windows(2).any(|p| p[0] == "-Executable" && p[1] == root.join("rez-engine.exe").display().to_string()));
             assert!(plan.environment.iter().any(|(k, v)| k == "REZ_F10_START" && v.contains("upscaler_mode=balanced")));
             assert!(plan.environment.iter().any(|(k, v)| k == "REZ_LAUNCHER_SWITCHES" && v.contains("RESOLUTION=2560x1440")));

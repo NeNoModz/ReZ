@@ -37,8 +37,8 @@ if($ResolveOnly){Write-Output "BOOTSTRAP_PWSH7_FOUND=$pwsh";exit 0}
 $oldPath=$env:PATH
 $code=1
 try{
-    # The existing PLAY.cmd also invokes pwsh by name. Pass the discovered
-    # installation to children even when Explorer still has an old PATH.
+    # Pass the discovered installation to child play scripts even when
+    # Explorer still has an old PATH.
     $env:PATH=(Split-Path -Parent $pwsh)+';'+$oldPath
     & $pwsh -NoLogo -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'START_TEST.ps1') -Mode $Mode
     $code=$LASTEXITCODE

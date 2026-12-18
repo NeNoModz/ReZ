@@ -412,6 +412,8 @@ fn valid_tag(tag: &str) -> bool {
 #[serde(default)]
 pub struct Config {
     game_dir: String,
+    /// CPU-Complete launcher choices, kept distinct from these audit modes.
+    experimental: BTreeMap<String, bool>,
     /// Linux: the Proton folder to use (one with `proton` in it); empty: PROTONPATH, else the newest GE-Proton or Proton Experimental.
     #[serde(skip_serializing_if = "String::is_empty")]
     linux_proton: String,
@@ -485,6 +487,42 @@ pub struct Config {
 
 /// The switches of the versions from beta.23 a start hands on from the launcher's own
 /// environment as they are: neither the launcher nor that version's script clears them.
+const EXPERIMENTAL_SWITCHES: &[&str] = &[
+    "REZ_CPU_RESOURCE_SET",
+    "REZ_CPU_REFRESH_CACHE",
+    "REZ_CPU_OWNER_INDEX",
+    "REZ_CPU_FLIGHT_FILTER",
+    "REZ_FLIGHT_METADATA",
+    "REZ_JOURNAL_PRUNE",
+    "REZ_DESCRIPTOR_BLOCKS",
+    "REZ_FINALS_PRUNE",
+    "REZ_GEOMETRY_INDEX",
+    "REZ_PLANNER_INDEX",
+    "REZ_RELAY_SPARSE",
+    "REZ_GEOMETRY_OVERLAP",
+    "REZ_FLIGHT_SNAPSHOTS",
+    "REZ_DEPENDENCY_REVERSE",
+    "REZ_BRACKET_SUBSET",
+    "REZ_PLANNER_EARLY_EXIT",
+    "REZ_JOURNAL_CLEAN_SUMMARY",
+    "REZ_JOURNAL_MARKER_BATCH",
+    "REZ_USER_DATA_PLAN",
+    "REZ_ROOT_BIND_OPS",
+    "REZ_UPLOAD_INDEX",
+    "REZ_GEOMETRY_IDLE",
+    "REZ_RESOURCE_METADATA",
+    "REZ_COMMAND_PACK",
+    "REZ_PAGER_WORDS",
+    "REZ_RT_LOG_CACHE",
+    "REZ_BOOKKEEPING_MATH",
+];
+
+fn experimental_env(selected: &BTreeMap<String, bool>) -> Vec<(String, String)> {
+    std::iter::once(("REZ_CPU_EXPERIMENT".to_string(), "0".to_string()))
+        .chain(EXPERIMENTAL_SWITCHES.iter().map(|key| (key.to_string(), if selected.get(*key).copied().unwrap_or(false) { "1" } else { "0" }.to_string())))
+        .collect()
+}
+
 const PASSED_THROUGH: &[&str] = &[
     "REZ_SKIP_INTRO",
     "REZ_MIMALLOC",
@@ -842,6 +880,7 @@ fn read_config() -> Config {
 }
 
 fn normalize_config(mut c: Config) -> Config {
+    c.experimental.retain(|key, _| EXPERIMENTAL_SWITCHES.contains(&key.as_str()));
     // Language is no longer a selectable title option. Ignore an older saved override.
     c.f10.remove("language");
     if c.texture_room == 0 {
@@ -1237,6 +1276,7 @@ fn get_state() -> State {
 fn save_config(config: Config) -> Result<State, String> {
     let mut c = config;
     c.f10.remove("language");
+    c.experimental.retain(|key, _| EXPERIMENTAL_SWITCHES.contains(&key.as_str()));
     if !c.selected.is_empty() && !valid_tag(&c.selected) {
         return Err("invalid version".into());
     }
@@ -3132,6 +3172,7 @@ fn start_plan(tag: &str, prepared: Option<bool>, safe: bool) -> Result<StartPlan
     if own {
         cmd.envs(own_start_env(config.skip_intro, |k| std::env::var(k).ok()));
     }
+    cmd.envs(experimental_env(&config.experimental));
     // A console of its own, as the release's .cmd launchers have: what the start says stays readable.
     #[cfg(launcher_windows)]
     {
@@ -3199,7 +3240,7 @@ fn engine_env(config: &Config, tag: &str, dir: &Path, script_text: &str, own: bo
         // then stays 80, or the engine would take the percentage of it again), else as the room.
         let pct = memory::manual_vram_pct(config.vram_manual, config.texture_room);
         let reach = memory::reach(script_text);
-        let room = pct.filter(|_| !(reach.card_budget && card_mb > 0)).unwrap_or(80);
+        let room = pct.filter(|_| !(reach.card_target || (reach.card_budget && card_mb > 0))).unwrap_or(80);
         set_texture_room_arg(args, room);
         // PREPARE takes no arguments from here: the same value by the variable ENV_AMD.ps1 reads.
         memory_env.push(("REZ_TEXTURE_ROOM_PERCENT", room.to_string()));
