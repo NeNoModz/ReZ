@@ -86,6 +86,7 @@ jobs:
         shell: pwsh
         run: |
           $stage='build/rez-radio/stage'
+          Remove-Item "$stage/mods/vi_radio.log" -Force -ErrorAction SilentlyContinue
           Copy-Item build/rez-menu/bundle/mods/* "$stage/mods/"
           $zip='build/rez-radio/REZ-Spotify-Car-Radio-Update.zip'
           Compress-Archive -Path "$stage/mods","$stage/licenses","$stage/READ_ME_SPOTIFY.txt" -DestinationPath $zip
