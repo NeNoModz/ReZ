@@ -23,9 +23,12 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      - name: Validate test controller
+      - name: Build settings bridge and validate test controller
         shell: pwsh
-        run: ./scripts/perf-tests/TEST_CONTROLLER.ps1
+        run: |
+          cargo build --locked --release --manifest-path launcher/src-tauri/Cargo.toml --bin rez-test-settings
+          if ($LASTEXITCODE) { throw 'Settings bridge build failed' }
+          ./scripts/perf-tests/TEST_CONTROLLER.ps1 -SettingsExe launcher/src-tauri/target/release/rez-test-settings.exe
       - name: Wait for the matching optimized engine artifact
         shell: pwsh
         env:
@@ -54,7 +57,7 @@ jobs:
         run: |
           $dxc=Get-ChildItem 'C:/Program Files (x86)/Windows Kits/10/bin/*/x64/dxc.exe' | Sort-Object FullName -Descending | Select-Object -First 1
           if (!$dxc) { throw 'Windows SDK DXC unavailable' }
-          python tools/package_combined_audit.py --engine combined-engine --engine-commit f8c2ef68d368e7e12e46dbd78374262b46ba4e205ba377bb0db3ce397cfe2d7c --dxc $dxc.FullName --out combined-results 2>&1 | Tee-Object combined-pack.log
+          python tools/package_combined_audit.py --engine combined-engine --engine-commit f8c2ef68d368e7e12e46dbd78374262b46ba4e205ba377bb0db3ce397cfe2d7c --settings-helper launcher/src-tauri/target/release/rez-test-settings.exe --dxc $dxc.FullName --out combined-results 2>&1 | Tee-Object combined-pack.log
           if ($LASTEXITCODE) { throw 'Combined test pack failed' }
       - uses: actions/upload-artifact@v4
         if: success()

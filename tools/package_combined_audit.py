@@ -60,6 +60,7 @@ def main():
     p.add_argument('--engine', required=True, type=Path)
     p.add_argument('--engine-commit', required=True)
     p.add_argument('--dxc', required=True)
+    p.add_argument('--settings-helper', required=True, type=Path)
     p.add_argument('--out', required=True, type=Path)
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=False)
@@ -112,6 +113,7 @@ def main():
     tests = package / 'perf-tests'
     shutil.copy2(ROOT / 'scripts/perf-tests/START_TEST.ps1', tests / 'START_TEST.ps1')
     shutil.copy2(ROOT / 'scripts/perf-tests/BOOTSTRAP.ps1', tests / 'BOOTSTRAP.ps1')
+    shutil.copy2(args.settings_helper, tests / 'rez-test-settings.exe')
     shutil.copy2(ROOT / 'docs/COMBINED_TEST_GUIDE.md', package / 'READ_ME_FIRST.md')
     for name in ['LICENSE', 'NOTICE.md']:
         shutil.copy2(ROOT / name, tests / name)

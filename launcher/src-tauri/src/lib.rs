@@ -838,7 +838,10 @@ fn read_config() -> Config {
         .ok()
         .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|t| serde_json::from_str(&t).ok());
-    let mut c: Config = saved.unwrap_or_else(|| first_config(nvidia::detected_vendor(gpu_adapters()) == "AMD"));
+    normalize_config(saved.unwrap_or_else(|| first_config(nvidia::detected_vendor(gpu_adapters()) == "AMD")))
+}
+
+fn normalize_config(mut c: Config) -> Config {
     // Language is no longer a selectable title option. Ignore an older saved override.
     c.f10.remove("language");
     if c.texture_room == 0 {
@@ -849,6 +852,8 @@ fn read_config() -> Config {
     }
     c
 }
+
+pub mod audit_start;
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(dir) = path.parent() {

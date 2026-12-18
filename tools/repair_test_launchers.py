@@ -22,6 +22,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--original', required=True, type=Path)
     p.add_argument('--out', required=True, type=Path)
+    p.add_argument('--settings-helper', required=True, type=Path)
     args = p.parse_args()
     assert digest(args.original.read_bytes()) == '6932ad97864f6981f2142543e0a4ecd3acdafc26940ba70838c1c68a9a7f9c59'
     with zipfile.ZipFile(args.original) as z:
@@ -34,6 +35,9 @@ def main():
     patch = {name: test_command(mode) for name, mode in MODES.items()}
     for name in ['START_TEST.ps1', 'BOOTSTRAP.ps1']:
         patch['perf-tests/'+name] = (ROOT / 'scripts/perf-tests' / name).read_bytes()
+    helper=args.settings_helper.read_bytes()
+    assert helper[:2] == b'MZ', 'Expected the compiled Windows settings bridge'
+    patch['perf-tests/rez-test-settings.exe'] = helper
     patch['READ_ME_FIRST.md'] = (ROOT / 'docs/COMBINED_TEST_GUIDE.md').read_bytes()
     files.update(patch)
     manifest['files'] = [{'path': name, 'sha256': digest(data)} for name, data in sorted(files.items())

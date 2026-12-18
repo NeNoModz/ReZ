@@ -2,7 +2,7 @@
 
 This is an AMD update for an existing REZ package, not a standalone installation. It includes the optimized engine, its matching AMD shader pack, the earlier RT shader experiments, and the latest probe histogram experiment. Existing game files, launcher, runtime DLLs, XeSS/FSR files and mod-menu files are reused.
 
-PowerShell 7 is required. If missing, run `winget install --id Microsoft.PowerShell --source winget` in Command Prompt, then close the terminal completely and reopen it. The test buttons also find standard PowerShell 7 installations outside PATH and pass the correct path to the existing play scripts.
+PowerShell 7 is required. The buttons find both standard installations and the launcher's private portable copy. If neither exists, run `winget install --id Microsoft.PowerShell --source winget` in Command Prompt, then close the terminal completely and reopen it.
 
 1. Close the game. Copy your existing REZ renderer folder to a short path such as `C:\REZ-Test`. Keep the original renderer folder untouched. The game installation itself does not need copying.
 2. Extract this update into `C:\REZ-Test`, replacing the engine and AMD shaders in that copy. Keep the existing `PLAY.cmd`, launcher and runtime folders there.
@@ -20,7 +20,9 @@ PowerShell 7 is required. If missing, run `winget install --id Microsoft.PowerSh
 
 Core fixes are automatic in every mode: CPU queue/allocation/copy improvements, removal of release shader debug counters, and duplicate initial-page hash removal. `CORE_ONLY` is therefore an updated-core baseline, not a pre-update engine. To compare those automatic fixes, use `PLAY.cmd` from your untouched original renderer folder.
 
-Each test uses the ordinary installed play script, game selection, saves and F10 settings. The helper preserves the list of accepted launcher switches, adding just the two new engine switches. Test flags are set only for that launch and the caller's environment is restored afterward. These buttons are separate from the launcher experimental tab. They do not rewrite saved launcher choices or turn all historical experiments on. For the old-renderer comparison, use its direct `PLAY.cmd` too; a GUI launch can pass different environment settings.
+Each test reads the saved launcher profile through a small native helper built from the launcher's own settings mapping. It applies the same frame generation, F10 options, resolution, HDR/RT, memory choices, game folder and cache path, while explicitly targeting the updated engine in this test folder. The selected experiment is applied afterward. Launcher configuration and game-menu settings are not rewritten, and process environment changes are restored on exit. The console identifies the configuration file and selected profile summary.
+
+The usual profile is `%LOCALAPPDATA%\ReZ\launcher\config.json`. If your launcher uses another profile, put its full filename in `perf-tests\launcher-config-path.txt`. Missing or invalid profiles produce an error instead of silently starting with default settings. Save your choices in the launcher before starting a test. These buttons remain separate from the experimental tab.
 
 ## Useful comparison
 

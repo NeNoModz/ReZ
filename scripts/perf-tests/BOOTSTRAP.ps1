@@ -12,6 +12,12 @@ foreach($base in @($env:ProgramW6432,$env:ProgramFiles)){
 if($env:LOCALAPPDATA){
     $candidates+=Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\pwsh.exe'
     $candidates+=Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links\pwsh.exe'
+    # The native launcher can provision PowerShell privately without
+    # adding it to PATH or installing it system-wide.
+    $portable=Join-Path $env:LOCALAPPDATA 'ReZ\launcher'
+    foreach($dir in Get-ChildItem -LiteralPath $portable -Directory -Filter 'PowerShell-*-win-x64' -ErrorAction SilentlyContinue){
+        $candidates+=Join-Path $dir.FullName 'pwsh.exe'
+    }
 }
 $pwsh=$null
 foreach($candidate in $candidates | Select-Object -Unique){
