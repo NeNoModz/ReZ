@@ -1,0 +1,138 @@
+diff --git a/asi/Cargo.toml b/asi/Cargo.toml
+index 5340d7e..2847424 100644
+--- a/asi/Cargo.toml
++++ b/asi/Cargo.toml
+@@ -9,6 +9,8 @@ repository = "https://github.com/c4k3ss/GTA-VI-Spotify-Radio"
+ [features]
+ # research exports for tools/inject.py `call` (memory dumps, text/native logs, watchpoints, the mixer recorder)
+ dev = []
++# Managed by REZ: pinned for process lifetime; never replaced by the upstream updater.
++rez-managed = []
+ 
+ [lib]
+ crate-type = ["cdylib"]
+diff --git a/asi/src/lib.rs b/asi/src/lib.rs
+index d08c080..0ec91aa 100644
+--- a/asi/src/lib.rs
++++ b/asi/src/lib.rs
+@@ -14,6 +14,8 @@ use windows_sys::Win32::System::ProcessStatus::{EnumProcessModules, GetModuleFil
+ use windows_sys::Win32::System::SystemServices::{DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH};
+ use windows_sys::Win32::System::Threading::{CreateMutexW, CreateThread, GetCurrentProcess};
+ 
++#[cfg(feature = "rez-managed")]
++mod rez;
+ mod game;
+ mod hook;
+ mod setup;
+@@ -245,6 +247,20 @@ unsafe extern "system" fn main_thread(_: *mut core::ffi::c_void) -> u32 {
+ }
+ 
+ fn start_up() -> u32 { unsafe {
++    // ViceHook can reload ASIs without calling vi_link_stop. Keep this audio
++    // plugin mapped for the process lifetime: restarting the game changes it.
++    #[cfg(feature = "rez-managed")]
++    {
++        let mut held: HMODULE = std::ptr::null_mut();
++        let flags = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | windows_sys::Win32::System::LibraryLoader::GET_MODULE_HANDLE_EX_FLAG_PIN;
++        if GetModuleHandleExW(flags, main_thread as *const () as *const u16, &mut held) == 0 {
++            log("REZ radio: could not pin the audio plugin; nothing started");
++            RUNNING.store(false, Ordering::SeqCst);
++            return 1;
++        }
++        rez::PINNED.store(true, Ordering::Release);
++        log("REZ radio: managed build; restart the game to update or remove it");
++    }
+     log(&format!("vi_radio loaded from {}", our_dir().display()));
+     // one active copy per game process
+     let name: Vec<u16> = format!("Local\\vi_radio_{}", std::process::id()).encode_utf16().chain(Some(0)).collect();
+diff --git a/asi/src/pad.rs b/asi/src/pad.rs
+index 6750e73..c3d9b50 100644
+--- a/asi/src/pad.rs
++++ b/asi/src/pad.rs
+@@ -40,6 +40,15 @@ type GetState = unsafe extern "system" fn(u32, *mut State) -> u32;
+ 
+ fn presses() -> std::sync::MutexGuard<'static, Vec<(Instant, Skip)>> { PRESSES.lock().unwrap_or_else(|p| p.into_inner()) }
+ 
++/// REZ menu skip request: never waits for the audio/link thread, bounded queue.
++pub fn enqueue(skip: Skip) -> bool {
++    let Ok(mut p) = PRESSES.try_lock() else { return false; };
++    p.retain(|(t, _)| fresh(*t));
++    if p.len() >= 8 { return false; }
++    p.push((Instant::now(), skip));
++    true
++}
++
+ /// The presses waiting for link.rs, oldest first, with when each was made; each is handed out once.
+ pub fn take() -> Vec<(Instant, Skip)> {
+     presses().drain(..).filter(|(t, _)| fresh(*t)).collect()
+@@ -199,3 +208,15 @@ mod tests {
+         assert_eq!(v(DPAD_LEFT, DPAD_LEFT | X | B), vec![Skip::Next, Skip::Previous]);
+     }
+ }
++
++#[cfg(test)]
++mod rez_queue_tests {
++    #[test]
++    fn queue_is_bounded() {
++        let _ = super::take();
++        for _ in 0..8 { assert!(super::enqueue(super::Skip::Next)); }
++        assert!(!super::enqueue(super::Skip::Previous));
++        assert_eq!(super::take().len(), 8);
++        assert!(super::take().is_empty());
++    }
++}
+diff --git a/asi/src/rez.rs b/asi/src/rez.rs
+new file mode 100644
+index 0000000..cf77649
+--- /dev/null
++++ b/asi/src/rez.rs
+@@ -0,0 +1,36 @@
++//! Small REZ menu ABI. No game pointers cross the DLL boundary and no media call
++//! or game native runs on the caller's script/render thread.
++use std::sync::atomic::{AtomicBool, Ordering};
++
++pub static PINNED: AtomicBool = AtomicBool::new(false);
++#[no_mangle]
++pub extern "system" fn rez_radio_abi() -> u32 { 1 }
++#[no_mangle]
++pub extern "system" fn rez_radio_status() -> u32 {
++    u32::from(crate::build_ok())
++        | (u32::from(crate::setup::CLONE.load(Ordering::Relaxed) != 0) << 1)
++        | (u32::from(crate::inject::installed()) << 2)
++        | (u32::from(crate::inject::feeding()) << 3)
++        | (u32::from(PINNED.load(Ordering::Acquire)) << 4)
++}
++#[no_mangle]
++pub extern "system" fn rez_radio_blocks() -> u64 { crate::inject::BLOCKS.load(Ordering::Relaxed) }
++/// 1=next, 2=previous. The existing link worker checks that our in-game station
++/// still plays and drops commands older than two seconds before touching Spotify.
++#[no_mangle]
++pub extern "system" fn rez_radio_skip(direction: u32) -> u32 {
++    if !crate::inject::installed() || crate::QUIT.load(Ordering::Relaxed) { return 0; }
++    let skip = match direction { 1 => crate::pad::Skip::Next, 2 => crate::pad::Skip::Previous, _ => return 0 };
++    u32::from(crate::pad::enqueue(skip))
++}
++
++#[cfg(test)]
++mod tests {
++    #[test]
++    fn cold_bridge_does_not_touch_game_memory_or_queue_controls() {
++        assert_eq!(super::rez_radio_abi(), 1);
++        assert_eq!(super::rez_radio_status() & 15, 0);
++        assert_eq!(super::rez_radio_blocks(), 0);
++        for value in [0, 1, 2, 3, u32::MAX] { assert_eq!(super::rez_radio_skip(value), 0); }
++    }
++}
+diff --git a/asi/src/update.rs b/asi/src/update.rs
+index 742cf13..462e37b 100644
+--- a/asi/src/update.rs
++++ b/asi/src/update.rs
+@@ -68,7 +68,7 @@ static LAUNCH_CHECKED: AtomicBool = AtomicBool::new(false);
+ /// (larp's). The only copies that update (or roll back) themselves; a dev copy loaded by tools/inject.py does not.
+ fn installed() -> bool {
+     let me = crate::our_path();
+-    !cfg!(feature = "dev") && (is_asi(&me) || crate::our_dir().file_name().is_some_and(|n| n.eq_ignore_ascii_case("mods")))
++    !cfg!(feature = "rez-managed") && !cfg!(feature = "dev") && (is_asi(&me) || crate::our_dir().file_name().is_some_and(|n| n.eq_ignore_ascii_case("mods")))
+ }
+ fn is_asi(me: &Path) -> bool { me.extension().is_some_and(|e| e.eq_ignore_ascii_case("asi")) }
+ /// The release asset this copy updates from: the one of its own kind.

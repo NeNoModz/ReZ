@@ -1,4 +1,4 @@
-# REZ Menu 1.0.0-rez.2
+# REZ Menu 1.0.0-rez.3
 
 F2 opens the REZ Command Center; RB + d-pad left opens it on a controller.
 Navigate with arrows and Enter, go back with Backspace, and pin favourites with Tab.
@@ -44,3 +44,14 @@ it is based on Kerosene by ACDevkit (MIT). REZ supplies the patch, theme, naviga
 Upstream licences and notices are included in the resulting ZIP; no game files are redistributed.
 
 For the existing launcher, extract `REZ-Menu-Launcher-Install.zip` beside the selected version's `rez-engine.exe`, leave the inner ZIP compressed, then choose Mods > Install / update > ReZ Menu. The inner archive keeps its BogdyMenu-*-victory.zip name plus matching SHA-256 so older portable launchers recognize the update. REZ does not show the obsolete advice to remove SDL3.dll; that file is part of the renderer runtime.
+
+
+## Spotify Car Radio (rez.3)
+
+F2 > Spotify Car Radio (also under Vehicle Workshop) shows the companion
+radio plugin's station, hook and mixer-block status, queues next/previous
+requests, opens Spotify, and displays a QR to the official Spotify Connect
+setup guide. The QR is explicitly a help link, not an account pairing token.
+The game wheel's Spotify station controls listening. The menu has no audio
+player of its own. The companion plugin feeds the actual game's radio mixer;
+see ../radio/README.md and the packaged READ_ME_SPOTIFY.txt.
