@@ -392,3 +392,7 @@ main > #prep { position: sticky; top: 0; z-index: 8; margin: 0 0 16px; padding: 
 .f10-grid .field small { color: var(--muted); font-size: 12px; }
 .warn-note { color: var(--gold-light); font-size: 12px; }
 .ghost.primary-lvl { border-color: var(--gold-light); color: var(--gold-light); }
+
+#experiment-presets { flex-wrap: wrap; gap: 8px; }
+#experiment-switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; margin: 24px 0; }
+.experiment-option { padding: 12px; border: 1px solid #493355; border-radius: 10px; }

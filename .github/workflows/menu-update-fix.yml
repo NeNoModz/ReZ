@@ -1,0 +1,61 @@
+name: REZ menu update repair
+on:
+  push:
+    branches: ['fix/rez-menu-patch-install']
+    paths: ['launcher/**', 'mod-menu/MENU_UPDATE_FIX.txt', '.github/workflows/menu-update-fix.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  launcher:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - name: Clone exact repair revision
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/NeNoModz/ReZ .
+          if ($LASTEXITCODE) { throw 'Clone failed' }
+          git checkout --detach $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'Checkout failed' }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Check launcher, portable folders, settings and menu persistence
+        shell: pwsh
+        run: |
+          cargo test --locked --manifest-path launcher/src-tauri/Cargo.toml --lib
+          if ($LASTEXITCODE) { throw 'Launcher regression checks failed' }
+          node --check launcher/ui/app.js
+          if ($LASTEXITCODE) { throw 'Launcher UI syntax check failed' }
+          python -c "from pathlib import Path; h=Path('launcher/ui/index.html').read_text(encoding='utf-8'); j=Path('launcher/ui/app.js').read_text(encoding='utf-8'); assert 'view-experimental' in h and 'experiment-switches' in h and 'function renderExperiments()' in j and 'renderExperiments();' in j; print('EXPERIMENTAL_UI_RETAINED')"
+      - name: Build replacement launcher
+        shell: pwsh
+        run: |
+          npm ci --prefix launcher
+          if ($LASTEXITCODE) { throw 'npm install failed' }
+          Push-Location launcher
+          try {
+            npm run build
+            if ($LASTEXITCODE) { throw 'Launcher build failed' }
+          } finally { Pop-Location }
+          New-Item -ItemType Directory -Force menu-update-repair | Out-Null
+          Copy-Item launcher/src-tauri/target/release/rez-launcher.exe menu-update-repair/ReZ-Launcher.exe
+          Copy-Item mod-menu/MENU_UPDATE_FIX.txt menu-update-repair/READ_ME_MENU_UPDATE_FIX.txt
+          (Get-FileHash menu-update-repair/ReZ-Launcher.exe -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content menu-update-repair/LAUNCHER_SHA256.txt -Encoding ascii
+          Compress-Archive -Path menu-update-repair/* -DestinationPath REZ-Menu-Update-Launcher-Fix.zip
+          (Get-FileHash REZ-Menu-Update-Launcher-Fix.zip -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content REZ-Menu-Update-Launcher-Fix.zip.sha256 -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REZ-Menu-Update-Launcher-Fix
+          path: |
+            REZ-Menu-Update-Launcher-Fix.zip
+            REZ-Menu-Update-Launcher-Fix.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
