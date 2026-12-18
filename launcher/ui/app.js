@@ -1550,7 +1550,7 @@ Object.assign(STRINGS.en, {
 });
 Object.assign(STRINGS.en, {
   'nav.mods': 'Mods', 'mods.title': 'Mods', 'mods.menu': 'Mod menu (story mode)',
-  'mods.intro': "Optional and off by default. ReZ Menu (with the ReZ look, keys that don't clash with the engine). The launcher uses the menu included in V2.4, checks its SHA-256 and puts only the chosen one in the game when you press Play. Opens with F2.",
+  'mods.intro': "Optional and off by default. ReZ Menu (with the ReZ look, keys that don't clash with the engine). Car and NPC spawners, bodyguards, player powers, weapons, vehicle workshop, teleport, world controls, sandbox powers and a camera studio. Search all options or pin favourites with Tab. The launcher verifies the bundled menu and installs it when enabled. Opens with F2.",
   'mods.warn': 'Warning: story mode only, at your own risk, never online. A trainer can affect your saved games: back them up (Saves page) before using it.',
   'mods.choice': 'Menu in the game', 'mods.off.name': 'Off',
   'mods.install': 'Install / update', 'mods.uninstall': 'Uninstall',

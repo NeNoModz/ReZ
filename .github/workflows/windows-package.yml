@@ -12,7 +12,12 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: Clone public source with automatic Git object format
-        run: git clone --depth=1 --branch main https://github.com/NeNoModz/ReZ .
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/NeNoModz/ReZ .
+          if ($LASTEXITCODE) { throw 'Clone failed' }
+          git checkout --detach $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'Checkout failed' }
       - name: Preserve package shell script line endings
         shell: pwsh
         run: |
@@ -48,12 +53,15 @@ jobs:
           npm run build
           if ($LASTEXITCODE) { throw 'Launcher build failed' }
           Pop-Location
+      - name: Build bundled REZ Menu
+        shell: pwsh
+        run: ./scripts/BUILD_REZ_MENU.ps1
       - name: Fetch verified dependencies and package
         shell: pwsh
         run: |
           ./scripts/FETCH_PACKAGE_DEPS.ps1 -OutDirectory "$PWD/package-deps"
           $artifact = Get-ChildItem build/artifacts -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-          ./scripts/PACKAGE_AMD.ps1 -Artifact $artifact.FullName -Version 2.4.0-rez.1 -RuntimeDlls "$PWD/package-deps" -Sdl3Dll "$PWD/package-deps/SDL3.dll" -OutDirectory "$PWD/dist"
+          ./scripts/PACKAGE_AMD.ps1 -Artifact $artifact.FullName -Version 2.4.0-rez.1 -RuntimeDlls "$PWD/package-deps" -Sdl3Dll "$PWD/package-deps/SDL3.dll" -OutDirectory "$PWD/dist" -MenuDirectory "$PWD/build/rez-menu/bundle"
           $inner = Get-ChildItem dist -Filter *.zip | Select-Object -First 1
           New-Item -ItemType Directory -Force dist/package/local-releases | Out-Null
           Copy-Item $inner.FullName dist/package/local-releases/v2.4.0-rez.1.zip
