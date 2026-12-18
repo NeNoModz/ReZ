@@ -11,13 +11,19 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
-      - name: Clone source revision
+      - name: Read the pinned standalone sources through the repository API
         shell: pwsh
+        env:
+          SOURCE_TOKEN: ${{ github.token }}
         run: |
-          git clone --no-checkout https://github.com/NeNoModz/ReZ .
-          if ($LASTEXITCODE) { throw 'Clone failed' }
-          git checkout --detach $env:GITHUB_SHA
-          if ($LASTEXITCODE) { throw 'Checkout failed' }
+          $headers=@{Authorization="Bearer $env:SOURCE_TOKEN";Accept='application/vnd.github.raw+json';'X-GitHub-Api-Version'='2022-11-28'}
+          $files=@('Cargo.toml','Cargo.lock','src/main.rs','EXPORT_HOT_SHADERS.ps1','EXPORT_HOT_SHADERS.cmd','README.txt') | ForEach-Object { 'tools/hot-shader-export/'+$_ }
+          $files+=@('LICENSE','NOTICE.md','rust-toolchain.toml')
+          foreach($path in $files){
+            $parent=Split-Path -Parent $path
+            if($parent){New-Item -ItemType Directory -Force $parent | Out-Null}
+            Invoke-WebRequest -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/contents/${path}?ref=$env:GITHUB_SHA" -Headers $headers -OutFile $path
+          }
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
