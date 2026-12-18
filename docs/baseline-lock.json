@@ -121,7 +121,7 @@
     "crates/rez-gpu/src/pipeline/host.rs": "bfe88657e532a8b93588c5b78ae7d4dcf934871d7c621e3869e3ce213100379f",
     "crates/rez-gpu/src/pipeline/make.rs": "704cbbaf6edcd8d43755c695175bfdf02cf2738c004543f0a10120eb0c466110",
     "crates/rez-gpu/src/pipeline/make/prebind.rs": "f7b57c0b207f003a8d9c641f4e3ddb5df49986312db3a4d0697b44aee1f657b0",
-    "crates/rez-gpu/src/pipeline/manifest.rs": "2a3532df1e8e857a37b9cb99a1973e2a67b8035bdaba57ef40450eb5ee2ae0b7",
+    "crates/rez-gpu/src/pipeline/manifest.rs": "1d607652bf3b74926a6bdf0696aaf7d9ad606338a1f7444b93d202d13a4050fb",
     "crates/rez-gpu/src/pipeline/samplers.rs": "ac5af220f8442f116065090eae247f11d4993bec5189fabcbf5af311b46f2eab",
     "crates/rez-gpu/src/pix.rs": "e46caf4df11bd84a5e064ed89e6a11f6ee0bf479dddecbc41335d6aee9e22f0e",
     "crates/rez-gpu/src/planes.rs": "232e7345afc8ba13d4dae4b1591c4ad3dad5d74fd26518c0ed8c898163953915",
@@ -145,7 +145,7 @@
     "crates/rez-gpu/src/rr.rs": "6cc32ccf6bfc27f33cec8e01e7c0d412e40072cce04b5ef85ecd78f323cdca85",
     "crates/rez-gpu/src/rr/convert.rs": "500a706f4f9f2cc8356f83e7273d89a09f2a02e10114934576166e491ae049c7",
     "crates/rez-gpu/src/rr/gbuffer.rs": "88e5dfecced4b14521f509ebd44fd43761a7963acb7680c8f7e55c520c04b4c8",
-    "crates/rez-gpu/src/rt.rs": "2608b1f338aaa1ef3029aca2b983339d0b581ceffc3daca144b007cf7b7e24c2",
+    "crates/rez-gpu/src/rt.rs": "da6b18406e67823e465cc9deeb4d0f5bfc4ba97ed0aae336a8ae366ec15fa572",
     "crates/rez-gpu/src/safecopy.rs": "0fe9fca209f1b029354b2f5aefb1941e36afc5ff3f612755872d2f070850a051",
     "crates/rez-gpu/src/sampler.rs": "cd4833613a2af365c8e84940016ec5677d4f0f3539e11b9aa8a78e80003ef1c4",
     "crates/rez-gpu/src/shader_cache.rs": "7d5a606ef7e52df0575eec5688150e8e60b8ee46841701fc43bf564b2ee3ffc6",
@@ -596,6 +596,7 @@
     "shaders/replace-amd/f76abe011ea678b3.compute.hlsl": "User-authorized native-FPS audit: opt-in AMD triangle-only query specialization; optional diagnostic counter guard where present. Default traversal/image math retained. See docs/NATIVE_FPS_AUDIT.md.",
     "shaders/replace-amd/fb515ca95d694c18.compute.hlsl": "User-authorized native-FPS audit: opt-in AMD triangle-only query specialization; optional diagnostic counter guard where present. Default traversal/image math retained. See docs/NATIVE_FPS_AUDIT.md.",
     "shaders/replace-amd/ffd9788ba9fec033.compute.hlsl": "User-authorized native-FPS audit: opt-in AMD triangle-only query specialization; optional diagnostic counter guard where present. Default traversal/image math retained. See docs/NATIVE_FPS_AUDIT.md.",
-    "crates/rez-gpu/src/pipeline/manifest.rs": "Fix stale branding-only test fixture: mixed-case REZ pipeline environment name is included; legacy Bogdy name remains a negative case. Production cache code unchanged."
+    "crates/rez-gpu/src/pipeline/manifest.rs": "Exclude independent host instance-translation lookup selection from title pipeline cache identity; runtime-knob regression coverage. See docs/DEEP_NATIVE_FPS_AUDIT.md.",
+    "crates/rez-gpu/src/rt.rs": "User-authorized deeper native-FPS audit: opt-in exact packed BLAS instance lookup with sorted fallback and separate opt-in GPU timestamps; see docs/DEEP_NATIVE_FPS_AUDIT.md. No geometry, pacing or upscaler change. Hardware FPS pending."
   }
 }

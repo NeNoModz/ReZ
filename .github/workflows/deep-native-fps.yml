@@ -1,0 +1,51 @@
+name: REZ deep native FPS validation
+on:
+  push:
+    branches: [perf/rez-deep-native-fps]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - name: Clone the tested revision
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/NeNoModz/ReZ .
+          if ($LASTEXITCODE) { throw 'Clone failed' }
+          git checkout --detach $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'Checkout failed' }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Lookup differential tests and incremental CPU cost
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force deep-results | Out-Null
+          python tools/check_baseline.py
+          if ($LASTEXITCODE) { throw 'Baseline check failed' }
+          ./scripts/TEST_REZ_ENV.ps1
+          if ($LASTEXITCODE) { throw 'Startup switch test failed' }
+          rustc --edition=2024 -O --test crates/rez-gpu/src/rt/instance_lookup.rs -o deep-results/instance-tests.exe
+          if ($LASTEXITCODE) { throw 'Lookup tests compilation failed' }
+          ./deep-results/instance-tests.exe --nocapture 2>&1 | Tee-Object deep-results/lookup-tests.txt
+          if ($LASTEXITCODE) { throw 'Lookup differential tests failed' }
+          rustc --edition=2024 -O tools/rt_instance_bench.rs -o deep-results/instance-bench.exe
+          if ($LASTEXITCODE) { throw 'Lookup benchmark compilation failed' }
+          ./deep-results/instance-bench.exe 2>&1 | Tee-Object deep-results/lookup-model.txt
+          if ($LASTEXITCODE) { throw 'Lookup model comparison failed' }
+      - name: GPU integration including mandatory WARP compute execution
+        shell: pwsh
+        run: |
+          cargo test --locked -p rez-gpu --lib -- --nocapture 2>&1 | Tee-Object deep-results/gpu-tests.txt
+          if ($LASTEXITCODE) { throw 'GPU integration tests failed' }
+          cargo check --locked -p rez-gpu --features diagnostics 2>&1 | Tee-Object deep-results/diagnostics.txt
+          if ($LASTEXITCODE) { throw 'Diagnostics build failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: REZ-deep-instance-lookup-proof
+          path: deep-results/*.txt
+          retention-days: 30

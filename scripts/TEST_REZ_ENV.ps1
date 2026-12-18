@@ -9,11 +9,13 @@ try {
     $env:REZ_F10_START = 'frame_cap=60'
     $env:REZ_NO_AUTO_DEPS = '1'
     $env:REZ_OWNED_ADDONS = '1'
+    $env:REZ_RT_INSTANCE_LOOKUP = 'hash'
     Set-BogdyEngineEnvironment -Root $root -Cache (Join-Path $root 'cache') -Data (Join-Path $root 'data') | Out-Null
     if ($env:REZ_FRAME_GENERATOR -ne 'fsr') { throw 'Launcher frame-generation choice was lost' }
     if ($env:REZ_F10_START -notmatch '(^|;)frame_cap=60(;|$)') { throw 'F10 start options were lost' }
     if ($env:REZ_NO_AUTO_DEPS -ne '1') { throw 'Dependency provisioning policy was lost' }
     if ($env:REZ_OWNED_ADDONS -ne '1') { throw 'Explicit owned-content declaration was lost' }
+    if ($env:REZ_RT_INSTANCE_LOOKUP -ne 'hash') { throw 'RT instance lookup experiment was lost' }
     $env:REZ_OWNED_ADDONS = '0'
     Set-BogdyEngineEnvironment -Root $root -Cache (Join-Path $root 'cache') -Data (Join-Path $root 'data') | Out-Null
     if ($env:REZ_OWNED_ADDONS -ne '0') { throw 'Owned-content Off was lost' }
