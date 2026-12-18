@@ -1,0 +1,34 @@
+name: REZ mod menu
+on:
+  push:
+    branches: [main, 'feat/rez-mod-menu']
+    paths: ['mod-menu/**', 'scripts/BUILD_REZ_MENU.ps1', '.github/workflows/rez-menu.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  menu:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Clone selected revision
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/NeNoModz/ReZ .
+          if ($LASTEXITCODE) { throw 'Clone failed' }
+          git checkout --detach $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'Checkout failed' }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build REZ Menu with verified hook
+        shell: pwsh
+        run: ./scripts/BUILD_REZ_MENU.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReZ-Menu-1.0.0-rez.1
+          path: |
+            build/rez-menu/ReZ-Menu-*.zip
+            build/rez-menu/ReZ-Menu-*.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
