@@ -1,5 +1,7 @@
 # ReZ
 
+> **Unsigned download:** ReZ currently has no trusted publisher signature. Windows may block downloaded scripts. Before extracting the ZIP, open **Properties → Unblock → Apply** if available. See [download instructions](packaging/UNSIGNED-DOWNLOAD-NOTICE.txt).
+
 Development source based primarily on Bogdy/Kelvaroq improvements. Preserve upstream graphics, XeSS, streaming and presentation defaults; evaluate donor changes individually.
 
 This is an unverified source checkpoint, not a playable release. No native-FPS improvement is claimed. Build and gameplay validation remain required. The launcher accepts verified local ReZ packages and does not offer upstream executables as ReZ downloads.

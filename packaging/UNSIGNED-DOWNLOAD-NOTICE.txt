@@ -1,0 +1,25 @@
+ReZ download notice: unsigned development build
+
+ReZ's launcher, engine and PowerShell scripts are currently unsigned. Windows
+may show an unknown-publisher warning or block downloaded PowerShell scripts.
+We do not yet have a trusted code-signing certificate.
+
+BEFORE EXTRACTING A DOWNLOADED ZIP
+1. Only proceed if you trust the download's source.
+2. Right-click the downloaded ZIP and choose Properties.
+3. If an Unblock checkbox is shown, tick it, click Apply, then OK.
+4. Extract the ZIP normally. For replacement updates, close the game and
+   launcher before replacing the matching executable in your existing setup.
+
+If you already extracted the files and PowerShell says a script is not
+"digitally signed", unblock the original ZIP and extract it into a fresh
+folder. Preserve your saved games and settings. A GitHub artifact can contain
+another ZIP; check that inner ZIP's Properties before extracting it too.
+
+If no Unblock option appears, or the error persists, report the exact error.
+Unblocking does not satisfy an AllSigned or centrally managed signing policy.
+Do not disable Windows security or change the system-wide execution policy
+just to run ReZ.
+
+Checksums detect mismatched files; they do not identify a trusted publisher
+or guarantee that a file is safe. This notice is not a digital signature.

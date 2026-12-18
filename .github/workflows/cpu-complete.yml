@@ -64,6 +64,9 @@ jobs:
           New-Item -ItemType Directory -Force dist/engine-update, dist/launcher-update | Out-Null
           Copy-Item "$($artifact.FullName)/rez-engine.exe" dist/engine-update/rez-engine.exe
           Copy-Item launcher/src-tauri/target/release/rez-launcher.exe dist/launcher-update/ReZ-Launcher.exe
+          Copy-Item packaging/UNSIGNED-DOWNLOAD-NOTICE.txt dist/engine-update/READ-FIRST-UNSIGNED.txt
+          Copy-Item packaging/UNSIGNED-DOWNLOAD-NOTICE.txt dist/launcher-update/READ-FIRST-UNSIGNED.txt
+          Get-Content packaging/UNSIGNED-DOWNLOAD-NOTICE.txt | Add-Content $env:GITHUB_STEP_SUMMARY
           foreach ($file in 'dist/engine-update/rez-engine.exe', 'dist/launcher-update/ReZ-Launcher.exe') {
             if (!(Test-Path $file)) { throw "Missing replacement: $file" }
             (Get-FileHash $file -Algorithm SHA256).Hash | Set-Content "$file.sha256"
