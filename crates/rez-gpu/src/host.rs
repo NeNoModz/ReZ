@@ -4656,6 +4656,7 @@ impl CardCompares {
 }
 
 mod card_fused;
+mod card_hash_runs;
 
 #[cfg(test)]
 mod card_compare_tests;
@@ -9706,16 +9707,19 @@ impl Host {
                             list.SetComputeRoot32BitConstants(0, 6, constants.as_ptr().cast(), 0);
                             list.Dispatch(run.pieces, 1, 1);
                         } else {
-                            let mut total_pieces = 0u64;
-                            for &(a, b) in ranges {
-                                let run = shadow.card_run(a, b);
-                                total_pieces += u64::from(run.pieces);
-                                let constants = [run.first, run.skew, size as u32, run.pieces, 0, 0];
+                            // All byte-exact copies and their transitions precede
+                            // this loop. Mode 0 hashes complete pieces, so dirty
+                            // ranges in the same piece see identical input.
+                            let spans = ranges.iter().map(|&(a, b)| {
+                                let s = shadow.card_run(a, b);
+                                card_hash_runs::Span { first: s.first, pieces: s.pieces, skew: s.skew }
+                            });
+                            let (passes, pieces) = card_hash_runs::record(size as u32, spans, |constants| {
                                 list.SetComputeRoot32BitConstants(0, 6, constants.as_ptr().cast(), 0);
-                                list.Dispatch(run.pieces, 1, 1);
-                            }
-                            CARD_PASSES[0].fetch_add(ranges.len() as u64, Ordering::Relaxed);
-                            CARD_PASSES[1].fetch_add(total_pieces, Ordering::Relaxed);
+                                list.Dispatch(constants[3], 1, 1);
+                            });
+                            CARD_PASSES[0].fetch_add(passes, Ordering::Relaxed);
+                            CARD_PASSES[1].fetch_add(pieces, Ordering::Relaxed);
                         }
                     }
                     if merge_copies {

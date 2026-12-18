@@ -219,3 +219,6 @@ fn card_fused_matches_on_warp() {
     }
     println!("CARD_FUSED_WARP_OK WARP matched 25 compare/fetch pairs (145 piece checks), 50 separate dispatches vs 25 fused, excluding initial hashes. Checked table[0] vs independent GPU counter, hashes, flags, ticket permutations and all slot bytes.");
 }
+
+#[path = "card_hash_runs_warp.rs"]
+mod hash_runs;
