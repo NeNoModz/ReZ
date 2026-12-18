@@ -109,6 +109,19 @@ use crate::askwhy::{Ask, Who};
 use crate::host::{HostList, host, transition};
 use crate::sparse::{Class, Span, Sparse};
 
+mod instance_lookup;
+#[cfg(test)]
+mod instance_warp;
+
+fn hash_instances() -> bool {
+    static HASH: OnceLock<bool> = OnceLock::new();
+    *HASH.get_or_init(|| {
+        let enabled = std::env::var("REZ_RT_INSTANCE_LOOKUP").is_ok_and(|s| s.trim().eq_ignore_ascii_case("hash"));
+        tracing::info!(enabled, "host ray tracing: packed BLAS lookup requested (REZ_RT_INSTANCE_LOOKUP=hash)");
+        enabled
+    })
+}
+
 /// The F10 ray-tracing preset's host half (`lite`/`off`, `rez-hle` settings; V2.1's
 /// `set_lite`): moving bottom levels are refitted every other frame.
 static LITE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -383,7 +396,8 @@ fn make_ready() -> Option<Ready> {
 fn make_copies(device: &ID3D12Device, size: u64) -> Option<Copies> {
     let triangles = pass(device, "triangle positions", TRIANGLES, &TRIANGLES_ROOT)?;
     let copy = pass(device, "copies of positions", COPY, &COPY_ROOT)?;
-    let instances = pass(device, "instances with their copies", INSTANCES, &INSTANCES_ROOT)?;
+    let source = instance_source(hash_instances(), cfg!(feature = "diagnostics"));
+    let instances = pass(device, "instances with their copies", &source, &INSTANCES_ROOT)?;
     const WHAT: &str = "ray tracing positions' pool";
     let sparse = if off() {
         None
@@ -1282,7 +1296,7 @@ const LIVE_SLAB_MIN: u64 = 2 << 20;
 
 /// Append-only CPU-visible GPU slab for [`Live`] table/offset snapshots (#1444).
 /// Placed in CPU-visible VRAM (`card_mapped_buffer`) when available so `INSTANCES`
-/// binary-searches `table` in VRAM instead of across PCIe, with upload-buffer fallback.
+/// searches `table` in VRAM instead of across PCIe, with upload-buffer fallback.
 struct LiveSlab {
     resource: Option<ID3D12Resource>,
     data: *mut u8,
@@ -1379,6 +1393,8 @@ struct Live {
     table: Vec<u64>,
     offsets: Vec<u32>,
     entries: u32,
+    /// Zero for the original sorted table, always including the scratch fallback.
+    lookup: u32,
     gpu: Option<LiveGpu>,
     holds: Arc<Holds>,
     ranges: Arc<Vec<Arc<Range>>>,
@@ -1445,13 +1461,20 @@ fn live() -> Arc<Live> {
         (at, table, offsets, buffers, ranges, leases, spans)
     };
     let entries = (table.len() / 2) as u32;
-    let gpu = upload_live_tables(&table, &offsets);
+    // Build after releasing the structure map. The extra CPU staging is
+    // temporary. No extra bytes in the slab and no changes to the live holds.
+    let (gpu, lookup) = instance_lookup::upload(hash_instances(), &table, &offsets, upload_live_tables);
+    if lookup != 0 {
+        static FIRST: std::sync::Once = std::sync::Once::new();
+        FIRST.call_once(|| tracing::info!(entries, "host ray tracing: packed BLAS lookup active"));
+    }
     #[cfg(not(feature = "diagnostics"))]
     let (table, offsets) = if gpu.is_some() { (Vec::new(), Vec::new()) } else { (table, offsets) };
     let live = Arc::new(Live {
         table,
         offsets,
         entries,
+        lookup,
         gpu,
         ranges: Arc::new(ranges),
         holds: Arc::new(Holds { buffers, leases, spans }),
@@ -1482,13 +1505,14 @@ fn instance_table<T>(
 }
 
 fn upload_instance_table(list: &HostList, live: &Live) -> Option<[u64; 2]> {
-    if let Some(gpu) = &live.gpu
-        && let Some(res) = &gpu.slab.resource
-    {
-        list.keep(res);
+    if let Some(gpu) = &live.gpu {
+        // The resource is taken only on slab destruction. Never bind the
+        // sorted scratch layout with a packed lookup control word.
+        list.keep(gpu.slab.resource.as_ref()?);
         return Some([gpu.table_gpu, gpu.offsets_gpu]);
     }
-    // Fallback when LiveSlab allocation failed: pack into per-list upload scratch.
+    // Fallback when LiveSlab allocation failed: upload the original sorted arrays.
+    debug_assert_eq!(live.lookup, 0);
     let offsets_at = (live.table.len() * size_of::<u64>()).max(16);
     let size = offsets_at + (live.offsets.len() * size_of::<u32>()).max(16);
     let (gpu, data) = list.scratch(size as u64)?;
@@ -4090,7 +4114,7 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
         let out_gpu = unsafe { out.GetGPUVirtualAddress() };
         // SAFETY: an open list, live buffers.
         unsafe {
-            let constants = [job.count, live.entries, bias, 0];
+            let constants = [job.count, live.entries, bias, live.lookup];
             l.list.SetComputeRoot32BitConstants(0, 4, constants.as_ptr().cast(), 0);
             l.list.SetComputeRootShaderResourceView(1, source - u64::from(bias));
             if bound_table != Some(addresses) {
@@ -4114,12 +4138,23 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
                 InstanceWait::PriorWork => l.list.ResourceBarrier(&[uav_barrier()]),
                 InstanceWait::SameArray => l.list.ResourceBarrier(&[pool_uav_barrier(&ready.copies._pool)]),
             }
+            // The card-time collector coalesces adjacent equal marks. Tag
+            // the actual layout, including sorted fallbacks in hash mode.
+            crate::cardzones::own(l, if live.lookup == 0 {
+                "layer: TLAS instance translation (sorted)"
+            } else {
+                "layer: TLAS instance translation (packed)"
+            });
             l.list.Dispatch(job.count.div_ceil(64), 1, 1);
         }
         POS[X_ARRAYS].fetch_add(1, Ordering::Relaxed);
         passes = true;
         tables.push((k, (out_gpu, live.holds.clone(), live.ranges.clone())));
         written.push(out);
+    }
+    if !tables.is_empty() {
+        // End translation before transitions and acceleration structure builds.
+        crate::cardzones::own(l, "layer: ray-tracing build preparation");
     }
     if !written.is_empty() {
         let barriers: Vec<_> = written
@@ -5321,17 +5356,27 @@ void main(uint3 id : SV_DispatchThreadID) {
 }
 ";
 
+/// Only the experimental release path omits the CPU diagnostics counter.
+/// Keep the reference path and diagnostics builds instrumented for comparison.
+fn instance_source(hash: bool, diagnostics: bool) -> std::borrow::Cow<'static, str> {
+    if !hash {
+        return std::borrow::Cow::Borrowed(INSTANCES);
+    }
+    let flags = if diagnostics { "#define COUNT_MISSES\n" } else { "" };
+    std::borrow::Cow::Owned(format!("#define PACKED_LOOKUP\n{flags}{INSTANCES}"))
+}
+
 /// The title's instance descriptions (64 bytes, the bottom level's title address at +56) with
 /// that address replaced by its host structure's, found in the table of (title, host) pairs
-/// sorted by title address, and with the flags byte (+55) cut to the four D3D12 instance flags
+/// sorted by title address (or packed by `instance_lookup`), and with the flags byte (+55) cut to the four D3D12 instance flags
 /// (the title's `rt_instance_flags_to_d3d12` can set 0xC0 there, which is no D3D12 flag). An instance whose structure is not there gets mask 0 and no
-/// structure (it stays in its place, so instance indices do not move), and is counted.
+/// structure (it stays in its place, so instance indices do not move).
 ///
 /// Beside the table, a dword an entry (t2), the pool
 /// offset of the entry's copy or [`NONE`]; instance i's goes to dword i of the instance array
 /// (u2), [`NONE`] for an instance that names no bottom level or one with no host structure.
 const INSTANCES: &str = r"
-cbuffer C : register(b0) { uint count; uint entries; uint bias; uint unused; };
+cbuffer C : register(b0) { uint count; uint entries; uint bias; uint lookup; };
 ByteAddressBuffer src : register(t0);
 ByteAddressBuffer table : register(t1);
 RWByteAddressBuffer outb : register(u0);
@@ -5353,27 +5398,53 @@ void main(uint3 id : SV_DispatchThreadID) {
     uint2 blas = d3.zw;
     uint copy = 4294967295u;
     if (blas.x != 0u || blas.y != 0u) {
-        uint lo = 0u;
-        uint hi = entries;
-        while (lo < hi) {
-            uint mid = (lo + hi) / 2u;
-            if (before(table.Load2(16u * mid), blas)) lo = mid + 1u; else hi = mid;
-        }
         bool found = false;
-        uint2 found_gpu = uint2(0u, 0u);
-        if (lo < entries) {
-            uint4 entry = table.Load4(16u * lo);
-            found = entry.x == blas.x && entry.y == blas.y;
-            found_gpu = entry.zw;
+#ifdef PACKED_LOOKUP
+        if (lookup != 0u) {
+            // See instance_lookup::pack. A bucket indexes contiguous
+            // entries, with the copy offset in the same load as the host VA.
+            uint x = (blas.x ^ (blas.y * 0x9e3779b9u)) * 0x85ebca6bu;
+            x = (x ^ (x >> 16u)) * 0xc2b2ae35u;
+            uint slot = (x ^ (x >> 16u)) & ((1u << (lookup & 31u)) - 1u);
+            uint bucket = copies.Load(4u * slot);
+            uint begin = bucket & 0xFFFFFFu;
+            uint end = begin + (bucket >> 24u);
+            [loop] for (uint j = begin; j < end; ++j) {
+                uint4 entry = table.Load4(16u * j);
+                if (entry.x == blas.x && entry.y == blas.y) {
+                    found = true;
+                    d3.z = entry.z << 8u;
+                    d3.w = (lookup & 0xFFFFF000u) | ((entry.w & 15u) << 8u) | (entry.z >> 24u);
+                    copy = entry.w & 0xFFFFFFF0u;
+                    if (copy == 0xFFFFFFF0u) copy = 0xFFFFFFFFu;
+                    break;
+                }
+            }
+        } else
+#endif
+        {
+            uint lo = 0u;
+            uint hi = entries;
+            while (lo < hi) {
+                uint mid = (lo + hi) / 2u;
+                if (before(table.Load2(16u * mid), blas)) lo = mid + 1u; else hi = mid;
+            }
+            if (lo < entries) {
+                uint4 entry = table.Load4(16u * lo);
+                found = entry.x == blas.x && entry.y == blas.y;
+                if (found) {
+                    d3.zw = entry.zw;
+                    copy = copies.Load(4u * lo);
+                }
+            }
         }
-        if (found) {
-            d3.zw = found_gpu;
-            copy = copies.Load(4u * lo);
-        } else {
+        if (!found) {
             d3.x &= 0x00FFFFFFu;
             d3.zw = uint2(0u, 0u);
+#if !defined(PACKED_LOOKUP) || defined(COUNT_MISSES)
             uint was;
             misses.InterlockedAdd(0, 1u, was);
+#endif
         }
     }
     outb.Store4(64u * i, d0);
@@ -6560,7 +6631,15 @@ mod meshlet_bounds_tests {
     fn decode_and_positions_shaders_compile() {
         use super::{D3DCompile, DECODE, ID3DBlob, PCSTR, POSITIONS, s};
 
-        for (name, src) in [("DECODE", DECODE), ("POSITIONS", POSITIONS)] {
+        let release = super::instance_source(true, false);
+        let diagnostics = super::instance_source(true, true);
+        for (name, src) in [
+            ("DECODE", DECODE),
+            ("POSITIONS", POSITIONS),
+            ("INSTANCES", super::INSTANCES),
+            ("INSTANCES_HASH", release.as_ref()),
+            ("INSTANCES_HASH_DIAGNOSTICS", diagnostics.as_ref()),
+        ] {
             let mut code: Option<ID3DBlob> = None;
             let mut errors: Option<ID3DBlob> = None;
             // SAFETY: static source string and entry/target literals live for the call.
