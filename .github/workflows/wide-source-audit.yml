@@ -2,6 +2,10 @@ name: REZ wide source audit
 on:
   push:
     branches: [perf/rez-wide-source-audit]
+    paths:
+      - 'crates/**'
+      - 'docs/baseline-lock.json'
+      - 'tools/check_baseline.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -69,7 +73,7 @@ jobs:
           Copy-Item scripts/TRY_PROBE_BINS.ps1 probe-audit/TRY_PROBE_BINS.ps1
           Copy-Item docs/WIDE_SOURCE_AUDIT.md probe-audit/README.md
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: success()
         with:
           name: REZ-probe-histogram-trial
           path: |

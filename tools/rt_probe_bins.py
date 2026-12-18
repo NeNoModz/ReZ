@@ -190,11 +190,16 @@ def compile_pair(dxc, original, candidate, out, folder, defines):
         ops = Counter(re.findall(r"\bcall\s+[^@\n]*@dx\.op\.(\w+)", asm))
         for name in ["barrier", "waveMatch", "rayQuery_TraceRayInline", "bufferStore"]:
             entry[name] = ops[name]
+        # DXIL identifies operations by their first integer argument. DXC
+        # may use a shared/renamed intrinsic spelling; opcode 165 is WaveMatch.
+        entry["waveMatch"] = len(re.findall(
+            r"\bcall\s+[^@\n]*@dx\.op\.[\w.]+\(\s*i32\s+165\b", asm))
     ref, trial = row["reference"], row["probes"]
     for name in ["flags", "atomicBinOp", "rayQuery_TraceRayInline", "bufferStore"]:
         assert ref[name] == trial[name], (relative, name, row)
     assert ref["allocations"] and ref["atomicBinOp"] == 1
-    assert not ref["waveMatch"] and trial["waveMatch"] == 1
+    print(relative, "compiled pair", json.dumps(row, sort_keys=True), flush=True)
+    assert not ref["waveMatch"] and trial["waveMatch"] == 1, (relative, row)
     assert ref["barrier"] > trial["barrier"] == 1, (relative, row)
     print(relative, "DXIL barrier calls", ref["barrier"], "->", trial["barrier"], flush=True)
     return relative.as_posix(), row
