@@ -1,8 +1,12 @@
 diff --git a/CHANGELOG.md b/CHANGELOG.md
-index bd42eeb..07d337a 100644
+index bd42eeb..906114c 100644
 --- a/CHANGELOG.md
 +++ b/CHANGELOG.md
-@@ -1,3 +1,7 @@
+@@ -1,3 +1,11 @@
++# REZ Menu 1.0.0-rez.3
++
++- Spotify Car Radio setup/status page, next/previous controls and an official phone-connection help QR for the companion real-radio plugin.
++
 +# 1.0.0-rez.2
 +
 +REZ footer, notification title and embedded logo; readable cursive category headings; REZ keeps its SDL controller dependency. Existing menu data names and MIT notices remain compatible.
@@ -381,10 +385,18 @@ index 00b11a5..ca6349d 100644
          if (l.fixed) out += util::fmt("%s|%.2f|%.2f|%.2f\n", l.id.c_str(), l.fx, l.fy, l.fz);
      util::writeFile(fixesPath(), out);
 diff --git a/src/main.cpp b/src/main.cpp
-index 5b83f02..55ec324 100644
+index 5b83f02..e2294f0 100644
 --- a/src/main.cpp
 +++ b/src/main.cpp
-@@ -64,7 +64,7 @@ void frameEnd(double now) {
+@@ -6,6 +6,7 @@
+ #include "startscreen.h"
+ #include "toast.h"
+ #include "vicehook_load.h"
++#include "rez_radio.h"
+ 
+ #include <chrono>
+ 
+@@ -64,7 +65,7 @@ void frameEnd(double now) {
      std::string line;
      for (const Step& t : top)
          if (t.name) line += util::fmt("%s%s %.3f ms avg, %.2f worst", line.empty() ? "" : "; ", t.name, t.sum / g_frames, t.worst);
@@ -393,7 +405,7 @@ index 5b83f02..55ec324 100644
                now - g_since, g_frames / (now - g_since), g_frameSum / g_frames, g_frameWorst, line.c_str());
      g_count = 0;
      g_frameSum = g_frameWorst = 0;
-@@ -85,7 +85,7 @@ void frameEnd(double now) {
+@@ -85,13 +86,15 @@ void frameEnd(double now) {
  // yourself, Spawner every way to make someone or something appear, World the world (Time & Weather too). Each feature
  // is in one place; Addons shows only while there's an addon.
  void buildMenus() {
@@ -402,7 +414,15 @@ index 5b83f02..55ec324 100644
      const int wardrobeM = wardrobe::buildMenu();
      const int animsM = anims::buildMenu();
      const int modelChangerM = peds::buildMenu();
-@@ -121,7 +121,7 @@ void buildMenus() {
+     const int playerM = player::buildMenu(wardrobeM, modelChangerM, animsM);
+     const int weaponsM = weapons::buildMenu();
+     const int vehicleM = vehicles::buildOptions();
++    const int radioM = rezradio::buildMenu();
++    ui::get(vehicleM).link("Spotify Car Radio", radioM, "Spotify through the actual game radio, setup and phone instructions.");
+     const int locs = locations::buildMenu();
+     const int teleportM = bookmarks::buildMenu();
+     const int vspawner = vehicles::buildSpawner();
+@@ -121,7 +124,7 @@ void buildMenus() {
          .markNew("0.12.0");
      ui::get(creator)
          .toggle("Clean Recording Mode", &ui::settings.cleanMode,
@@ -411,7 +431,7 @@ index 5b83f02..55ec324 100644
                  "Settings > Hotkeys.")
          .noSave();  // always starts off, so a fresh game never hides the menu's notifications
      const int bogdyM = bogdy::buildMenu();
-@@ -129,35 +129,34 @@ void buildMenus() {
+@@ -129,35 +132,35 @@ void buildMenus() {
      const int scenesM = scenes::buildMenu();
      const int cinemaM = cinema::buildMenu();
      ui::get(creator).link("Cinema Camera", cinemaM, "Mark camera points and fly smoothly through them.");
@@ -463,6 +483,7 @@ index 5b83f02..55ec324 100644
 +            .link("Player & Movement", playerM, "Health, god mode, wanted level, noclip, super jump, wardrobe, character models and abilities.")
 +            .link("Weapons & Loadouts", weaponsM, "Weapons, saved loadouts, ammunition and gun modes.")
 +            .link("Vehicle Workshop", vehicleM, "Repair, flip, paint, wheels, tuning, nitrous, grip, saved vehicles and Auto Drive.")
++            .link("Spotify Car Radio", radioM, "Real radio-wheel station, car-speaker audio, track controls and phone setup QR.")
 +            .link("Teleport & Locations", teleportM, "Waypoint, coordinates, saved locations, named places and undo last teleport.")
 +            .link("World & Sandbox", worldM, "Time, weather, traffic, population, gravity and sandbox powers.")
 +            .link("Camera & Scene Studio", creator, "Freecam, cinema paths, scene editor, presets and visual overlays.")
@@ -474,7 +495,7 @@ index 5b83f02..55ec324 100644
      };
  }
  
-@@ -177,7 +176,7 @@ void uiMain() {
+@@ -177,7 +180,7 @@ void uiMain() {
          ini.load(util::dataDir() + L"settings.ini");
          perf::g_on = ini.geti("perf_log", 0) != 0;
          if (perf::g_on) {
@@ -483,7 +504,7 @@ index 5b83f02..55ec324 100644
              // ViceHook 0.3.4 times its own share too (the overlay's repaints, keys and pads): one switch for both.
              if (HMODULE vh = GetModuleHandleW(L"ViceHook.dll"))
                  if (auto on = reinterpret_cast<void (*)(BOOL)>(reinterpret_cast<void*>(GetProcAddress(vh, "setPerfLog"))))
-@@ -200,9 +199,9 @@ void uiMain() {
+@@ -200,9 +203,9 @@ void uiMain() {
      util::log("v%s ready (game %u, ViceHook %06X, %s): %s opens the menu", MENU_VERSION_STRING, ver, getHookVersion(),
                ui::layerName(), key.c_str());
      if (ver != MENU_GAME_BUILD)
@@ -495,7 +516,7 @@ index 5b83f02..55ec324 100644
                      ui::padComboName(ui::padCombo(ui::Hotkey::Menu)).c_str());
  
      bool recovered = false;
-@@ -239,7 +238,7 @@ void uiMain() {
+@@ -239,7 +242,7 @@ void uiMain() {
              if (ui::hotkeyPressed(ui::Hotkey::ReloadPlugins)) {
                  util::log("hotkeys: Reload Plugins (pad)");
                  if (!ui::vhReload())
@@ -504,6 +525,22 @@ index 5b83f02..55ec324 100644
              }
              PERF("keybinds::tick", keybinds::tick(now));  // Key Bindings (0.11.0): after the menu, which had this frame's keys first
              PERF("bookmarks::tickHotkeys", bookmarks::tickHotkeys());
+@@ -269,6 +272,7 @@ void uiMain() {
+             PERF("sandbox::tick", sandbox::tick(now));  // Sandbox (0.12.0, Gamen0ut's #174)
+             PERF("noclip::tick", noclip::tick(now, dt));
+             PERF("animals::tick", animals::tick(now));
++            PERF("rezradio::tick", rezradio::tick(now));
+             PERF("remote::tick", remote::tick(now));
+             PERF("cinema::tick", cinema::tick(dt));  // before freecam: it applies the pose this frame
+             PERF("freecam::tick", freecam::tick(now, dt));
+@@ -285,6 +289,7 @@ void uiMain() {
+             PERF("spooner::drawHud", spooner::drawHud());
+             PERF("visuals::draw", visuals::draw());
+             PERF("speedometer::draw", speedometer::draw());
++            PERF("rezradio::draw", rezradio::draw());
+             PERF("remote::draw", remote::draw());
+             perf::frameEnd(now);
+         }
 diff --git a/src/noclip.cpp b/src/noclip.cpp
 index 71eac59..89d5f05 100644
 --- a/src/noclip.cpp
@@ -764,6 +801,123 @@ index 2cf1ec2..c991b2c 100644
                   "Stay Undressed, Body Shape and the training locks off, and each put back from their first good restore point "
                   "(Restore Character (Failsafe)). Your settings stay. Press twice.", [] {
              if (confirmed(2, "Press Reset Characters to Original again within 5 s: Jason and Lucia go back to their first good look"))
+diff --git a/src/rez_radio.cpp b/src/rez_radio.cpp
+new file mode 100644
+index 0000000..57edadc
+--- /dev/null
++++ b/src/rez_radio.cpp
+@@ -0,0 +1,103 @@
++// REZ setup for the real radio-mixer plugin. This menu never plays audio itself.
++#include "core.h"
++#include "rez_radio.h"
++#include "qrcodegen.hpp"
++#include <shellapi.h>
++#pragma comment(lib, "shell32.lib")
++
++namespace rezradio {
++namespace {
++using Status = unsigned (__stdcall*)();
++using Blocks = unsigned long long (__stdcall*)();
++using Skip = unsigned (__stdcall*)(unsigned);
++Status g_status = nullptr; Blocks g_blocks = nullptr; Skip g_skip = nullptr;
++unsigned g_flags = 0;
++unsigned long long g_count = 0;
++double g_next = 0, g_audioAt = -100;
++bool g_showQr = false;
++std::vector<std::vector<bool>> g_qr;
++constexpr const char* kPhoneHelp = "https://support.spotify.com/us/article/spotify-connect/";
++
++std::string state(double now) {
++    if (!g_status) return "Radio plugin not loaded: install the update and restart the game";
++    if (!(g_flags & 1)) return "Waiting for the supported game image";
++    if (!(g_flags & 2)) return "Waiting for the game's radio station list";
++    if (!(g_flags & 4)) return "Station found; audio hook not ready (check vi_radio.log)";
++    if (!(g_flags & 8)) return "Ready: select Spotify on the game's radio wheel";
++    return now - g_audioAt < 2.0 ? "Audio reaching the game's radio mixer" : "Station selected: waiting for Spotify audio";
++}
++void qr() {
++    if (!g_showQr || !g_qr.empty()) return;
++    const auto code = qrcodegen::QrCode::encodeText(kPhoneHelp, qrcodegen::QrCode::Ecc::MEDIUM);
++    g_qr.assign(code.getSize(), std::vector<bool>(code.getSize()));
++    for (int y = 0; y < code.getSize(); ++y)
++        for (int x = 0; x < code.getSize(); ++x) g_qr[y][x] = code.getModule(x, y);
++}
++void openSpotify() {
++    const auto result = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", L"spotify:", nullptr, nullptr, SW_SHOWNORMAL));
++    if (result <= 32) util::notify("Install/open the Spotify desktop app and sign in there");
++}
++void skip(unsigned direction) {
++    if (!g_skip || !(g_flags & 8)) return util::notify("Select Spotify on the game's radio wheel first");
++    if (!g_skip(direction)) util::notify("The radio did not accept the skip; try again in a moment");
++}
++}
++
++void tick(double now) {
++    if (now < g_next) return;
++    g_next = now + 0.5;
++    if (!g_status) {
++        // Hold a temporary reference while resolving; the managed plugin is itself
++        // pinned for the game lifetime before its ABI pointers are retained.
++        HMODULE module = nullptr;
++        if (!GetModuleHandleExW(0, L"vi_radio.asi", &module)) return;
++        const auto abi = reinterpret_cast<Status>(GetProcAddress(module, "rez_radio_abi"));
++        const auto status = reinterpret_cast<Status>(GetProcAddress(module, "rez_radio_status"));
++        const auto blocks = reinterpret_cast<Blocks>(GetProcAddress(module, "rez_radio_blocks"));
++        const auto next = reinterpret_cast<Skip>(GetProcAddress(module, "rez_radio_skip"));
++        if (abi && status && blocks && next && abi() == 1 && (status() & 16)) {
++            g_status = status; g_blocks = blocks; g_skip = next;
++        }
++        FreeLibrary(module);
++        if (!g_status) return;
++    }
++    g_flags = g_status();
++    const auto blocks = g_blocks();
++    if (blocks > g_count) g_audioAt = now;
++    g_count = blocks;
++}
++int buildMenu() {
++    const int id = ui::create("Spotify Car Radio", "rez_radio");
++    ui::get(id).rebuild = [](ui::Menu& m) {
++        m.info("Radio Status", "Reports the actual station and radio-mixer hook. A successful source build still needs a real in-game test on REZ.", [] { return state(util::now()); })
++            .action("Open Spotify", "Spotify desktop is the decoder. Its captured audio feeds the game's radio station; its separate output is lowered while that station plays.", openSpotify)
++            .info("Choose Your Station", "Get in a car and choose Spotify on the game's normal radio wheel. Tuning away stops listening through that station.")
++            .action("Next Track", "Skip while listening to the Spotify station. Spotify must allow the skip.", [] { skip(1); })
++            .action("Previous Track", "Previous song or restart, according to Spotify.", [] { skip(2); })
++            .toggle("Phone Setup QR", &g_showQr, "Scan for Spotify's official Connect instructions. This is a setup-help link, not an account sign-in code. Sign in on PC/phone and choose your PC in Spotify's device picker.", qr).noSave()
++            .info("Phone Connection", "Use the same Spotify account on your PC and phone. On your phone open Devices and choose this PC. The first connection needs the same Wi-Fi.")
++            .info("Sound & Volume", "The game's radio volume, car speakers, distance and effects apply after the audio replacement. Keep Spotify's own slider at 100% and Normalize volume at Normal.")
++            .info("Restart to Update", "The audio plugin stays loaded until the game exits so reloading the mod menu cannot unload live audio hooks.")
++            .info("Credits & Requirements", "Based on c4k3ss/GTA-VI-Spotify-Radio (MIT). Windows 11, Spotify desktop and Xbox game build 1.0.2.1. See the included licences.");
++    };
++    return id;
++}
++void draw() {
++    if (!g_showQr || ui::hidden() || g_qr.empty()) return;
++    const int n = int(g_qr.size()), quiet = 4;
++    const float my = ui::PY(7), mx = my / ui::winAspect();
++    const float w = mx * (n + quiet * 2), h = my * (n + quiet * 2);
++    const float x = 0.97f - w, y = 0.5f - h * 0.5f;
++    ui::rect(x, y, w, h, 0xFFFFFFFF);
++    for (int r = 0; r < n; ++r)
++        for (int c = 0; c < n;) {
++            if (!g_qr[r][c]) { ++c; continue; }
++            int end = c + 1; while (end < n && g_qr[r][end]) ++end;
++            ui::rect(x + mx * (quiet + c), y + my * (quiet + r), mx * (end - c), my, 0x000000FF);
++            c = end;
++        }
++    ui::rect(x, y + h, w, ui::PY(48), 0x100A1BF0);
++    ui::text("Spotify phone setup", x + w * 0.5f, y + h + ui::PY(13), 0.0125f, 0x59E1FFFF, 1);
++    ui::text("Official Connect instructions", x + w * 0.5f, y + h + ui::PY(33), 0.0105f, 0xF4F0FFFF, 1);
++}
++}
+diff --git a/src/rez_radio.h b/src/rez_radio.h
+new file mode 100644
+index 0000000..fb709c3
+--- /dev/null
++++ b/src/rez_radio.h
+@@ -0,0 +1,2 @@
++#pragma once
++namespace rezradio { int buildMenu(); void tick(double now); void draw(); }
 diff --git a/src/rez_typography.cpp b/src/rez_typography.cpp
 new file mode 100644
 index 0000000..ee1f2c5
@@ -1464,7 +1618,7 @@ index b7896b0..f75ef24 100644
          .action("Random Look", "A random part the game lists in every body, rim, tire, livery and light slot. Again for another "
                  "look; Back to Stock undoes it.", [] { randomLook(); });
 diff --git a/src/version.h b/src/version.h
-index 44bd010..144a573 100644
+index 44bd010..45fc937 100644
 --- a/src/version.h
 +++ b/src/version.h
 @@ -4,12 +4,12 @@
@@ -1478,8 +1632,8 @@ index 44bd010..144a573 100644
  #define MENU_VERSION_PATCH  0
 -#define MENU_VERSION_TAG    ""               // "alpha", "beta", "rc1", "" for a release
 -#define MENU_VERSION_STRING "1.0.0"
-+#define MENU_VERSION_TAG    "rez.2"               // "alpha", "beta", "rc1", "" for a release
-+#define MENU_VERSION_STRING "1.0.0-rez.2"
++#define MENU_VERSION_TAG    "rez.3"               // "alpha", "beta", "rc1", "" for a release
++#define MENU_VERSION_STRING "1.0.0-rez.3"
  
  // The one game build every address-free native id in this plugin was checked against.
  #define MENU_GAME_BUILD     1794606036u      // Xbox Series 1.0.2.1 (game_scarlett_master.exe PE timestamp)

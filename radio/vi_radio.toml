@@ -1,0 +1,13 @@
+# REZ Spotify Car Radio. Read once when the game starts.
+# The managed build never runs the upstream self-updater.
+auto_update = off
+auto_update_rc = off
+pause_on_start = true
+continuous_playback = false
+world_radios = false
+album_art = false
+# Avoid scanning the local music library in this minimal test package.
+normalize_local_files = false
+# F2 and Spotify's own controls are available. Avoid extra controller polling.
+controller_skip = false
+volume_db = 0
