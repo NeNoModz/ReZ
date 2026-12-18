@@ -1,4 +1,4 @@
-# REZ Menu 1.0.0-rez.1
+# REZ Menu 1.0.0-rez.2
 
 F2 opens the REZ Command Center; RB + d-pad left opens it on a controller.
 Navigate with arrows and Enter, go back with Backspace, and pin favourites with Tab.
@@ -16,7 +16,7 @@ Navigate with arrows and Enter, go back with Backspace, and pin favourites with 
 | Advanced Spawning | Supported objects and entities by model name or hash |
 | Settings & Controls | Appearance, hotkeys, reset, saved preferences, diagnostics |
 
-Cyan and violet REZ theme, English interface, searchable controls and favourites.
+Cyan and violet REZ theme, Made by REZ footer, REZ notification cards and logo, readable Segoe Script category titles, English interface, searchable controls and favourites. Category phrases are shaped once by Windows and cached with a bounded texture count; normal text remains available as a fallback. The pinned ViceHook runtime is unchanged.
 Features are inherited from upstream and need in-game validation on REZ. Native availability depends on the game build.
 
 ## Build and install
@@ -27,7 +27,7 @@ and obtains the SHA-pinned ViceHook runtime. It fails on patch, compiler or hash
 The `REZ mod menu` GitHub Actions workflow produces the same menu-only ZIP for existing installations.
 
 For manual installation, close the game, extract the ZIP's `mods` folder beside `rez-engine.exe`,
-and copy `mods/ViceHook.dll` beside `rez-engine.exe` as well (the engine uses this root hook).
+and leave `ViceHook.dll` inside `mods` (the engine loads it there).
 Keep one menu plugin installed at a time. Start the game and press F2.
 For launcher installation, the full Windows package includes the menu archive and SHA sidecar;
 the existing Mods page installs it when enabled. This preserves Off behavior and user preferences.
@@ -42,3 +42,5 @@ Based on [Bogdy Menu](https://github.com/ByBogdy/bogdy-menu), revision
 `c594346865102f2a3d2129fb1e003a022dfa3e76` (1.0.0), MIT, by ByBogdy and contributors;
 it is based on Kerosene by ACDevkit (MIT). REZ supplies the patch, theme, navigation and packaging.
 Upstream licences and notices are included in the resulting ZIP; no game files are redistributed.
+
+For the existing launcher, extract `REZ-Menu-Launcher-Install.zip` beside the selected version's `rez-engine.exe`, leave the inner ZIP compressed, then choose Mods > Install / update > ReZ Menu. The inner archive keeps its BogdyMenu-*-victory.zip name plus matching SHA-256 so older portable launchers recognize the update. REZ does not show the obsolete advice to remove SDL3.dll; that file is part of the renderer runtime.
