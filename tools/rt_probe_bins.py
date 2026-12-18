@@ -51,13 +51,18 @@ def transform(source, digest):
     writes = "\n".join(line[4:] for line in writes.splitlines())
     replacement = f"""    // Experimental tail. One elected lane per full uint key per Wave32.
     // The previous atomic value is unused. Two halves may add to one bin.
-    uint probePeers = WaveMatch(_{key}).x;
-    if (_{valid} && WaveGetLaneIndex() == uint(firstbitlow(probePeers)))
+    // Validity depends only on the key. Every peer of a valid key is
+    // valid too, so excluding sentinel lanes cannot change its count.
+    if (_{valid})
     {{
+        uint probePeers = WaveMatch(_{key}).x;
+        if (WaveGetLaneIndex() == uint(firstbitlow(probePeers)))
+        {{
         uint _{chosen} = _{key};
         uint _{total} = countbits(probePeers);
     {table}
 {writes}
+        }}
     }}
 """
     return prefix + replacement + suffix, (base, key, valid, tail, replacement)
