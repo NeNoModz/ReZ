@@ -18,7 +18,7 @@ PowerShell 7 is required. The buttons find both standard installations and the l
 | `TEST_5_PROBE_BINS.cmd` | Core plus probe histogram wave matching |
 | `TEST_6_ALL.cmd` | All five optional experiments, compiled together where they overlap |
 
-Core fixes are automatic in every mode: CPU queue/allocation/copy improvements, removal of release shader debug counters, and duplicate initial-page hash removal. `CORE_ONLY` is therefore an updated-core baseline, not a pre-update engine. To compare those automatic fixes, use `PLAY.cmd` from your untouched original renderer folder.
+Core fixes are automatic in every mode: CPU queue/allocation/copy improvements, removal of release shader debug counters, and duplicate initial-page hash removal. `CORE_ONLY` is therefore an updated-core baseline, not a pre-update engine. To compare those automatic fixes, start your untouched original renderer through your normal REZ launcher with the same saved choices. A raw original `PLAY.cmd` can use different defaults.
 
 Each test reads the saved launcher profile through a small native helper built from the launcher's own settings mapping. It applies the same frame generation, F10 options, resolution, HDR/RT, memory choices, game folder and cache path, while explicitly targeting the updated engine in this test folder. The selected experiment is applied afterward. Launcher configuration and game-menu settings are not rewritten, and process environment changes are restored on exit. The console identifies the configuration file and selected profile summary.
 
@@ -41,4 +41,4 @@ If `ALL` is slower, compare each individual button against `CORE_ONLY`. Check ro
 | All experiments | | | | | |
 | Individual mode | | | | | |
 
-The pack verifies its engine and shader checksums before launching. It assembles each shader trial from the audited file list, avoiding stale replacement files. Use `PLAY.cmd` in the original folder to return to your old renderer; delete the test copy when finished if you no longer need it. Core and shader tests have passed compiler and software-GPU checks, but a native FPS gain or whole-game image parity on an RX 7800 XT has not yet been established.
+The pack verifies its engine and shader checksums before launching. It assembles each shader trial from the audited file list, avoiding stale replacement files. Use your normal REZ launcher to start the untouched original version and return to your old renderer; delete the test copy when finished if you no longer need it. Core and shader tests have passed compiler and software-GPU checks, but a native FPS gain or whole-game image parity on an RX 7800 XT has not yet been established.
