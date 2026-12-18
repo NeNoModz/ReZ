@@ -1,34 +1,58 @@
 name: REZ mod menu
 on:
   push:
-    branches: [main, 'feat/rez-mod-menu']
+    branches: [main, 'feat/rez-mod-menu', 'perf/rez-combined-test-pack', 'feat/rez-menu-branding']
     paths: ['mod-menu/**', 'scripts/BUILD_REZ_MENU.ps1', '.github/workflows/rez-menu.yml']
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   menu:
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
-      - name: Clone selected revision
+      - name: Read pinned REZ packaging inputs
         shell: pwsh
+        env:
+          SOURCE_TOKEN: ${{ github.token }}
         run: |
-          git clone --no-checkout https://github.com/NeNoModz/ReZ .
-          if ($LASTEXITCODE) { throw 'Clone failed' }
-          git checkout --detach $env:GITHUB_SHA
-          if ($LASTEXITCODE) { throw 'Checkout failed' }
+          $headers=@{Authorization="Bearer $env:SOURCE_TOKEN";Accept='application/vnd.github.raw+json';'X-GitHub-Api-Version'='2022-11-28'}
+          foreach($path in @('scripts/BUILD_REZ_MENU.ps1','mod-menu/rez-menu.patch','mod-menu/rez-logo.png.b64','mod-menu/check_typography.cpp','LICENSE','NOTICE.md')){
+            $parent=Split-Path -Parent $path
+            if($parent){New-Item -ItemType Directory -Force $parent | Out-Null}
+            Invoke-WebRequest -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/contents/${path}?ref=$env:GITHUB_SHA" -Headers $headers -OutFile $path
+          }
+      - uses: actions/download-artifact@v4
+        with:
+          name: ReZ-Menu-1.0.0-rez.1
+          run-id: 50235856774
+          github-token: ${{ github.token }}
+          path: verified-base
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      - name: Build REZ Menu with verified hook
+      - name: Build REZ Menu with verified hook and branding
         shell: pwsh
-        run: ./scripts/BUILD_REZ_MENU.ps1
+        env:
+          SOURCE_TOKEN: ${{ github.token }}
+        run: |
+          ./scripts/BUILD_REZ_MENU.ps1 -BaseMenuZip verified-base/ReZ-Menu-1.0.0-rez.1.zip
+          cl /nologo /std:c++17 /EHsc /MT /DREZ_TYPOGRAPHY_CHECK /Ibuild/rez-menu/source/src mod-menu/check_typography.cpp build/rez-menu/source/src/rez_typography.cpp /Febuild/rez-menu/check-typography.exe /link gdiplus.lib user32.lib gdi32.lib
+          if($LASTEXITCODE){throw 'Typography check compilation failed'}
+          ./build/rez-menu/check-typography.exe
+          if($LASTEXITCODE){throw 'Typography rendering check failed'}
+          $asi='build/rez-menu/source/dist/BogdyMenu-1.0.0-rez.2-victory/mods/BogdyMenu.asi'
+          $text=[Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes((Resolve-Path $asi)))
+          foreach($required in @('Made by REZ','R E Z   M E N U')){if(!$text.Contains($required)){throw "Missing branding: $required"}}
+          if($text.Contains('REZ / Bogdy & Kerosene') -or $text.Contains('B O G D Y   M E N U')){throw 'Old normal UI branding remains'}
+          Write-Output 'REZ_MENU_BRANDING_OK: footer and notifications updated; pinned runtime retained; typography rendered and cached'
       - uses: actions/upload-artifact@v4
         with:
-          name: ReZ-Menu-1.0.0-rez.1
+          name: ReZ-Menu-1.0.0-rez.2
           path: |
             build/rez-menu/ReZ-Menu-*.zip
             build/rez-menu/ReZ-Menu-*.zip.sha256
+            build/rez-menu/REZ-Menu-Launcher-Install.zip
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
