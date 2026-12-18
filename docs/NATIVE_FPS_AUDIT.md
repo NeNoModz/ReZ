@@ -86,3 +86,19 @@ generated overlay; the shipping source pack has not adopted it.
 The first GPU integration run compiled and passed 994 tests, with one pre-existing branding fixture
 failure. The fixture now tests mixed-case REZ names and excludes legacy Bogdy names, with production
 cache behavior unchanged. A complete rerun and diagnostics check is tracked separately.
+
+## Completed verification
+
+The corrected accounting job passed and rechecked every original blob hash: 132 diagnostic atomics,
+132 wave population counts and 132 first-lane checks were removed across the compiled variants.
+The triangle specialization keeps 411 query allocations and marks all 411 triangle-only (previously 78).
+The GPU integration rerun and diagnostic compilation both passed.
+
+Use a short ASCII package path for trials: the launcher's existing override filter accepts only printable
+ASCII paths up to 260 characters. The trial helper now rejects paths outside that range instead of letting
+the launcher silently fall back. Before recording a benchmark, confirm the engine logs the intended
+shader folder with refused=0. The scalar/vector artifact is separate; keep its two folders beside the
+latest TRY_RT_AUDIT.ps1 and select -Mode scalar or -Mode vector. Neither trial changes graphics settings.
+
+There is still no measured game FPS number or hardware image-parity result. The strongest confirmed
+finding is production diagnostic GPU work, now removed and verified in compiled shaders.

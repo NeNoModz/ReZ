@@ -2,7 +2,7 @@ name: REZ RT validated DXIL accounting
 on:
   push:
     branches: ['perf/rez-native-fps-audit']
-    paths: ['tools/check_amd_rt.py', 'tools/recheck_rt_dxil.py', '.github/workflows/rt-dxil-recheck.yml']
+    paths: ['tools/check_amd_rt.py', 'tools/recheck_rt_dxil.py', 'scripts/TRY_RT_AUDIT.ps1', '.github/workflows/rt-dxil-recheck.yml']
   workflow_dispatch:
 permissions:
   contents: read
