@@ -20,7 +20,7 @@ try{
     [IO.File]::WriteAllText("$root/scripts/engine-switches.txt","REZ_EXISTING_TEST_SWITCH`r`n")
     [IO.File]::WriteAllText("$root/PLAY.cmd",'@pwsh.exe -NoProfile -File "%~dp0capture.ps1"'+"`r`n")
     $capture=@'
-# REZ_DATA_DIR REZ_F10_START REZ-PICTURE-MODES
+# ENV_AMD.ps1 REZ_DATA_DIR REZ_F10_START REZ-PICTURE-MODES
 param([string]$Executable,[string]$GameDirectory,[string]$PerformanceProfile,[int]$TextureRoomPercent,[int]$TextureTargetReserveMB,[switch]$NoConsole,[string]$Console,[switch]$SkipPreparation,[string]$Experiment,[string]$CacheDirectory,[string]$TextureProfile)
 $ErrorActionPreference='Stop'
 @{ packed=$env:REZ_RT_INSTANCE_LOOKUP; fused=$env:REZ_CARD_FUSED; timing=$env:REZ_GPU_TIMING; shader=[IO.File]::ReadAllText((Join-Path $env:REZ_SHADER_REPLACE 'base.dxil'));fg=$env:REZ_FRAME_GENERATION;xess=$env:REZ_XESS_FG;f10=$env:REZ_F10_START;switches=$env:REZ_LAUNCHER_SWITCHES;owned=$env:REZ_OWNED_ADDONS;game=$GameDirectory;exe=$Executable;kept=$env:REZ_KEPT_MIPS_MB;commandPack=$env:REZ_COMMAND_PACK;resourceSet=$env:REZ_CPU_RESOURCE_SET } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'captured.json')
@@ -51,7 +51,7 @@ $ErrorActionPreference='Stop'
         $fused=if($mode -in 'fused','all'){'1'}else{'0'}
         $shader=if($mode -in 'core','packed','fused'){'core'}else{$mode}
         if($got.packed -ne $packed -or $got.fused -ne $fused -or $got.shader -ne $shader -or $got.timing){throw "Wrong launch mode $mode"}
-        if($got.fg -ne '2x' -or $got.xess -ne '2' -or $got.f10 -notmatch 'upscaler_mode=balanced' -or $got.switches -notmatch 'RESOLUTION=2560x1440' -or $got.switches -notmatch 'HDR=0' -or $got.owned -ne '1' -or $got.kept -ne '512'){throw "Launcher settings lost in $mode"}
+        if($got.fg -ne '2x' -or $got.xess -ne '2' -or $got.f10 -notmatch 'upscaler_mode=balanced' -or $got.switches -notmatch 'RESOLUTION=2560x1440' -or $got.switches -notmatch 'HDR=0' -or $got.owned -ne '1' -or $got.kept -ne '512'){throw "Launcher settings lost in ${mode}: $($got | ConvertTo-Json -Compress)"}
         if($got.switches -notmatch 'VRAM_TARGET_PCT=88' -or $got.switches -match 'CARD_BUDGET_MB=' -or $got.switches -notmatch 'RT=off' -or $got.commandPack -ne '1' -or $got.resourceSet -ne '0'){throw "CPU-Complete launcher settings lost in $mode"}
         if($got.game -ne "$root/game" -or $got.exe -ne (Join-Path $root 'rez-engine.exe')){throw 'The test targeted a different game or engine folder'}
         foreach($key in $keys){if([Environment]::GetEnvironmentVariable($key,'Process') -ne 'before'){throw "Environment not restored: $key"}}
