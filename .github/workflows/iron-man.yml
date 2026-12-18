@@ -45,6 +45,8 @@ jobs:
           & "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $script -VerifyToolOnly *> (Join-Path $dir 'bad-archive.txt')
           if($LASTEXITCODE -eq 0){throw 'Reference reader accepted a corrupted archive'}
           if(!(Get-Content (Join-Path $dir 'bad-archive.txt') -Raw).Contains('checksum mismatch')){throw 'Wrong corrupt-archive error'}
+          Write-Output 'CORRUPTED_REFERENCE_ARCHIVE_REJECTED'
+          $global:LASTEXITCODE=0
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
         with:
