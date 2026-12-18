@@ -25,3 +25,25 @@ For hardware timing, existing `REZ_CARD_TIMES` instrumentation now distinguishes
 ## Reviewed core change
 
 `rt.rs` changes only instance-lookup selection, packing/upload integration, instance-translation shader logic and associated verification/instrumentation. The pinned baseline hash is updated explicitly for this reviewed optimization. `pipeline/manifest.rs` excludes this independent host switch from title pipeline cache identity, with runtime-knob regression coverage. No unrelated core source baseline is reset.
+
+## Recorded Windows result
+
+Source commit `bdca50707f9a24325e2a0dc23066b5ff1b8f6b7812f8d2fc663501f19c778ba1` passed [Windows validation](https://github.com/NeNoModz/ReZ/actions/runs/50271923974). The [evidence artifact](https://github.com/NeNoModz/ReZ/actions/runs/50271923974/artifacts/17216170899) contains the raw model, tests and diagnostic compilation logs.
+
+- Standalone Rust tests: 3 passed, 0 failed.
+- GPU library: 999 passed, 0 failed, 38 existing GPU/manual tests ignored. The new WARP test was executed, not ignored.
+- WARP: 1,011 instance outputs and offsets matched the independently expected results in all four modes; 6 expected misses matched diagnostics.
+- All five embedded shader compiler variants passed; diagnostics feature compilation and launcher switch preservation passed.
+- Baseline: 485 unchanged upstream files and 55 explicitly documented source changes verified.
+
+The two deterministic shapes at each table size produced:
+
+| Live entries | Mean modeled loads, sorted → packed | Added CPU pack median per snapshot (µs) |
+| ---: | ---: | ---: |
+| 64 | 7.97 → 2.46–2.49 | 0.40–0.41 |
+| 1,024 | 11.94 → 2.45–2.46 | 5.61–6.46 |
+| 4,095 | 13.94 → 2.98–2.99 | 22.70–35.20 |
+| 16,384 | 15.94 → 2.46–2.47 | 151.98–230.91 |
+| 65,536 | 17.94 → 2.46–2.47 | 940.27–943.65 |
+
+At 65,536 entries, the mean maximum load count over each synthetic 32-query group was 18.00 → 4.61–4.67. These are modeled search reductions, not an 86% frame-time reduction. Packing cost is paid on live snapshot rebuilds, not on an unchanged snapshot; frequent rebuilds could offset or exceed any GPU saving. Target hardware timings must establish whether the instance pass is a large enough fraction of the frame to matter. No native FPS gain or whole-game image parity has been measured.
