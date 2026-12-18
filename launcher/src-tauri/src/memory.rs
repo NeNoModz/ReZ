@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The player's card-memory (VRAM) and RAM choices for the versions from V2.2 (bogdy engine),
 //! handed to the version's start through `REZ_LAUNCHER_SWITCHES`:
-//! - VRAM target (% of the card's memory) -> switch `CARD_BUDGET_MB` -> the start's
+//! - Current card target uses `VRAM_TARGET_PCT`, matching the in-game readout.
+//! - Legacy VRAM target (% of the card's memory) -> switch `CARD_BUDGET_MB` -> the start's
 //!   `REZ_CARD_BUDGET_MB` -> engine `--card-budget <MB>`. (The engine V2.2 does not read
 //!   `REZ_VRAM_TARGET_PCT` / `REZ_AMD_VRAM_PCT`.) "Auto" sends nothing (the start's own budget); the page shows a recommendation by the card.
 //!   Above [`SAFE_VRAM_PCT`] the page warns: V2.2 test 2 hung the card (TDR) at 85 % used.
@@ -60,6 +61,8 @@ pub fn manual_vram_pct(manual: bool, chosen: u32) -> Option<u32> {
 /// never offers a choice that would be lost on the way.
 #[derive(Serialize, Clone, Copy, Default, Debug, PartialEq)]
 pub struct Reach {
+    /// Exact percentage readout used by the current in-game menu.
+    pub card_target: bool,
     /// `CARD_BUDGET_MB` switch -> `REZ_CARD_BUDGET_MB` -> `--card-budget`.
     pub card_budget: bool,
     /// `STREAM_BUDGET_MB` switch -> `REZ_STREAM_BUDGET_MB` -> `--stream-budget`.
@@ -74,6 +77,7 @@ pub fn reach(script: &str) -> Reach {
     // A REZ_* variable survives the start only when the script's keep list names it, quoted.
     let kept = |name: &str| script.contains("$v22Keep") && script.contains(&format!("'{name}'"));
     Reach {
+        card_target: script.contains("'VRAM_TARGET_PCT'") && script.contains("REZ_VRAM_TARGET_PCT"),
         card_budget: script.contains("'CARD_BUDGET_MB'") && script.contains("--card-budget"),
         stream_budget: script.contains("'STREAM_BUDGET_MB'") && script.contains("--stream-budget"),
         kept_mips: kept("REZ_KEPT_MIPS_MB") || script.contains("$k -eq 'KEPT_MIPS_MB'"),
@@ -94,7 +98,9 @@ pub fn plan(reach: Reach, vram_mb: u64, vram_pct: Option<u32>, kept_mips_mb: u32
     let mut switches = Vec::new();
     let mut env = Vec::new();
     // Auto (`None`): nothing sent, the start and engine keep their own budget.
-    if let (true, Some(pct)) = (reach.card_budget, vram_pct) {
+    if let (true, Some(pct)) = (reach.card_target, vram_pct) {
+        switches.push(format!("VRAM_TARGET_PCT={}", pct.clamp(MIN_VRAM_PCT, MAX_VRAM_PCT)));
+    } else if let (true, Some(pct)) = (reach.card_budget, vram_pct) {
         if let Some(mb) = card_budget_mb(vram_mb, pct) {
             switches.push(format!("CARD_BUDGET_MB={mb}"));
         }
@@ -179,7 +185,7 @@ mod tests {
         assert!(check_mb("stream", 999, STREAM_BUDGET_RANGE).is_err());
     }
 
-    const ALL: Reach = Reach { card_budget: true, stream_budget: true, kept_mips: true, inflate_cache: true };
+    const ALL: Reach = Reach { card_target: false, card_budget: true, stream_budget: true, kept_mips: true, inflate_cache: true };
 
     #[test]
     fn should_turn_the_vram_target_into_the_engines_card_budget() {
@@ -214,8 +220,18 @@ mod tests {
     #[test]
     fn should_read_what_the_start_hands_on() {
         let v22 = include_str!("testdata/play_amd_v22_memory.ps1");
-        assert_eq!(reach(v22), Reach { card_budget: true, stream_budget: true, kept_mips: true, inflate_cache: false });
+        assert_eq!(reach(v22), Reach { card_target: false, card_budget: true, stream_budget: true, kept_mips: true, inflate_cache: false });
         assert_eq!(reach(&v22.replace("'REZ_TITLE_COUNTERS'", "'REZ_TITLE_COUNTERS','REZ_INFLATE_CACHE_MB'")), ALL);
         assert_eq!(reach("param()"), Reach::default());
     }
+    #[test]
+    fn current_target_matches_menu_without_reducing_the_card_budget_again() {
+        let current = Reach { card_target: true, ..ALL };
+        for card in [0, 8192, 16384] {
+            let (s, e) = plan(current, card, Some(88), 2048, 0, 0);
+            assert_eq!(s, ["VRAM_TARGET_PCT=88"]);
+            assert_eq!(e, [("REZ_KEPT_MIPS_MB", "2048".to_string())]);
+        }
+    }
+
 }

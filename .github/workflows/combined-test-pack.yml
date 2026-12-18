@@ -1,0 +1,79 @@
+name: REZ combined test update
+on:
+  push:
+    branches: [perf/rez-combined-test-pack]
+    paths: ['tools/package_combined_audit.py', 'scripts/perf-tests/**', 'docs/COMBINED_TEST_GUIDE.md', '.github/workflows/combined-test-pack.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[launcher-repair]')
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - name: Clone the tested source
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/NeNoModz/ReZ .
+          if ($LASTEXITCODE) { throw 'Clone failed' }
+          git checkout --detach $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'Checkout failed' }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build settings bridge and validate test controller
+        shell: pwsh
+        run: |
+          cargo build --locked --release --manifest-path launcher/src-tauri/Cargo.toml --bin rez-test-settings
+          if ($LASTEXITCODE) { throw 'Settings bridge build failed' }
+          ./scripts/perf-tests/TEST_CONTROLLER.ps1 -SettingsExe launcher/src-tauri/target/release/rez-test-settings.exe
+      - name: Wait for the matching optimized engine artifact
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $deadline=(Get-Date).AddMinutes(100)
+          do {
+            $build=gh api repos/NeNoModz/ReZ/actions/runs/50307293341 | ConvertFrom-Json
+            if ($LASTEXITCODE) { throw 'Could not read the engine build status' }
+            if ($build.status -eq 'completed') {
+              if ($build.conclusion -ne 'success') { throw "Engine build failed: $($build.html_url)" }
+              break
+            }
+            if ((Get-Date) -gt $deadline) { throw 'Engine artifact did not complete within the wait budget' }
+            Write-Output "Engine build status: $($build.status)"
+            Start-Sleep -Seconds 30
+          } while ($true)
+      - uses: actions/download-artifact@v4
+        with:
+          name: REZ-AMD-audit-engine-build
+          run-id: 50307293341
+          github-token: ${{ github.token }}
+          path: combined-engine
+      - name: Compile and validate all shader combinations and package
+        shell: pwsh
+        run: |
+          $dxc=Get-ChildItem 'C:/Program Files (x86)/Windows Kits/10/bin/*/x64/dxc.exe' | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$dxc) { throw 'Windows SDK DXC unavailable' }
+          python tools/package_combined_audit.py --engine combined-engine --engine-commit f8c2ef68d368e7e12e46dbd78374262b46ba4e205ba377bb0db3ce397cfe2d7c --settings-helper launcher/src-tauri/target/release/rez-test-settings.exe --dxc $dxc.FullName --out combined-results 2>&1 | Tee-Object combined-pack.log
+          if ($LASTEXITCODE) { throw 'Combined test pack failed' }
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: REZ-Combined-Native-FPS-Test-Update
+          path: |
+            combined-results/REZ-Combined-Native-FPS-Test-Update.zip
+            combined-results/REZ-Combined-Native-FPS-Test-Update.zip.sha256
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: REZ-combined-pack-proof
+          path: |
+            combined-pack.log
+            combined-results/combined-proof.json
+            combined-results/checks/**/summary.json
+            combined-results/checks/**/warp-results.txt
+          retention-days: 30

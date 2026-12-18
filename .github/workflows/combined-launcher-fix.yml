@@ -1,0 +1,62 @@
+name: REZ test launcher repair
+on:
+  push:
+    branches: [perf/rez-combined-test-pack]
+    paths: ['scripts/perf-tests/**', 'launcher/src-tauri/**', 'tools/repair_test_launchers.py', '.github/workflows/combined-launcher-fix.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  repair:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - name: Clone tested revision
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/NeNoModz/ReZ .
+          if ($LASTEXITCODE) { throw 'Clone failed' }
+          git checkout --detach $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'Checkout failed' }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Test canonical launcher settings and build the settings bridge
+        shell: pwsh
+        run: |
+          cargo test --locked --release --manifest-path launcher/src-tauri/Cargo.toml --lib audit_start::
+          if ($LASTEXITCODE) { throw 'Launcher parity test failed' }
+          cargo test --locked --release --manifest-path launcher/src-tauri/Cargo.toml --lib memory::
+          if ($LASTEXITCODE) { throw 'VRAM mapping tests failed' }
+          cargo build --locked --release --manifest-path launcher/src-tauri/Cargo.toml --bin rez-test-settings
+          if ($LASTEXITCODE) { throw 'Settings bridge build failed' }
+      - name: Test all modes, saved settings and bootstrap without pwsh on PATH
+        shell: pwsh
+        run: ./scripts/perf-tests/TEST_CONTROLLER.ps1 -SettingsExe launcher/src-tauri/target/release/rez-test-settings.exe 2>&1 | Tee-Object launcher-tests.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: REZ-Combined-Native-FPS-Test-Update
+          run-id: 50308288143
+          github-token: ${{ github.token }}
+          path: original
+      - name: Repackage only launcher changes
+        shell: pwsh
+        run: |
+          python tools/repair_test_launchers.py --original original/REZ-Combined-Native-FPS-Test-Update.zip --settings-helper launcher/src-tauri/target/release/rez-test-settings.exe --out fixed
+          if ($LASTEXITCODE) { throw 'Repair packaging failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REZ-Test-Launcher-Fix
+          path: fixed/REZ-Test-Launcher-Fix.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REZ-Combined-Native-FPS-Test-Update-Fixed
+          path: fixed/REZ-Combined-Native-FPS-Test-Update.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: REZ-launcher-repair-proof
+          path: |
+            launcher-tests.txt
+            fixed/repair-proof.json
