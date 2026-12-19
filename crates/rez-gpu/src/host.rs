@@ -5389,7 +5389,7 @@ impl Flight {
     /// What this flight touches, materialized once on first cross-queue query.
     fn touch_ref(&self) -> Option<&Touch> {
         Some(self.touch.as_ref()?.get_or_build(|noted, from| {
-            let runs: Vec<&HostList> = self.order.iter().map(|&i| self.lists[i].host()).collect();
+            let runs: smallvec::SmallVec<[&HostList; 8]> = self.order.iter().map(|&i| self.lists[i].host()).collect();
             Touch::of(&runs, self.card.as_ref(), noted, from)
         }))
     }
@@ -5496,6 +5496,9 @@ impl std::ops::Deref for TouchRanges {
 /// by a computed index is not in it.
 #[derive(Default)]
 struct Touch {
+    // Copy-back facts collected once, reused for each opposite flight.
+    bracket_any: bool,
+    bracket_read_only: bool,
     textures: FastMap<usize, TexUse>,
     /// By host copy (its pointer): title address ranges, sorted and joined.
     reads: FastMap<usize, TouchRanges>,
@@ -5558,8 +5561,10 @@ impl Touch {
                         _ => {}
                     }
                 }
-                for &key in deferred.copies_held.keys() {
-                    t.held.insert(key);
+                // The list itself keeps ownership. This separate index only
+                // feeds the legacy pair census and diagnostic send labels.
+                if !crate::genesis::enabled() || cfg!(feature = "diagnostics") {
+                    t.held.extend(deferred.copies_held.keys().copied());
                 }
             }
             if list.has_dirty(DIRTY_CARD_DECLARED) {
@@ -5581,7 +5586,10 @@ impl Touch {
         }
         // The layer's own: a texture taken to a copy layout and back.
         for &key in &noted.moves {
-            t.textures.entry(key).or_insert(TexUse { write: false, bracket: false }).bracket = true;
+            let usage = t.textures.entry(key).or_insert(TexUse { write: false, bracket: false });
+            usage.bracket = true;
+            t.bracket_any = true;
+            t.bracket_read_only |= !usage.write;
         }
         t.fills.extend(noted.read.iter().copied());
         if let Some(plan) = card {
@@ -11176,7 +11184,7 @@ impl Host {
         let _zones = crate::submitzones::enter(crate::submitzones::Place::Join);
         late_threads();
         let sent = {
-            let runs: Vec<&HostList> = order.iter().map(|&i| lists[i].host()).collect();
+            let runs: smallvec::SmallVec<[&HostList; 8]> = order.iter().map(|&i| lists[i].host()).collect();
             // Every detached list occurs at least once in `order`. Any
             // extra entry reuses the same native recording.
             self.submit(&runs, true, false, queue, after, order.len() == lists.len(), submitted)

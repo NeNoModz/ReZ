@@ -38,23 +38,18 @@ fn conflicts(a: &Touch, b: &Touch, title_floor: u64, newest: bool) -> Option<usi
     // A non-writing copy-back layout transition by the submitting queue
     // needs the opposite tail even when neither list names the texture.
     // When both name it, meet() already requires the same fence.
-    for (key, u) in &a.textures {
-        if newest && u.bracket && !u.write {
-            return Some(queues::WHY_UNTOLD);
-        }
-        if let Some(v) = b.textures.get(key)
+    // An intermediate title mark may precede the flight's copy-back.
+    // This floor must exclude host-side waits.
+    if (newest && a.bracket_read_only) || b.bracket_read_only || (b.bracket_any && title_floor > b.from) {
+        return Some(queues::WHY_UNTOLD);
+    }
+    let (small, large) = if a.textures.len() < b.textures.len() { (a, b) } else { (b, a) };
+    for (key, u) in &small.textures {
+        if let Some(v) = large.textures.get(key)
             && (u.write || v.write || u.bracket || v.bracket)
         {
             return Some(queues::WHY_SHARED);
         }
-    }
-    // If the title waited at a mark inside a flight, its copy-back is
-    // still outstanding. Use the actual title floor here, never a host wait.
-    if b.textures
-        .values()
-        .any(|v| v.bracket && (title_floor > b.from || !v.write))
-    {
-        return Some(queues::WHY_UNTOLD);
     }
     for (writer, user) in [(a, b), (b, a)] {
         for (id, w) in &writer.writes {
@@ -212,6 +207,8 @@ mod tests {
                 _ => t.rt_read = true,
             }
         }
+        t.bracket_any = t.textures.values().any(|u| u.bracket);
+        t.bracket_read_only = t.textures.values().any(|u| u.bracket && !u.write);
         t
     }
 

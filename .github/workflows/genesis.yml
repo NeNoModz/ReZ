@@ -31,7 +31,8 @@ jobs:
           arch: x64
       - name: Check Genesis on Windows
         if: matrix.task == 'tests'
-        run: cargo test --locked -p rez-gpu --features genesis --lib -- genesis sendprep flight_window frame:: cardmem::
+        run: |
+          cargo test --locked -p rez-gpu --features genesis --lib -- genesis sendprep flight_window frame:: cardmem::
       - name: Build the standalone Genesis engine
         if: matrix.task == 'engine'
         shell: pwsh

@@ -398,7 +398,7 @@ fn plan_with(lists: &[This], threshold: u64) -> Plan {
         add(CUT_TWICE, 1);
         return Plan { cuts: Cuts::Fallback, hosts: Vec::new(), summaries: Vec::new() };
     }
-    let mut counts = Vec::with_capacity(lists.len());
+    let mut counts = (mode() == REPORT).then(|| Vec::with_capacity(lists.len()));
     let (written, by_copy) = {
         let line = super::line();
         (line.written.clone(), line.by_copy.clone())
@@ -407,7 +407,7 @@ fn plan_with(lists: &[This], threshold: u64) -> Plan {
     let sums: Vec<Summary> = lists.iter().map(|&list| {
         let hosts = crate::list::host_lists_of(list);
         let (mut summary, count) = summary(hosts, Some((&written, &by_copy)), &mut textures);
-        counts.push(count);
+        if let Some(counts) = &mut counts { counts.push(count); }
         // Keep setup syncs in the first group because they order the whole
         // submission behind earlier work on the other queue.
         summary.run |= crate::list::has_setup_sync(list);
@@ -418,7 +418,7 @@ fn plan_with(lists: &[This], threshold: u64) -> Plan {
     let cuts = cut_bounds_with(&sums, parts(), threshold, || {
         crate::copyback::buffers::will_copy(&textures)
     });
-    Plan { cuts, hosts: counts, summaries: sums }
+    Plan { cuts, hosts: counts.unwrap_or_default(), summaries: sums }
 }
 
 #[cfg(test)]
