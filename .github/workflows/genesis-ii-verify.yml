@@ -10,10 +10,16 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 100
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      - name: Fetch exact ReZ revision and Genesis history
+        shell: pwsh
+        run: |
+          git init --object-format=sha256
+          if ($LASTEXITCODE) { throw 'SHA-256 repository initialization failed' }
+          git config core.autocrlf false
+          git fetch --no-tags "https://github.com/$env:GITHUB_REPOSITORY.git" "$env:GITHUB_SHA"
+          if ($LASTEXITCODE) { throw 'History fetch failed' }
+          git checkout --detach "$env:GITHUB_SHA"
+          if ($LASTEXITCODE) { throw 'Revision checkout failed' }
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
