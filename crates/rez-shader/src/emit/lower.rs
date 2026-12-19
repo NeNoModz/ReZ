@@ -6491,32 +6491,53 @@ impl<'a> Lower<'a> {
         // Denormal halves: the mantissa shifted into units of 2^-24.
         let k23 = k(self, 23);
         let e = self.s.m.bin(c, Bin::LShr, a, k23);
-        let k126 = k(self, 126);
-        let s = self.s.m.bin(c, Bin::Sub, k126, e);
-        let far = self.s.m.cmp(c, pred::IUGT, s, k31);
-        let s = self.s.m.select(c, far, k31, s);
-        let (frac, hidden, zero) = (k(self, 0x7F_FFFF), k(self, 0x80_0000), k(self, 0));
-        let mant = self.s.m.bin(c, Bin::And, a, frac);
-        let mant = self.s.m.bin(c, Bin::Or, mant, hidden);
-        let f32_denormal = self.s.m.cmp(c, pred::EQ, e, zero);
-        let mant = self.s.m.select(c, f32_denormal, zero, mant);
-        let q = self.s.m.bin(c, Bin::LShr, mant, s);
-        let den = if rtz {
-            q
+        let den = if !rtz && super::shader_opt() & super::HALF_ROUND_BIT != 0 {
+            // Only magnitudes below the smallest normal half select this arm.
+            // Clamp shift - 1 before adding one so both shifts are always valid.
+            let (one, k125, k30) = (k(self, 1), k(self, 125), k(self, 30));
+            let last = self.s.m.bin(c, Bin::Sub, k125, e);
+            let far = self.s.m.cmp(c, pred::IUGT, last, k30);
+            let last = self.s.m.select(c, far, k30, last);
+            let shift = self.s.m.bin(c, Bin::Add, last, one);
+            let (frac, hidden) = (k(self, 0x7F_FFFF), k(self, 0x80_0000));
+            let mant = self.s.m.bin(c, Bin::And, a, frac);
+            // At exponent zero, even the forced leading bit rounds to zero.
+            let mant = self.s.m.bin(c, Bin::Or, mant, hidden);
+            let quotient = self.s.m.bin(c, Bin::LShr, mant, shift);
+            let odd = self.s.m.bin(c, Bin::And, quotient, one);
+            let midpoint = self.s.m.bin(c, Bin::Shl, one, last);
+            let bias = self.s.m.bin(c, Bin::Sub, midpoint, one);
+            let rounded = self.s.m.bin(c, Bin::Add, mant, bias);
+            let rounded = self.s.m.bin(c, Bin::Add, rounded, odd);
+            self.s.m.bin(c, Bin::LShr, rounded, shift)
         } else {
-            let one = k(self, 1);
-            let s1 = self.s.m.bin(c, Bin::Sub, s, one);
-            let half = self.s.m.bin(c, Bin::LShr, mant, s1);
-            let half = self.s.m.bin(c, Bin::And, half, one);
-            let below = self.s.m.bin(c, Bin::Shl, one, s1);
-            let below = self.s.m.bin(c, Bin::Sub, below, one);
-            let rest = self.s.m.bin(c, Bin::And, mant, below);
-            let rest = self.s.m.cmp(c, pred::NE, rest, zero);
-            let rest = self.s.m.cast(c, Cast::ZExt, rest, self.s.t.i32);
-            let lsb = self.s.m.bin(c, Bin::And, q, one);
-            let tie = self.s.m.bin(c, Bin::Or, rest, lsb);
-            let up = self.s.m.bin(c, Bin::And, half, tie);
-            self.s.m.bin(c, Bin::Add, q, up)
+            let k126 = k(self, 126);
+            let s = self.s.m.bin(c, Bin::Sub, k126, e);
+            let far = self.s.m.cmp(c, pred::IUGT, s, k31);
+            let s = self.s.m.select(c, far, k31, s);
+            let (frac, hidden, zero) = (k(self, 0x7F_FFFF), k(self, 0x80_0000), k(self, 0));
+            let mant = self.s.m.bin(c, Bin::And, a, frac);
+            let mant = self.s.m.bin(c, Bin::Or, mant, hidden);
+            let f32_denormal = self.s.m.cmp(c, pred::EQ, e, zero);
+            let mant = self.s.m.select(c, f32_denormal, zero, mant);
+            let q = self.s.m.bin(c, Bin::LShr, mant, s);
+            if rtz {
+                q
+            } else {
+                let one = k(self, 1);
+                let s1 = self.s.m.bin(c, Bin::Sub, s, one);
+                let half = self.s.m.bin(c, Bin::LShr, mant, s1);
+                let half = self.s.m.bin(c, Bin::And, half, one);
+                let below = self.s.m.bin(c, Bin::Shl, one, s1);
+                let below = self.s.m.bin(c, Bin::Sub, below, one);
+                let rest = self.s.m.bin(c, Bin::And, mant, below);
+                let rest = self.s.m.cmp(c, pred::NE, rest, zero);
+                let rest = self.s.m.cast(c, Cast::ZExt, rest, self.s.t.i32);
+                let lsb = self.s.m.bin(c, Bin::And, q, one);
+                let tie = self.s.m.bin(c, Bin::Or, rest, lsb);
+                let up = self.s.m.bin(c, Bin::And, half, tie);
+                self.s.m.bin(c, Bin::Add, q, up)
+            }
         };
         let min_normal = k(self, 0x3880_0000);
         let small = self.s.m.cmp(c, pred::IULT, a, min_normal);

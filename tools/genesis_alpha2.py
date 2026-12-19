@@ -6,6 +6,7 @@ import sys
 
 from build_genesis_ii import ROOT, jobs, sources
 from genesis_empty_mask import candidates
+from genesis_candidate_half import compact
 
 
 def prepare(dest):
@@ -28,6 +29,11 @@ def generate(dest):
     subprocess.run(['git', 'diff', '--exit-code', 'HEAD'], cwd=ROOT, check=True)
     src = sources()
     src.update(candidates(src))
+    updates = {name: compact(text) for name, text in src.items()}
+    counts = [n for _, n in updates.values() if n]
+    if len(counts) != 20 or sum(counts) != 256:
+        raise ValueError('Unexpected traversal rounding sites')
+    src = {name: text for name, (text, _) in updates.items()}
     variants = [p.with_suffix('.dxil').as_posix() for p, _ in jobs(src)]
     if len(src) != 56 or len(set(variants)) != 76 or len(variants) != 76:
         raise ValueError('Unexpected shader set')

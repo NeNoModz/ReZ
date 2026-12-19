@@ -62,6 +62,10 @@ jobs:
         run: |
           Set-Location "$env:RUNNER_TEMP/alpha2"
           $env:REZ_BUILD_ID = "rez-genesis-ii-alpha2-$env:GITHUB_SHA"
+          cl.exe /nologo /std:c++17 /EHsc /O2 tools/genesis_half_test.cpp /Fe:genesis-half-test.exe
+          if ($LASTEXITCODE) { throw 'Half rounding test build failed' }
+          ./genesis-half-test.exe
+          if ($LASTEXITCODE) { throw 'Half rounding equivalence failed' }
           cargo test --locked -p rez-shader --lib -- bitcode::opt
           if ($LASTEXITCODE) { throw 'Translator tests failed' }
           ./scripts/BUILD_AMD.ps1 -Genesis -CpuTarget x86-64-v3
