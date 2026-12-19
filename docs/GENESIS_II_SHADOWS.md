@@ -38,7 +38,7 @@ Use a fresh output directory and Python 3.10+ from the repository root.
 The recorded run used Microsoft's Linux DXC v1.8.2505.1, cs_6_6, -O3 and
 -Qstrip_reflect. For 16 unchanged sample paths, the combined results reused
 the identical conversion source, giving 144 compilations for 160 rows.
-The commands below rebuild all 160. Omit --dxc for source overlays alone.
+The commands below rebuild all 160 and 40 additional AMD pixel trials. Omit --dxc for source overlays alone.
 
 ```sh
 python tools/check_baseline.py
@@ -53,3 +53,40 @@ with upscaling, frame generation and caps disabled. Warm caches, alternate
 run order and repeat. Compare shadow masks across temporal phases, ray counts,
 GPU pass timestamps, median frame time and 1% lows. Require equivalent output
 and repeatable performance improvement beyond run variation on target GPUs.
+
+## AMD pixel-coordinate follow-up
+
+The recovered transcript described redundant signed pixel conversions. This is
+a separate candidate from the half-pair experiment. Rebuilding from the pinned
+source reproduced the eight reported full-resolution results exactly. In those
+eight, 64 signed casts and 320 SSA assignments disappeared. Peak SSA names
+live just before a RayQuery Proceed call fell by four in each. The other
+12 reduced-rate passes saved 60 signed casts and 120 SSA assignments with
+unchanged traversal peaks. Whole-program peaks fell in six of the 20.
+
+| AMD variant | Signed to float | SSA assignments | Inline trace sites |
+|---|---:|---:|---:|
+| Genesis I | 816 | 493153 | 256 |
+| Pixel only | 692 | 492713 | 256 |
+| Sample math and half cleanup | 816 | 482976 | 256 |
+| All three | 692 | 482536 | 256 |
+
+The transformation is restricted to reviewed IDs in the pinned shaders.
+Packed tile coordinates start at most at 255 times 16, with offsets up to
+15. Untiled dispatch IDs are below 65536 per axis. The X dimension expands
+by at most 8 lanes times 2 and Y by 4 times 4, including the in-cell sample.
+Replacing a low bit with a quad selector keeps each result below 2^21.
+Nonnegative values in this domain have identical int32 and uint32 numeric
+values and exact float32 representations. Signed offsets remain untouched.
+
+After the build above, run
+`python tools/genesis_pixels.py --report ../shadow-study > ../pixels.csv`.
+This checks all 2097152 integer inputs and reports the two live-value metrics
+separately. Compare with genesis-ii-pixels.csv. The recorded run reused
+the earlier compiled baselines and checked regenerated HLSL byte for byte.
+
+Target RX 7800 XT first. Defer RDNA 2 specialization. Retain Genesis I until
+native GPU testing confirms a repeatable gain at equivalent or better quality,
+including fast road streaming, stable pacing and memory usage. Verify XeSS,
+FSR and frame generation separately and retain launcher functionality.
+Mod compatibility is optional. No runtime path is switched by these tools.

@@ -6,9 +6,10 @@ import re
 import sys
 
 
-def peak_live(text):
+def peak_live(text, traversal=False):
     """Count DXIL SSA names live at instruction boundaries, with edge-specific phi uses."""
     body = text.split("define void @main() {", 1)[1].split("\n}", 1)[0]
+    proceed = set(map(int, re.findall(r"%([0-9]+) = call i1 @dx\.op\.rayQuery_Proceed", body)))
     blocks = {0: []}
     successors = defaultdict(set)
     edge_uses = defaultdict(set)
@@ -64,11 +65,13 @@ def peak_live(text):
     peak = 0
     for b, instructions in blocks.items():
         live = live_out[b].copy()
-        peak = max(peak, len(live))
+        if not traversal:
+            peak = max(peak, len(live))
         for dest, uses in reversed(instructions):
             live.discard(dest)
             live.update(uses)
-            peak = max(peak, len(live))
+            if not traversal or dest in proceed:
+                peak = max(peak, len(live))
         assert live == live_in[b]
     return peak
 

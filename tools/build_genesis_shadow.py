@@ -1,9 +1,10 @@
-"""Generate separate Genesis II shadow overlays. Optionally compile all four with DXC."""
+"""Generate separate Genesis II shadow overlays. Optionally compile the variants with DXC."""
 import argparse
 from pathlib import Path
 import re
 import subprocess
 
+from genesis_pixels import pixels
 from check_genesis_shadow import ROOT, check, sample_math
 
 
@@ -59,8 +60,11 @@ def build(out, dxc):
             check(path)
             count += 1
             math = sample_math(base)
-            for label, text in [('base', base), ('math', math), ('conv', loads(halves(base))),
-                                ('both', loads(halves(math)))]:
+            variants = dict(base=base, math=math, conv=loads(halves(base)), both=loads(halves(math)))
+            if folder == 'replace-amd':
+                variants['pixel'] = pixels(base, path.name)
+                variants['combined'] = pixels(variants['both'], path.name)
+            for label, text in variants.items():
                 target = out / label / folder / path.name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(text, encoding='utf-8')
