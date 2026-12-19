@@ -317,7 +317,7 @@
     "crates/rez-shader/src/emit/own_bits.rs": "2391995a1b914e3dac61cef9aa0e8f8dea14e181b01f6b72bb17351a15ddcbaf",
     "crates/rez-shader/src/emit/partial_wave_tests.rs": "7a94daf329b40045041aa1ee7a2dc2ae021f851e057d82bee8314ee9a8e29b1d",
     "crates/rez-shader/src/emit/postfx.rs": "751cb0a0a870411b429a3ea745277be78cb1d5eb05ab0cc0b66a8893802142c1",
-    "crates/rez-shader/src/emit/rayquery.rs": "0a62d6aa479a82cfbf21a3f40fc5c1391331f8f1d385d6144d95cb2a087db5b3",
+    "crates/rez-shader/src/emit/rayquery.rs": "c62918adfe70a2138d73e21294bb82beb26103190728a56a10c76f5f021e7a95",
     "crates/rez-shader/src/emit/rect.rs": "363f60b32b20a6f93c294386e8753768c9ea4a249fb2643b531c58e01a50d2b4",
     "crates/rez-shader/src/emit/sampler.rs": "031a11af647146113aa407625a3001aaa893ba9929c075d6305b7851b6a57d4b",
     "crates/rez-shader/src/emit/shader.rs": "675ea76c07908da1612d2c6f5bf635bc54fa8e9d4bc25d28be908531b3afb029",
@@ -549,6 +549,7 @@
     "crates/rez-gpu/src/genesis/mod.rs": "7412fb5891a7d0e83c384898992db089c28de84170434a6d70050b48e8a829bd"
   },
   "reviewed_changes": {
+    "crates/rez-shader/src/emit/rayquery.rs": "Genesis II. Share committed geometry index between diagnostic samples and packed registers.",
     "crates/rez-shader/src/emit/lower.rs": "Genesis II Alpha 2. Opt-in integer round-to-nearest-even lowering for half subnormals.",
     "crates/rez-shader/src/emit/mod.rs": "Genesis II Alpha 2. Independent Radeon optimization options with cache separation.",
     "crates/rez-shader/src/emit/bitcode/opt.rs": "Genesis II Alpha 2. Simplify saturated prefix counts and paired mask zero tests.",

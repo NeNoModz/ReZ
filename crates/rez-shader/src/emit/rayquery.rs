@@ -342,25 +342,18 @@ impl<'a> Lower<'a> {
         Ok(())
     }
 
-    /// The field registers' values from the query's getters (`committed`: the committed
-    /// hit's, else the candidate's), in [`sites::Field::slot`] order, in block `c`.
-    fn query_fields(&mut self, c: usize, rq: V, committed: bool) -> Vec<V> {
+    /// Raw query fields in [`sites::Field::slot`] order.
+    fn query_fields(&mut self, c: usize, rq: V, committed: bool) -> [V; sites::FIELD_REGS as usize] {
         let i32t = self.s.t.i32;
-        // (Candidate / Committed InstanceID, InstanceContributionToHitGroupIndex,
-        // InstanceIndex, GeometryIndex, PrimitiveIndex)
-        let ops: [(u32, u32); 5] = [(202, 208), (214, 215), (201, 207), (203, 209), (204, 210)];
-        let mut out = Vec::with_capacity(ops.len());
-        for (slot, &(candidate, commit)) in ops.iter().enumerate() {
-            let op = if committed { commit } else { candidate };
-            let mut v = self.s.op(c, "rayQuery_StateScalar.i32", Attr::ReadOnly, i32t, op, &[rq]);
-            if slot == 3 {
-                // (the geometry's word holds its index from bit 8)
-                let eight = self.s.m.i32(8);
-                v = self.s.m.bin(c, Bin::Shl, v, eight);
-            }
-            out.push(v);
-        }
-        out
+        // Instance ID, contribution, instance index, geometry index, primitive index.
+        let ops = if committed { [208, 215, 207, 209, 210] } else { [202, 214, 201, 203, 204] };
+        ops.map(|op| self.s.op(c, "rayQuery_StateScalar.i32", Attr::ReadOnly, i32t, op, &[rq]))
+    }
+
+    fn pack_query_geometry(&mut self, c: usize, fields: &mut [V]) {
+        let slot = usize::from(sites::Field::Geometry.slot().expect("geometry field slot"));
+        let eight = self.s.m.i32(8);
+        fields[slot] = self.s.m.bin(c, Bin::Shl, fields[slot], eight);
     }
 
     /// The triangle's barycentrics (`committed`: the committed hit's), in block `c`.
@@ -412,7 +405,9 @@ impl<'a> Lower<'a> {
             regs.push(Reg::V(reg));
             values.push((v, zero));
         }
-        for (reg, v) in s.candidate_fields().into_iter().zip(self.query_fields(c, rq, false)) {
+        let mut fields = self.query_fields(c, rq, false);
+        self.pack_query_geometry(c, &mut fields);
+        for (reg, v) in s.candidate_fields().into_iter().zip(fields) {
             regs.push(reg);
             values.push((v, zero));
         }
@@ -487,10 +482,8 @@ impl<'a> Lower<'a> {
         let needs_bary = site.outputs.iter().any(|o| matches!(o.1, Meaning::BaryI | Meaning::BaryJ));
         let bary = needs_bary.then(|| self.query_barycentrics(at, rq, true));
         let fields = self.query_fields(at, rq, true);
-        // (for the samples: the geometry index itself)
-        let geometry = self.s.op(at, "rayQuery_StateScalar.i32", Attr::ReadOnly, i32t, 209, &[rq]);
         let (fls, zero, no_t) = (self.s.m.bool(false), self.s.m.i32(0), self.s.m.f32(0));
-        let (t, front, geometry, bary, fields) = if let Some((_, after_hit)) = hit_blocks {
+        let (t, front, bary, fields) = if let Some((_, after_hit)) = hit_blocks {
             self.s.m.terminate(at, Term::Br(after_hit));
             self.cur = after_hit;
             let m = &mut self.s.m;
@@ -501,24 +494,23 @@ impl<'a> Lower<'a> {
             };
             let t = join_phi(f32t, t, no_t);
             let front = join_phi(i1, front, fls);
-            let geometry = join_phi(i32t, geometry, zero);
             let bary = bary.map(|[bi, bj]| [join_phi(f32t, bi, no_t), join_phi(f32t, bj, no_t)]);
-            let fields: Vec<V> = fields.into_iter().map(|v| join_phi(i32t, v, zero)).collect();
-            (t, front, geometry, bary, fields)
+            let fields = fields.map(|v| join_phi(i32t, v, zero));
+            (t, front, bary, fields)
         } else {
-            (t, front, geometry, bary, fields)
+            (t, front, bary, fields)
         };
-        let mut values = vec![(hit, fls), (t, no_t), (front, fls), (geometry, zero)];
+        let mut values = vec![(hit, fls), (t, no_t), (front, fls)];
         values.extend(bary.iter().flatten().map(|&v| (v, no_t)));
         values.extend(fields.iter().map(|&v| (v, zero)));
         let out = self.end_guarded(gate, &values);
         let j = self.cur;
-        let (hit, t, front, geometry) = (out[0], self.as_int(out[1]), out[2], out[3]);
-        let bary: Vec<V> = out[4..4 + 2 * usize::from(needs_bary)].iter().map(|&v| self.as_int(v)).collect();
+        let (hit, t, front) = (out[0], self.as_int(out[1]), out[2]);
+        let bary: Vec<V> = out[3..3 + 2 * usize::from(needs_bary)].iter().map(|&v| self.as_int(v)).collect();
         let fields: Vec<V> = if guarded {
-            out[4 + 2 * usize::from(needs_bary)..].to_vec()
+            out[3 + 2 * usize::from(needs_bary)..].to_vec()
         } else {
-            out[4 + 2 * usize::from(needs_bary)..].iter().map(|&v| self.s.m.select(j, hit, v, zero)).collect()
+            out[3 + 2 * usize::from(needs_bary)..].iter().map(|&v| self.s.m.select(j, hit, v, zero)).collect()
         };
         let kind = self.hit_kind(j, front);
         let (mut regs, mut vals) = (Vec::new(), Vec::new());
@@ -549,6 +541,11 @@ impl<'a> Lower<'a> {
             vals.push(v);
         }
         regs.extend(s.committed_fields());
+        // Samples need the full index while the console register takes its packed form.
+        let geometry_slot = usize::from(sites::Field::Geometry.slot().expect("geometry field slot"));
+        let geometry = fields[geometry_slot];
+        let mut fields = fields;
+        self.pack_query_geometry(j, &mut fields);
         vals.extend(fields.iter().copied());
         if sites::counted() {
             let (count, after) = (self.s.m.new_block(), self.s.m.new_block());
@@ -559,7 +556,6 @@ impl<'a> Lower<'a> {
             if s.site < SAMPLE_SITES {
                 let front = self.s.m.cast(after, Cast::ZExt, front, i32t);
                 let [index, id, primitive] = [fields[2], fields[0], fields[4]];
-                let geometry = self.s.m.select(after, hit, geometry, zero);
                 let none = self.s.m.i32(0);
                 let record: Vec<V> =
                     ray.iter().copied().chain([t, index, id, geometry, primitive, front, none, none]).collect();

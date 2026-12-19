@@ -67,3 +67,17 @@ budget pressure and launcher behavior. For remaining high-speed spikes,
 collect a separate profiling trace with GPU pass timings and inspect CPU
 submissions, GPU queue waits, and residency events around each spike before
 changing scheduler or streaming policy.
+
+## Follow-up ray-query lowering
+
+Committed geometry now crosses the hit and lane joins as a raw index.
+The translator packs that index for the console register and uses the same
+raw value for diagnostics. The existing optimizer can already merge
+equivalent getter calls, so measure final DXIL before attributing a runtime
+gain to this change.
+
+A DXC comparison also tested reusing the first candidate instance ID in
+four screen-probe shader programs. Across standard and uncapped modes,
+all eight variants retained the same number of instance ID reads and
+the same peak liveness at `Proceed()`. Each gained six SSA definitions
+and five conditional branches. Keep the original replacement shaders.
