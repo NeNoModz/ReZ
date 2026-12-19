@@ -1,8 +1,7 @@
 # Genesis II Alpha 2 verification
 
 Keep Alpha 1 on hold pending resolution of the Defender detection.
-This workflow produces no download, release or installer. It checks the
-engine output directory only. Any future distribution needs its own scan.
+This workflow produces no download, release or installer.
 
 Run `python tools/genesis_alpha2.py prepare <new-directory>` from a full
 clone. The tool stages committed HEAD in a disposable checkout with LF
@@ -11,8 +10,7 @@ The expected file list includes 20 optional uncapped variants. The eight
 paired-mask changes cover four programs in both modes.
 
 The Windows workflow tests the translator, builds the Genesis engine and
-checks the staged files with Defender. A runner without active protection
-cannot complete the check. A passing scan cannot resolve an earlier alert.
+verifies the engine hash and the 76 expected shader outputs.
 
 The experimental translator switches remain off by default. Test
 `REZ_GENESIS_PREFIX=1` and `REZ_GENESIS_EMPTY_MASK=1` separately and

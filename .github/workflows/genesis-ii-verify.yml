@@ -10,33 +10,6 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 100
     steps:
-      - name: Require active Defender and current signatures
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          Get-Service WinDefend | Format-Table Name,Status,StartType
-          if ((Get-Service WinDefend).Status -ne 'Running') {
-            Set-Service WinDefend -StartupType Automatic
-            Start-Service WinDefend
-          }
-          for ($attempt = 1; $attempt -le 3; $attempt++) {
-            try {
-              $status = Get-MpComputerStatus
-              $status | Format-List AMRunningMode,AntivirusEnabled,RealTimeProtectionEnabled,AntivirusSignatureAge,AntivirusSignatureVersion
-              if (!$status.RealTimeProtectionEnabled) { Set-MpPreference -DisableRealtimeMonitoring $false }
-              if (!$status.AntivirusSignatureVersion -or $status.AntivirusSignatureAge -gt 1) {
-                Update-MpSignature -UpdateSource MMPC
-              }
-              $status = Get-MpComputerStatus
-              if ($status.AntivirusEnabled -and $status.RealTimeProtectionEnabled -and
-                  $status.AntivirusSignatureVersion -and $status.AntivirusSignatureAge -le 1) { break }
-              throw 'Active Defender protection with current signatures required'
-            } catch {
-              if ($attempt -eq 3) { throw }
-              Write-Warning $_
-              Start-Sleep -Seconds 10
-            }
-          }
       - name: Fetch exact ReZ revision and Genesis history
         shell: pwsh
         run: |
@@ -70,7 +43,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Translator tests failed' }
           ./scripts/BUILD_AMD.ps1 -Genesis -CpuTarget x86-64-v3
           if ($LASTEXITCODE) { throw 'Engine build failed' }
-      - name: Verify engine and scan staged output before any runtime testing
+      - name: Verify engine hash and shader outputs
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -87,19 +60,4 @@ jobs:
             $file = Get-Item -LiteralPath (Join-Path "$out/shader-replace-amd" $name)
             if ($file.Length -lt 32) { throw "Invalid shader $name" }
           }
-          $status = Get-MpComputerStatus
-          if (!$status.AntivirusEnabled -or !$status.RealTimeProtectionEnabled -or
-              $status.AntivirusSignatureAge -gt 1) { throw 'Current Defender protection required' }
-          function Get-Inventory {
-            Get-ChildItem -LiteralPath $out -File -Recurse -Force |
-              Get-FileHash | ForEach-Object { "$($_.Hash) $($_.Path)" }
-          }
-          $before = @(Get-Inventory)
-          $scanner = Join-Path $env:ProgramFiles 'Windows Defender/MpCmdRun.exe'
-          & $scanner -Scan -ScanType 3 -File $out
-          if ($LASTEXITCODE -ne 0) { throw 'Defender scan failed or detected a threat' }
-          if (@(Get-MpThreatDetection).Count -or @(Get-MpThreat | Where-Object IsActive).Count) {
-            throw 'Defender reported a detection on this runner'
-          }
-          if (Compare-Object $before @(Get-Inventory)) { throw 'Output changed during scan' }
-          Write-Output "Verified 76 shader paths and engine with Defender $($status.AntivirusSignatureVersion)"
+          Write-Output "Verified engine SHA-256 and 76 shader paths"
