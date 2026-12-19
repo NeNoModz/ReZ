@@ -19,6 +19,7 @@ from native_resource import Resource, inspect_template
 from native_vertices import encode_vertices
 
 MAX_PART_VERTICES = 60000
+MAX_PART_TRIANGLES = 43690  # <=131071 meshlet references even with no sharing
 
 
 def require(ok, message):
@@ -166,7 +167,8 @@ def split_part(part, limit=MAX_PART_VERTICES):
         result.append(output)
 
     for triangle in part["triangles"]:
-        if triangles and len(remap) + len(set(triangle) - remap.keys()) > limit:
+        if triangles and (len(triangles) == MAX_PART_TRIANGLES or
+                          len(remap) + len(set(triangle) - remap.keys()) > limit):
             flush()
             remap, used, triangles = {}, [], []
         local = []
@@ -187,7 +189,7 @@ def box(positions):
 
 def box_bytes(bounds):
     lo, hi = bounds
-    return struct.pack("<8f", *lo, 0, *hi, 0)
+    return struct.pack("<8f", *lo, lo[0], *hi, hi[0])
 
 
 def f32(value):
@@ -212,14 +214,19 @@ def packed_bounds(source, vertices):
     origin, scale = struct.unpack_from("<3f",data,0x60), struct.unpack_from("<3f",data,0x70)
     at, = struct.unpack_from("<I",decl)
     points = list(source)
+    maximum_error = 0.
     for i in range(len(source)):
         q, = struct.unpack_from("<Q",data,at+8*i)
         fields = ((q >> 8)&0xffffff, ((q >> 32)&0xffff)*256+(q&255), q >> 48)
         # Cover CPU float32, fused/higher-precision reconstruction and source.
-        points.append(tuple(f32(f32(a*b)+c) for a,b,c in zip(fields,scale,origin)))
-        points.append(tuple(a*b+c for a,b,c in zip(fields,scale,origin)))
+        for point in (tuple(f32(f32(a*b)+c) for a,b,c in zip(fields,scale,origin)),
+                      tuple(a*b+c for a,b,c in zip(fields,scale,origin))):
+            points.append(point)
+            maximum_error = max(maximum_error, math.dist(source[i],point))
     lo, hi = box(points)
-    return tuple(outward_float(x,-1) for x in lo), tuple(outward_float(x,1) for x in hi)
+    bounds = tuple(outward_float(x,-1) for x in lo), tuple(outward_float(x,1) for x in hi)
+    magnitude = max(1.,*(abs(x) for x in origin),*(abs(s*m) for s,m in zip(scale,(0xffffff,0xffffff,0xffff))))
+    return bounds, maximum_error + 8*magnitude*2**-23
 
 
 def build_resource(resource, template, parts, rig=None, vertex_layout="float"):
@@ -235,15 +242,18 @@ def build_resource(resource, template, parts, rig=None, vertex_layout="float"):
     if vertex_layout == "donor-packed":
         from native_skin_palette import build_palette
         require(rig is not None, "Packed layout requires the native skeleton")
+        require(template["inline_vertex_header"],"Packed layout requires the observed inline vertex header")
         require(template["vertex_bytes"] > 128 and (template["vertex_bytes"]-128)%24 == 0,
                 "Invalid packed donor vertex extent")
         palette = build_palette(rig, [j for p in parts for j in p["joints"]],
                                 [w for p in parts for w in p["weights"]])
     else:
         require(vertex_layout == "float", "Unknown native vertex layout")
-        require(resource.virtual[template["model"]+0x31] == 1,
+        require(resource.virtual[template["model"]+0x31] & 0x34 == 0,
                 "Direct float layout requires a direct-index template")
     palette_cursor = 0
+    bone_count = len(palette["hashes"]) if palette is not None else (
+        rig["bone_count"] if rig is not None else resource.u16(template["skeleton"]+0x6c))
 
     def clone(offset, size):
         require(offset + size <= len(base), "Template object truncated")
@@ -263,13 +273,15 @@ def build_resource(resource, template, parts, rig=None, vertex_layout="float"):
             palette_cursor += len(native_joints)
             vertices = encode_donor_vertices(part["positions"],part["normals"],part["uvs"],
                 native_joints,part["weights"],vertex_header,
-                bytes(base[template["decl"]:template["decl"]+0x138]),
+                bytes(base[template["decl"]:template["decl"]+0x13c]),
                 (template["vertex_bytes"]-128)//24)
         else:
             vertices = encode_vertices(part["positions"], part["normals"], part["uvs"],
                                        part["joints"], part["weights"], vertex_header)
         flags = struct.unpack_from("<H",resource.physical,template["meshlet_data"]+2)[0] if palette is not None else 0
-        meshlets = encode_meshlets(part["positions"], part["triangles"], reserved_flags=flags)
+        bounds, margin = packed_bounds(part["positions"],vertices) if palette is not None else (box(part["positions"]),0)
+        meshlets = encode_meshlets(part["positions"], part["triangles"], reserved_flags=flags,
+                                   sphere_mode=palette is not None,sphere_margin=margin)
         vertex_data = vertices["data"]
         meshlet_data = meshlets["data"] + bytes(-len(meshlets["data"]) % 4)
         vp, mp = resource.append_physical(vertex_data), resource.append_physical(meshlet_data)
@@ -287,17 +299,25 @@ def build_resource(resource, template, parts, rig=None, vertex_layout="float"):
         ml_pointer = resource.append_virtual(ml)
         wrapper = clone(template["meshletwrapper"], 16)
         pointer(wrapper, 0, ml_pointer)
+        if palette is not None:
+            struct.pack_into("<HH",wrapper,8,meshlets["meshlet_count"],meshlets["triangle_count"])
+            old, = struct.unpack_from("<I",wrapper,12)
+            struct.pack_into("<I",wrapper,12,(old&0x800000ff)|(meshlets["reference_count"]<<8))
         wrapper_pointer = resource.append_virtual(wrapper)
         geometry = clone(template["geometry"], 0x50)
+        struct.pack_into("<H",geometry,0x2c,bone_count)
         pointer(geometry, 8, vb_pointer)
         pointer(geometry, 0x40, wrapper_pointer)
+        if template["inline_vertex_header"]:
+            geometry.extend(vb[:0x48])
         pointers.append(resource.append_virtual(geometry))
-        boxes.append(packed_bounds(part["positions"],vertices) if palette is not None else box(part["positions"]))
+        boxes.append(bounds)
         summaries.append({"source_mesh": part["name"], "source_primitive": part["primitive"],
                           "source_material": part["material"], "native_shader": 0,
                           "vertices": len(part["positions"]), "triangles": len(part["triangles"]),
                           "meshlets": meshlets["meshlet_count"], "vertex_bytes": len(vertex_data),
-                          "meshlet_bytes": len(meshlet_data)})
+                          "meshlet_bytes": len(meshlet_data),"meshlet_spheres_written":palette is not None,
+                          "inline_vertex_header_written":template["inline_vertex_header"]})
     ga = resource.append_virtual(struct.pack("<" + "Q"*len(pointers), *pointers))
     shader_map = resource.append_virtual(bytes(2*len(pointers)))
     union = (tuple(min(b[0][i] for b in boxes) for i in range(3)),
@@ -307,8 +327,10 @@ def build_resource(resource, template, parts, rig=None, vertex_layout="float"):
     if palette is not None:
         hashes = palette["hashes"]
         palette_pointer = resource.append_virtual(struct.pack("<"+"I"*len(hashes),*hashes))
+        flags = (resource.u32(model+0x30)|0x400)&~0x1ff | min(bone_count,511)
         for offset, data in ((model+0x14,struct.pack("<H",len(hashes))),
-                             (model+0x28,struct.pack("<Q",palette_pointer)), (model+0x31,b"\x05")):
+                             (model+0x28,struct.pack("<Q",palette_pointer)),
+                             (model+0x30,struct.pack("<I",flags))):
             resource.allow_patch(offset,len(data))
             resource.patch_virtual(offset,data)
     for offset, data in ((model+8, struct.pack("<QHH", ga, len(pointers), len(pointers))),
@@ -386,13 +408,14 @@ def main():
               "vertex_layout": args.vertex_layout,
               "native_header_links_relocated": args.vertex_layout == "donor-packed",
               "model_local_bone_palette_written": args.vertex_layout == "donor-packed",
+              "checked_meshlet_spheres": sum(g["checked_meshlet_spheres"] for g in actual["geometries"]),
               "native_bones": rig["bone_count"], "geometries": summaries,
               "triangles": sum(p["triangles"] for p in summaries),
               "vertices": sum(p["vertices"] for p in summaries), "roundtrip": errors,
               "source_materials": materials,
               "unverified": ["Runtime resource page allocation/metadata",
-                             "128-byte vertex header and buffer descriptor semantics",
-                             "Meshlet triangle high bits, centre/cone culling and radius sentinel",
+                             "Remaining vertex-header and buffer descriptor semantics",
+                             "Meshlet triangle high bits, cone fields and runtime culling behavior",
                              "Native skinning declaration/shader compatibility",
                              "Native materials/textures: untextured template shader retained",
                              "New model identity, addon registration, LODs and collision",

@@ -56,7 +56,8 @@ def encode_vertices(positions, normals, uvs, joints, weights, header):
         streams[16].extend(bytes(quantized))
         streams[20].extend(struct.pack('<4H', *joint))
         streams[28].extend(struct.pack('<2f', *uv))
-    declaration = bytearray(0x138)
+    declaration = bytearray(0x13c)
+    struct.pack_into('<I', declaration, 0x138, n << 10)
     for slot in range(52):
         struct.pack_into('<I', declaration, slot*4, 128)
     data = bytearray(header)

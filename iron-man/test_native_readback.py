@@ -9,7 +9,8 @@ from test_native_resource import fixture
 
 def triangle():
     v = fixture().virtual
-    struct.pack_into("<8f", v, 0x380, 0,0,0,0, 1,2,0,0)
+    struct.pack_into("<I",v,0x638,3<<10)
+    struct.pack_into("<8f", v, 0x380, 0,0,0,0, 1,2,0,1)
     struct.pack_into("<4f", v, 0x120, .5,1,0, 1.118034)
     struct.pack_into("<3f", v, 0x140, 1,2,0)
     struct.pack_into("<H", v, 0x2ec, 2)

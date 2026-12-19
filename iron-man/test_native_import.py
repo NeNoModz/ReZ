@@ -88,6 +88,13 @@ def reader_fixture():
 
 
 class ImportTests(unittest.TestCase):
+    def test_partition_limits_descriptor_fields(self):
+        original = part()
+        original['triangles'] = [(0,1,2)]*44000
+        chunks = split_part(original)
+        self.assertEqual(sum(len(p['triangles']) for p in chunks),44000)
+        self.assertTrue(all(len(p['triangles']) <= 43690 for p in chunks))
+
     def test_reader_fixture(self):
         resource = reader_fixture()
         resource.serialize()

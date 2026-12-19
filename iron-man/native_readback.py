@@ -14,7 +14,7 @@ def _check(ok, message):
         raise ValueError(message)
 
 
-def _meshlets(data, budget):
+def _meshlets(data, budget, native_spheres=False):
     count, reserved, nt, nr = struct.unpack_from("<HHII", data)
     _check(count and reserved in (0,0x8000) and count <= nt <= count*128 and count <= nr <= count*128,
            "Invalid meshlet totals")
@@ -22,19 +22,30 @@ def _meshlets(data, budget):
     tri_start = 12 + 16*count
     ref_start = tri_start + 4*nt
     required = ref_start + 2*nr
-    _check(len(data) == ((required+3) & ~3) and not any(data[required:]),
+    _check(len(data) == ((required+(15 if native_spheres else 3)) & ~(15 if native_spheres else 3))
+           and not any(data[required:]),
            "Invalid meshlet payload extent or padding")
-    triangles = []
+    _check(not native_spheres or nt <= 65535 and nr <= 131071,"Native meshlet totals overflow descriptor")
+    triangles, spheres = [], []
     ref_base = tri_base = 0
     for i in range(count):
         packed, _, rlo, tlo = struct.unpack_from("<4H", data, 12 + i*16)
-        _check(packed < 0x4000, "Unsupported meshlet count flags")
-        nv, nf = 1 + (packed & 127), 1 + (packed >> 7)
+        _check(packed < (0x8000 if native_spheres else 0x4000), "Unsupported meshlet count flags")
+        nv, nf = 1 + (packed & 127), 1 + ((packed >> 7)&127)
+        if native_spheres:
+            _check((packed >> 14) == (ref_base >> 16),"Meshlet reference high bit differs")
         # A running sum preserves high bits across 16-bit start wraparound.
         _check(rlo == ref_base % 65536 and tlo == tri_base % 65536,
                "Meshlet starts disagree with packed counts")
         _check(ref_base+nv <= nr and tri_base+nf <= nt, "Meshlet range exceeds totals")
         refs = struct.unpack_from(f"<{nv}H", data, ref_start + 2*ref_base)
+        if native_spheres:
+            radius, = struct.unpack_from("<e",data,14+i*16)
+            xy, z = struct.unpack_from("<II",data,20+i*16)
+            _check(xy >> 24 == z >> 12 == 0,"Unexpected meshlet cone bits")
+            center = tuple((q-2048+.5)/16 for q in (xy&4095,(xy>>12)&4095,z&4095))
+            _check(math.isfinite(radius) and radius > 0,"Invalid meshlet sphere")
+            spheres.append((refs,center,radius))
         used = set()
         for j in range(tri_base, tri_base+nf):
             word, = struct.unpack_from("<I", data, tri_start + 4*j)
@@ -46,7 +57,7 @@ def _meshlets(data, budget):
         ref_base += nv
         tri_base += nf
     _check((ref_base, tri_base) == (nr, nt), "Incomplete meshlet coverage")
-    return triangles, count
+    return triangles, count, spheres
 
 
 def _streams(resource, geo, n, bones):
@@ -54,6 +65,7 @@ def _streams(resource, geo, n, bones):
     start = geo["vertex_data"]
     data = memoryview(resource.physical)[start:start+geo["vertex_bytes"]]
     packed = resource.virtual[decl+0x104] == 0x10
+    _check(resource.u32(decl+0x138) >> 10 == n,"Declaration vertex count mismatch")
     _check(len(data) == 128 + (24 if packed else 44)*n, "Vertex buffer length disagrees with indexed vertices")
     schema = ({0: ("positions", 0x10, "<Q"), 4: ("normals", 0x18, "<I"),
                28: ("uvs", 0x26, "<2h"), 20: ("joints", 0x1e, "<4B"),
@@ -77,9 +89,10 @@ def _streams(resource, geo, n, bones):
         occupied.append((offset, end))
         streams[name] = list(struct.iter_unpack(layout, data[offset:end]))
     if packed:
-        for field, slot in ((0,0), (8,4), (12,28), (24,16), (32,20)):
+        active = {resource.u32(decl+slot*4) for slot in schema}
+        for field in range(0,0x5c,4):
             word, = struct.unpack_from("<I", data, field)
-            _check((word >> 9)*4 == resource.u32(decl+slot*4),
+            _check(not word or (word >> 8)*2 in active,
                    "Packed header stream offset disagrees with declaration")
         origin = struct.unpack_from("<3f", data, 0x60)
         scale = struct.unpack_from("<3f", data, 0x70)
@@ -119,9 +132,10 @@ def readback(resource, bone_count=None):
     _check(all(a[1] <= b[0] for a, b in zip(ranges, ranges[1:])), "Physical buffers overlap")
     geometries = []
     palette = None
-    if resource.virtual[info["model"]+0x31] == 5:
+    if resource.virtual[info["model"]+0x31]&0x34 == 4:
         count = resource.u16(info["model"]+0x14)
         _check(1 <= count <= 256, "Invalid native skin palette count")
+        _check(resource.u32(info["model"]+0x30)&511 == count,"Model flag bone count mismatch")
         at = resource.readv(info["model"]+0x28,count*4,4)
         hashes = list(struct.unpack_from(f"<{count}I",resource.virtual,at))
         _check(hashes == sorted(set(hashes)), "Invalid native skin hash order")
@@ -133,11 +147,24 @@ def readback(resource, bone_count=None):
     for geo in info["geometries"]:
         start = geo["meshlet_data"]
         data = memoryview(resource.physical)[start:start+geo["meshlet_bytes"]]
-        faces, count = _meshlets(data, 2_000_000-triangles)
+        packed = resource.virtual[geo["decl"]+0x104] == 0x10
+        _check(not packed or geo["inline_vertex_header"],"Inline vertex header differs from primary")
+        faces, count, spheres = _meshlets(data, 2_000_000-triangles,packed)
+        if packed:
+            _, _, nt,nr = struct.unpack_from("<HHII",data)
+            at = geo["meshletwrapper"]
+            _check(resource.u16(at+8) == count and resource.u16(at+10) == nt and
+                   (resource.u32(at+12)>>8)&0x7fffff == nr,"Stale meshlet descriptor counts")
         n = 1 + max(max(face) for face in faces)
         _check(n <= 65535 and vertices+n <= 1_000_000, "Vertex count exceeds readback limits")
         _check(len({v for face in faces for v in face}) == n, "Sparse vertex references")
         rows = _streams(resource, geo, n, bones)
+        if packed:
+            _check(resource.u16(geo["geometry"]+0x2c) == len(palette or range(bones)),
+                   "Geometry bone count mismatch")
+        for refs,center,radius in spheres:
+            _check(all(math.dist(center,rows["positions"][i]) <= radius for i in refs),
+                   "Meshlet sphere does not enclose decoded vertices")
         if palette is not None:
             resolved = []
             for js, ws in zip(rows["joints"], rows["weights"]):
@@ -145,7 +172,8 @@ def readback(resource, bone_count=None):
                 resolved.append(tuple(palette[j] if w else 0 for j,w in zip(js,ws)))
             rows["joints"] = resolved
         bounds = tuple(tuple(fn(axis) for axis in zip(*rows["positions"])) for fn in (min, max))
-        geometries.append(dict(**rows, triangles=faces, meshlet_count=count, bounds=bounds))
+        geometries.append(dict(**rows, triangles=faces, meshlet_count=count,
+                               checked_meshlet_spheres=len(spheres),bounds=bounds))
         vertices += n
         triangles += len(faces)
     union = tuple(tuple(fn(g["bounds"][which][axis] for g in geometries) for axis in range(3))
@@ -153,6 +181,7 @@ def readback(resource, bone_count=None):
     expected_boxes = [union] + [g["bounds"] for g in geometries] if len(geometries) > 1 else [union]
     for i, expected in enumerate(expected_boxes):
         values = struct.unpack_from("<8f", resource.virtual, info["bounds"] + i*32)
+        _check(values[3] == values[0] and values[7] == values[4],"Model bounds W must repeat X")
         for actual, bound in zip((values[:3], values[4:7]), expected):
             _check(all(math.isfinite(a) and abs(a-b) < 1e-5 for a, b in zip(actual, bound)),
                    "Model bounds disagree with geometry")

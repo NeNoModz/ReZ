@@ -14,14 +14,15 @@ def packed_donor():
     resource = reader_fixture()
     info = inspect_template(resource)
     # Three donor vertices. Explicit offsets keep this fixture independent of
-    # the packed writer's offset calculations. Tags include bit 8.
+    # the packed writer's offset calculations. Tags occupy the low byte.
     data = bytearray(200)
     struct.pack_into("<I3f", data, 108, 2, 1, 1, 1)
-    decl = bytearray(312)
+    decl = bytearray(316)
+    struct.pack_into("<I",decl,0x138,3<<10|0x61)
     for slot, offset, size, fmt, field, tag in (
-        (0, 128, 8, 16, 0, 0x110), (4, 152, 4, 24, 8, 0x118),
-        (16, 164, 4, 28, 24, 0x11c), (20, 176, 4, 30, 32, 0x11e),
-        (28, 188, 4, 38, 12, 0x126),
+        (0, 128, 8, 16, 0, 0x10), (4, 152, 4, 24, 8, 0x18),
+        (16, 164, 4, 28, 24, 0x1c), (20, 176, 4, 30, 32, 0x1e),
+        (28, 188, 4, 38, 12, 0x26),
     ):
         struct.pack_into("<I", decl, slot*4, offset)
         decl[208+slot], decl[260+slot] = size, fmt
@@ -33,6 +34,7 @@ def packed_donor():
     resource.patch_virtual(vb+8, struct.pack("<I", 50))
     resource.patch_virtual(vb+24, struct.pack("<Q", resource.append_physical(data)))
     resource.patch_virtual(vb+64, struct.pack("<Q", resource.append_virtual(decl)))
+    resource.patch_virtual(info["geometry"]+0x50,bytes(resource.virtual[vb:vb+0x48]))
     struct.pack_into("<H", resource.physical, info["meshlet_data"]+2, 0x8000)
     # Establish a fresh immutable baseline, including the manually staged donor.
     return Resource(resource.serialize()[:16], resource.virtual, resource.physical)
@@ -66,8 +68,12 @@ class PackedIntegration(unittest.TestCase):
         self.assertEqual(resource.physical[:len(physical)], physical)
         info = inspect_template(resource)
         model = info["model"]
-        self.assertEqual(resource.virtual[model+49], 5)
+        self.assertEqual(resource.virtual[model+49], 4)
+        self.assertEqual(resource.u32(model+48)&511,2)
         self.assertEqual(resource.u16(model+20), 2)
+        self.assertEqual(resource.u32(info["decl"]+0x138),4<<10|0x61)
+        self.assertEqual(resource.u16(info["geometry"]+0x2c),2)
+        self.assertTrue(info["inline_vertex_header"])
         palette = resource.readv(model+40, 8)
         self.assertEqual(struct.unpack_from("<II", resource.virtual, palette), (7,299))
         self.assertEqual(struct.unpack_from("<H", resource.physical, info["meshlet_data"]+2)[0], 0x8000)
@@ -76,8 +82,8 @@ class PackedIntegration(unittest.TestCase):
         for slot, field, offset in ((0,0,128), (4,8,160), (16,24,176), (20,32,192), (28,12,208)):
             word, = struct.unpack_from("<I", resource.physical, vd+field)
             old, = struct.unpack_from("<I", physical, donor["vertex_data"]+field)
-            self.assertEqual(word & 511, old & 511)
-            self.assertEqual((word >> 9)*4, offset)
+            self.assertEqual(word & 255, old & 255)
+            self.assertEqual((word >> 8)*2, offset)
             self.assertEqual(resource.u32(info["decl"]+4*slot), offset)
         actual = readback(resource, bone_count=300)
         self.assertEqual((actual["vertex_count"], actual["triangle_count"]), (4,2))
@@ -86,6 +92,25 @@ class PackedIntegration(unittest.TestCase):
         self.assertEqual(geo["weights"][2], (191,64,0,0))
         self.assertEqual(geo["triangles"], [(0,1,2), (2,1,3)])
         self.assertEqual(geo["uvs"][3], (1,1))
+        self.assertEqual(geo["checked_meshlet_spheres"],geo["meshlet_count"])
+
+    def test_runtime_metadata_corruption(self):
+        fields = [("decl",0x138),("geometry",0x2c),("meshletwrapper",8),
+                  ("meshletwrapper",10),("meshletwrapper",12),("geometry",0x58)]
+        for key,offset in fields:
+            resource = packed_fixture()
+            info = inspect_template(resource)
+            struct.pack_into("<H",resource.virtual,info[key]+offset,0)
+            with self.subTest(key=key,offset=offset), self.assertRaises(ValueError):
+                readback(resource,300)
+
+    def test_culling_sphere_corruption(self):
+        for offset,fmt,value in ((14,"H",0),(20,"I",0),(12,"H",0x4000)):
+            resource = packed_fixture()
+            start = inspect_template(resource)["meshlet_data"]
+            struct.pack_into("<"+fmt,resource.physical,start+offset,value)
+            with self.subTest(offset=offset), self.assertRaises(ValueError):
+                readback(resource,300)
 
     def test_stale_link(self):
         resource = packed_donor()

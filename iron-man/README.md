@@ -141,7 +141,7 @@ support wrapped 16-bit meshlet starts. The separate `native_readback.py`
 decoder bounds and validates the actual resulting streams and topology.
 
 The private male study contains all **160,245 triangles**, **151,422 vertices**,
-12 geometries and the unchanged 560-joint skeleton in 7,860,816 bytes. Its
+12 geometries and the unchanged 560-joint skeleton in the initial 7,860,816-byte float study. Its
 separate Python readback has zero position and UV error and weight error below
 1/255. Synthetic tests cover malformed data, joints above 255, preserved
 triangle order, split geometry, pointer growth and meshlet rollover.
@@ -176,6 +176,15 @@ include source positions and float32 dequantization, including cancellation
 at tiny positive endpoints. Regression tests reject stale header links,
 unresolved palettes, mismatched buffer units and insufficient bounds.
 
+The broader OpenSix reference check additionally identified the declaration's
+vertex-count word, matching inline buffer headers, geometry/model bone counts
+and meshlet descriptor counts. Packed output now updates those fields, writes
+conservative quantized meshlet spheres and enforces descriptor count limits.
+The current 4,833,536-byte study checks all **1,461 meshlet spheres** against
+decoded vertices. Counts, copied headers and undersized spheres have dedicated
+corruption tests. Source and compatibility limits are recorded in
+[NATIVE_REFERENCE_FINDINGS.md](NATIVE_REFERENCE_FINDINGS.md).
+
 The palette flags and stream tags still require validation against a real
 textured wearable in-game. This path is a more faithful offline encoding,
 not a declaration that the resource is runtime compatible.
@@ -191,8 +200,8 @@ shared image has conflicting colour-space roles. The staged 49,697,528 image
 bytes remain private. **These are original PNGs, not converted native textures.**
 
 Unresolved fields are recorded explicitly: runtime resource page metadata,
-remaining vertex-header fields, buffer descriptors, packed normal high bits, meshlet high bits and
-centre/cone culling, shader/skin declaration compatibility, new model identity,
+remaining vertex-header fields, buffer descriptors, packed normal high bits,
+meshlet high bits and cone/culling behavior, shader/skin declaration compatibility, new model identity,
 LODs and collision. The current shader is the template's **untextured** shader;
 the suit's native metallic/emissive materials and textures are not converted.
 The template's original name is retained, so the output must never replace a

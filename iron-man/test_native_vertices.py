@@ -14,7 +14,8 @@ class VertexTests(unittest.TestCase):
         r = self.encode()
         d, decl = r['data'], r['declaration']
         self.assertEqual(d[:128], bytes(range(128)))
-        self.assertEqual(len(decl),0x138)
+        self.assertEqual(len(decl),0x13c)
+        self.assertEqual(struct.unpack_from('<I', decl, 0x138)[0], 1 << 10)
         expected = [(0,12,6),(4,12,6),(16,4,0x1c),(20,8,0x0c),(28,8,0x10)]
         offsets = {}
         for slot,size,fmt in expected:

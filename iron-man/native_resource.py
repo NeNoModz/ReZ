@@ -117,7 +117,7 @@ class Resource:
 def _geometry(r, field):
     g = r.readv(field, 0x50, 16)
     vb = r.readv(g + 8, 0x50, 16)
-    decl = r.readv(vb + 0x40, 0x138, 16)
+    decl = r.readv(vb + 0x40, 0x13c, 16)
     wrapper = r.readv(g + 0x40, 16)
     ml = r.readv(wrapper, 0x40, 16)
 
@@ -129,7 +129,9 @@ def _geometry(r, field):
     md, ms = data(ml)
     _require(ms >= 12, "Truncated meshlet header")
     return dict(geometry=g, vb=vb, decl=decl, meshletwrapper=wrapper, meshletbuffer=ml,
-                vertex_data=vd, vertex_bytes=vs, meshlet_data=md, meshlet_bytes=ms)
+                vertex_data=vd, vertex_bytes=vs, meshlet_data=md, meshlet_bytes=ms,
+                inline_vertex_header=(g+0x98 <= len(r.virtual) and
+                    r.virtual[g+0x50:g+0x98] == r.virtual[vb:vb+0x48]))
 
 
 def inspect_template(resource):
@@ -149,8 +151,9 @@ def inspect_template(resource):
     _require(r.u16(models + 8) == r.u16(models + 10) == 1, "Expected one model")
     array = r.readv(models, 8)
     m = r.readv(array, 0x40, 16)
-    _require(r.virtual[m+0x31] in (1, 5), "Unsupported model palette flags")
-    if r.virtual[m+0x31] == 5:
+    mode = r.virtual[m+0x31] & 0x34
+    _require(mode in (0, 4), "Unsupported model palette flags")
+    if mode == 4:
         palette_count = r.u16(m+0x14)
         _require(1 <= palette_count <= 256, "Invalid model palette size")
         r.readv(m+0x28,palette_count*4,4)

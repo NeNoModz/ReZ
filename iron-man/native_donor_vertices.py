@@ -13,23 +13,39 @@ _LIMITS = (0xffffff, 0xffffff, 0xffff)
 def _check_source(header, declaration, count):
     if not isinstance(header, bytes) or len(header) != 128:
         raise ValueError("Expected 128-byte donor header")
-    if not isinstance(declaration, bytes) or len(declaration) != 0x138:
-        raise ValueError("Expected 312-byte donor declaration")
+    if not isinstance(declaration, bytes) or len(declaration) != 0x13c:
+        raise ValueError("Expected 316-byte donor declaration")
     if type(count) is not int or not 1 <= count <= 65535:
         raise ValueError("Invalid donor vertex count")
+    count_flags = struct.unpack_from('<I', declaration, 0x138)[0]
+    if count_flags >> 10 != count:
+        raise ValueError("Donor declaration vertex count mismatch")
     if struct.unpack_from('<I', header, 0x6c)[0] != 2:
         raise ValueError("Only donor position order 2 is supported")
     formats = {slot: (size, fmt) for slot, size, fmt, _ in _LAYOUT}
     for slot in range(52):
         if (declaration[208+slot], declaration[260+slot]) != formats.get(slot, (0, 0)):
             raise ValueError("Unexpected donor stream format")
+    slots = {}
     offset = 128
     for slot, size, _, link in _LAYOUT:
         if struct.unpack_from('<I', declaration, slot*4)[0] != offset:
             raise ValueError("Donor stream offset inconsistent with vertex count")
-        if struct.unpack_from('<I', header, link)[0] >> 9 != offset // 4:
+        slots[offset] = slot
+        if (struct.unpack_from('<I', header, link)[0] >> 8) * 2 != offset:
             raise ValueError("Donor header link inconsistent with declaration")
         offset += count * size
+
+    # Several header entries can point to the same stream. Offsets use two-byte units.
+    links = []
+    for link in range(0, 0x5c, 4):
+        word = struct.unpack_from('<I', header, link)[0]
+        if word:
+            slot = slots.get((word >> 8) * 2)
+            if slot is None:
+                raise ValueError("Unknown donor header stream offset")
+            links.append((link, slot, word & 0xff))
+    return count_flags & 0x3ff, links
 
 
 def _positions(data, positions):
@@ -52,7 +68,7 @@ def _positions(data, positions):
 def encode_donor_vertices(positions, normals, uvs, joints, weights, header: bytes,
                           declaration: bytes, source_vertex_count: int):
     """Encode already palette-local joints using the observed body declaration."""
-    _check_source(header, declaration, source_vertex_count)
+    flags, links = _check_source(header, declaration, source_vertex_count)
     positions, uvs, joints = list(positions), list(uvs), list(joints)
     # Reuse float writer validation, unit normals and deterministic weight rounding.
     raw = encode_vertices(positions, normals, uvs, joints, weights, bytes(128))
@@ -60,14 +76,15 @@ def encode_donor_vertices(positions, normals, uvs, joints, weights, header: byte
         raise ValueError("Local joint outside uint8 range")
     n = len(positions)
     data, decl = bytearray(header), bytearray(declaration)
+    struct.pack_into('<I', decl, 0x138, (n << 10) | flags)
     offsets = {}
     start = 128
-    for slot, size, _, link in _LAYOUT:
+    for slot, size, _, _ in _LAYOUT:
         offsets[slot] = start
         struct.pack_into('<I', decl, slot*4, start)
-        tag = struct.unpack_from('<I', header, link)[0] & 0x1ff
-        struct.pack_into('<I', data, link, (start//4 << 9) | tag)
         start += size*n
+    for link, slot, tag in links:
+        struct.pack_into('<I', data, link, (offsets[slot] // 2 << 8) | tag)
 
     _positions(data, positions)
     buf, streams = raw['data'], raw['stream_offsets']
