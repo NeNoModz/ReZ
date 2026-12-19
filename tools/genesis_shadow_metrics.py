@@ -9,6 +9,8 @@ import sys
 def peak_live(text, traversal=False):
     """Count DXIL SSA names live at instruction boundaries, with edge-specific phi uses."""
     body = text.split("define void @main() {", 1)[1].split("\n}", 1)[0]
+    # A DXIL switch is one terminator. Join its default and case targets.
+    body = re.sub(r"(?m)^  switch [^\n]+\[[^\]]*\]", lambda m: m[0].replace("\n", " "), body)
     proceed = set(map(int, re.findall(r"%([0-9]+) = call i1 @dx\.op\.rayQuery_Proceed", body)))
     blocks = {0: []}
     successors = defaultdict(set)
@@ -22,7 +24,9 @@ def peak_live(text, traversal=False):
         code = line.partition(";")[0].strip()
         if not code:
             continue
-        assert not code.startswith(("switch ", "indirectbr "))
+        assert not code.startswith("indirectbr ")
+        if code.startswith("switch "):
+            assert code.endswith("]")
         result = None
         if code.startswith("%"):
             dest, code = code.split(" = ", 1)
