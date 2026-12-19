@@ -6,6 +6,7 @@ $toolVersion = '0.6.0'
 $archiveSha = '12377a440076b35b6f9444e397cefb3d76efac1fef098b8b46d6ef232bb74441'
 $cache = Join-Path $PSScriptRoot 'tool-v0.6.0'
 $archive = Join-Path $PSScriptRoot 'vicerpf-v0.6.0-windows-x64.zip'
+$namesFile = $null
 if (![Environment]::Is64BitProcess) { throw 'Run the 64-bit Windows PowerShell supplied by Windows.' }
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 if (!(Test-Path -LiteralPath $archive -PathType Leaf)) {
@@ -22,6 +23,45 @@ $tools = @(Get-ChildItem -LiteralPath $cache -Recurse -File -Filter vicerpf.exe)
 if ($tools.Count -ne 1) { throw 'Pinned archive does not contain one vicerpf.exe.' }
 $tool = $tools[0].FullName
 
+function Prepare-Names {
+    $packed = Join-Path $PSScriptRoot 'vicerpf-names-v0.6.0.tsv.gz'
+    if (!(Test-Path -LiteralPath $packed -PathType Leaf)) {
+        Write-Host 'Downloading the published filename list (about 4 MB)...'
+        Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/0x000NULL/vicerpf/8577dd196c24e49135ab8790611a69ed57ecb6da/names/vicerpf-names.tsv.gz' -OutFile $packed
+    }
+    # Verify the immutable upstream Git blob, including Git's length prefix.
+    $data = [IO.File]::ReadAllBytes($packed)
+    if ($data.Length -ne 4133029) { throw 'Published filename list size mismatch.' }
+    $prefix = [Text.Encoding]::ASCII.GetBytes("blob $($data.Length)`0")
+    $hash = [Security.Cryptography.SHA1]::Create()
+    try {
+        [void]$hash.TransformBlock($prefix, 0, $prefix.Length, $prefix, 0)
+        [void]$hash.TransformFinalBlock($data, 0, $data.Length)
+        $got = ([BitConverter]::ToString($hash.Hash)).Replace('-', '').ToLowerInvariant()
+    } finally { $hash.Dispose() }
+    if ($got -ne '9d9c4c3b7507d2efc5a05ed23b6f1b4d6df5169e') { throw 'Published filename list checksum mismatch.' }
+    $destination = Join-Path $cache 'rez-reference-names.txt'
+    $stream = [IO.File]::OpenRead($packed)
+    $gzip = New-Object IO.Compression.GZipStream($stream, [IO.Compression.CompressionMode]::Decompress)
+    $reader = New-Object IO.StreamReader($gzip, [Text.Encoding]::UTF8)
+    $writer = New-Object IO.StreamWriter($destination, $false, (New-Object Text.UTF8Encoding($false)))
+    $count = 0
+    $samples = @()
+    try {
+        while (($line = $reader.ReadLine()) -ne $null) {
+            if (!$line -or $line.StartsWith('#')) { continue }
+            $name = $line.Split([char]9)[0].Trim()
+            if (!$name -or $name.Length -gt 4096 -or $name.Contains([char]0)) { throw 'Invalid published filename record.' }
+            $writer.WriteLine($name)
+            $count++
+            if ($name.StartsWith('ambient_') -and $name.EndsWith('.zft')) { $samples += $name.Substring(0, $name.Length - 4) }
+        }
+    } finally { $writer.Dispose(); $reader.Dispose(); $gzip.Dispose(); $stream.Dispose() }
+    if ($count -lt 700000 -or !$samples.Count) { throw 'Published filename list contains no humanoid base references.' }
+    Write-Host "Loaded $count published filenames."
+    return @{ Path=$destination; Count=$count; HumanoidSamples=$samples }
+}
+
 function Start-Reader([string[]]$NativeArguments) {
     $quoted = foreach ($value in $NativeArguments) {
         if ($value -match '["\r\n]') { throw 'Unsupported quote or newline in a reference path.' }
@@ -35,6 +75,9 @@ function Start-Reader([string[]]$NativeArguments) {
     $start.CreateNoWindow = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
+    $start.StandardOutputEncoding = New-Object Text.UTF8Encoding($false)
+    $start.StandardErrorEncoding = New-Object Text.UTF8Encoding($false)
+    if ($namesFile) { $start.EnvironmentVariables['VICERPF_NAMES'] = $namesFile }
     $process = New-Object Diagnostics.Process
     $process.StartInfo = $start
     [void]$process.Start()
@@ -72,19 +115,58 @@ function Json-Lines([string]$Text) {
         if ($line.Trim().StartsWith('{')) { $line | ConvertFrom-Json }
     }
 }
+function Select-Humanoids([object[]]$Peds) {
+    $humans = @($Peds | Where-Object {
+        $_.PSObject.Properties.Name -contains 'name' -and
+        $_.PSObject.Properties.Name -contains 'kind' -and $_.kind -eq 'human body'
+    } | Sort-Object name -Unique)
+    $result = @()
+    foreach ($sex in @('male', 'female')) {
+        $match = @($humans | Where-Object { $_.name -eq "ambient_$sex" -or $_.name -match "(^|_)${sex}(_|$)" })
+        if ($match.Count) { $result += $match[0] }
+    }
+    # The catalogue's actual classification is authoritative. Some valid base
+    # names use short body/build labels rather than the words male/female.
+    foreach ($human in $humans) {
+        if ($result.Count -ge 2) { break }
+        if (!@($result | Where-Object { $_.name -eq $human.name }).Count) { $result += $human }
+    }
+    return $result
+}
 $version = Read-Text @('--version')
 if ($version.Trim() -ne "vicerpf $toolVersion") { throw "Unexpected reader version: $version" }
+$namesInfo = Prepare-Names
+$namesFile = [string]$namesInfo.Path
 if ($VerifyToolOnly) {
     $help = Read-Text @('convert', '--help')
     if (!$help.Contains('--out')) { throw 'The expected conversion command is absent.' }
-    Write-Host 'REZ_REFERENCE_READER_OK: checked upstream archive, native x64 reader launches, conversion CLI present.'
+    $fixture = @([pscustomobject]@{name='0x01234567';kind='other'}, [pscustomobject]@{name='crm_animal';kind='mammal'})
+    $fixture += @($namesInfo.HumanoidSamples | Select-Object -First 4 | ForEach-Object { [pscustomobject]@{name=$_;kind='human body'} })
+    $selection = @(Select-Humanoids $fixture)
+    if (!$selection.Count -or @($selection | Where-Object { $_.kind -ne 'human body' }).Count) { throw 'Published humanoid selection check failed.' }
+    $roundtrip = Join-Path $cache 'native-reader-names-check.tsv'
+    $environment = Read-Text @('names', 'export', $roundtrip, '--all')
+    if ($environment -match '^([0-9]+) names written') { $loadedNames=[int]$Matches[1] }
+    else { throw 'Native reader did not report the loaded filename list.' }
+    if ($loadedNames -lt 700000) { throw 'Native reader did not load the published filename list.' }
+    $readerCheck = New-Object IO.StreamReader($roundtrip, [Text.Encoding]::UTF8)
+    $seen = $false
+    try {
+        $expected = [string]$namesInfo.HumanoidSamples[0] + '.zft' + [char]9
+        while (($line = $readerCheck.ReadLine()) -ne $null) {
+            if ($line.StartsWith($expected)) { $seen=$true; break }
+        }
+    } finally { $readerCheck.Dispose() }
+    if (!$seen) { throw 'Native reader lost the published humanoid names.' }
+    Write-Host ('REZ_REFERENCE_NAMES_OK: selected ' + (($selection | ForEach-Object {$_.name}) -join ', '))
+    Write-Host 'REZ_REFERENCE_READER_OK: checked reader/list, native x64 CLI launches and loads names, catalogue selection checked.'
     return
 }
 if (!$GameDirectory -and $env:REZ_GAME_DIR) { $GameDirectory = $env:REZ_GAME_DIR }
 if (!$GameDirectory -and $env:LOCALAPPDATA) {
     $config = Join-Path $env:LOCALAPPDATA 'ReZ/launcher/config.json'
     if (Test-Path -LiteralPath $config -PathType Leaf) {
-        $saved = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json
+        $saved = Get-Content -LiteralPath $config -Raw -Encoding UTF8 | ConvertFrom-Json
         if ($saved.PSObject.Properties.Name -contains 'game_dir') { $GameDirectory = [string]$saved.game_dir }
     }
 }
@@ -110,15 +192,12 @@ Write-Host 'Reading the native character catalogue. Existing game files are not 
 $catalogue = Read-Text @('--exe', $gameExe, '--json', 'catalog', 'peds', $GameDirectory)
 [IO.File]::WriteAllText((Join-Path $output 'ped-catalogue.jsonl'), $catalogue, $utf8)
 $peds = @(Json-Lines $catalogue | Where-Object { $_.PSObject.Properties.Name -contains 'name' })
-$selected = @()
-foreach ($sex in @('male', 'female')) {
-    $exact = @($peds | Where-Object { $_.name -eq "ambient_$sex" })
-    $match = @($peds | Where-Object { $_.kind -eq 'human body' -and $_.name -match "(^|_)${sex}(_|$)" } | Sort-Object name)
-    if ($exact.Count) { $selected += $exact[0] }
-    elseif ($match.Count) { $selected += $match[0] }
-}
+$selected = @(Select-Humanoids $peds)
 if (!$selected.Count) {
-    throw "No named humanoid base fragments found. Keep $output for diagnosis; nothing was installed."
+    @{ reader_version=$version.Trim(); loaded_names=$namesInfo.Count; reason='No named humanoid base fragments in the actual catalogue'; installed=$false } |
+        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $output 'diagnostic.json') -Encoding UTF8
+    Compress-Archive -Path (Join-Path $output '*') -DestinationPath "$output.zip"
+    throw "No named humanoid base fragments found. Send $output.zip for diagnosis; nothing was installed."
 }
 $entries = @()
 function Export-Entry([string]$Entry, [string]$Label) {
@@ -147,7 +226,7 @@ foreach ($name in @('prop_am_generator_01a', 'prop_am_compressor_01a', 'prop_am_
         $entries += Export-Entry $path $name
     }
 }
-@{ reader='vicerpf 0.6.0'; reader_archive_sha256=$archiveSha; references=$entries; installed=$false;
+@{ reader='vicerpf 0.6.0'; reader_archive_sha256=$archiveSha; published_names=$namesInfo.Count; references=$entries; installed=$false;
    purpose='Native skeleton/bind and donor format inspection for REZ Iron Man. This does not install a mod.' } |
     ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $output 'reference-manifest.json') -Encoding UTF8
 $archiveOutput = "$output.zip"

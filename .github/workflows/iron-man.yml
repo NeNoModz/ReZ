@@ -41,6 +41,12 @@ jobs:
           $script=Join-Path $dir 'EXPORT_GAME_REFERENCES.ps1'
           & "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $script -VerifyToolOnly
           if($LASTEXITCODE){throw 'Windows PowerShell 5 reference reader check failed'}
+          # The helper must check both downloads before trying to run a reader.
+          [IO.File]::WriteAllBytes((Join-Path $dir 'vicerpf-names-v0.6.0.tsv.gz'),[byte[]]@(1,2,3))
+          & "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $script -VerifyToolOnly *> (Join-Path $dir 'bad-names.txt')
+          if($LASTEXITCODE -eq 0){throw 'Reference reader accepted a corrupted filename list'}
+          if(!(Get-Content (Join-Path $dir 'bad-names.txt') -Raw).Contains('filename list size mismatch')){throw 'Wrong corrupt-name-list error'}
+          Write-Output 'CORRUPTED_NAMES_LIST_REJECTED'
           [IO.File]::WriteAllBytes((Join-Path $dir 'vicerpf-v0.6.0-windows-x64.zip'),[byte[]]@(1,2,3))
           & "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $script -VerifyToolOnly *> (Join-Path $dir 'bad-archive.txt')
           if($LASTEXITCODE -eq 0){throw 'Reference reader accepted a corrupted archive'}
