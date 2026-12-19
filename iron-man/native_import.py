@@ -190,12 +190,60 @@ def box_bytes(bounds):
     return struct.pack("<8f", *lo, 0, *hi, 0)
 
 
-def build_resource(resource, template, parts):
+def f32(value):
+    return struct.unpack("<f",struct.pack("<f",value))[0]
+
+
+def outward_float(value, direction):
+    """One float32 step beyond a rounded endpoint, including signed zero."""
+    rounded = f32(value)
+    bits, = struct.unpack("<I",struct.pack("<f",rounded))
+    if rounded == 0:
+        bits = 1 if direction > 0 else 0x80000001
+    else:
+        bits += 1 if (rounded > 0) == (direction > 0) else -1
+    result = struct.unpack("<f",struct.pack("<I",bits))[0]
+    require(math.isfinite(result), "Bounds exceed finite float32")
+    return result
+
+
+def packed_bounds(source, vertices):
+    data, decl = vertices["data"], vertices["declaration"]
+    origin, scale = struct.unpack_from("<3f",data,0x60), struct.unpack_from("<3f",data,0x70)
+    at, = struct.unpack_from("<I",decl)
+    points = list(source)
+    for i in range(len(source)):
+        q, = struct.unpack_from("<Q",data,at+8*i)
+        fields = ((q >> 8)&0xffffff, ((q >> 32)&0xffff)*256+(q&255), q >> 48)
+        # Cover CPU float32, fused/higher-precision reconstruction and source.
+        points.append(tuple(f32(f32(a*b)+c) for a,b,c in zip(fields,scale,origin)))
+        points.append(tuple(a*b+c for a,b,c in zip(fields,scale,origin)))
+    lo, hi = box(points)
+    return tuple(outward_float(x,-1) for x in lo), tuple(outward_float(x,1) for x in hi)
+
+
+def build_resource(resource, template, parts, rig=None, vertex_layout="float"):
     """Append complete new geometry, preserve original skeleton/identity/shader."""
     base = bytes(resource.virtual)
     vd = template["vertex_data"]
     vertex_header = bytes(resource.physical[vd:vd+128])
     pointers, summaries, boxes = [], [], []
+    require((resource.u16(template["vb"]+0x0c)&0xfff) == 4
+            and (resource.u16(template["meshletbuffer"]+0x0c)&0xfff) == 4,
+            "Unsupported native buffer unit size")
+    palette = None
+    if vertex_layout == "donor-packed":
+        from native_skin_palette import build_palette
+        require(rig is not None, "Packed layout requires the native skeleton")
+        require(template["vertex_bytes"] > 128 and (template["vertex_bytes"]-128)%24 == 0,
+                "Invalid packed donor vertex extent")
+        palette = build_palette(rig, [j for p in parts for j in p["joints"]],
+                                [w for p in parts for w in p["weights"]])
+    else:
+        require(vertex_layout == "float", "Unknown native vertex layout")
+        require(resource.virtual[template["model"]+0x31] == 1,
+                "Direct float layout requires a direct-index template")
+    palette_cursor = 0
 
     def clone(offset, size):
         require(offset + size <= len(base), "Template object truncated")
@@ -209,9 +257,19 @@ def build_resource(resource, template, parts):
         return resource.append_virtual(clone(at, 32))
 
     for part in parts:
-        vertices = encode_vertices(part["positions"], part["normals"], part["uvs"],
-                                   part["joints"], part["weights"], vertex_header)
-        meshlets = encode_meshlets(part["positions"], part["triangles"])
+        if palette is not None:
+            from native_donor_vertices import encode_donor_vertices
+            native_joints = palette["joint_rows"][palette_cursor:palette_cursor+len(part["positions"])]
+            palette_cursor += len(native_joints)
+            vertices = encode_donor_vertices(part["positions"],part["normals"],part["uvs"],
+                native_joints,part["weights"],vertex_header,
+                bytes(base[template["decl"]:template["decl"]+0x138]),
+                (template["vertex_bytes"]-128)//24)
+        else:
+            vertices = encode_vertices(part["positions"], part["normals"], part["uvs"],
+                                       part["joints"], part["weights"], vertex_header)
+        flags = struct.unpack_from("<H",resource.physical,template["meshlet_data"]+2)[0] if palette is not None else 0
+        meshlets = encode_meshlets(part["positions"], part["triangles"], reserved_flags=flags)
         vertex_data = vertices["data"]
         meshlet_data = meshlets["data"] + bytes(-len(meshlets["data"]) % 4)
         vp, mp = resource.append_physical(vertex_data), resource.append_physical(meshlet_data)
@@ -234,7 +292,7 @@ def build_resource(resource, template, parts):
         pointer(geometry, 8, vb_pointer)
         pointer(geometry, 0x40, wrapper_pointer)
         pointers.append(resource.append_virtual(geometry))
-        boxes.append(box(part["positions"]))
+        boxes.append(packed_bounds(part["positions"],vertices) if palette is not None else box(part["positions"]))
         summaries.append({"source_mesh": part["name"], "source_primitive": part["primitive"],
                           "source_material": part["material"], "native_shader": 0,
                           "vertices": len(part["positions"]), "triangles": len(part["triangles"]),
@@ -246,6 +304,13 @@ def build_resource(resource, template, parts):
              tuple(max(b[1][i] for b in boxes) for i in range(3)))
     bounds = resource.append_virtual(b"".join(box_bytes(b) for b in ([union] + boxes if len(boxes) > 1 else boxes)))
     model = template["model"]
+    if palette is not None:
+        hashes = palette["hashes"]
+        palette_pointer = resource.append_virtual(struct.pack("<"+"I"*len(hashes),*hashes))
+        for offset, data in ((model+0x14,struct.pack("<H",len(hashes))),
+                             (model+0x28,struct.pack("<Q",palette_pointer)), (model+0x31,b"\x05")):
+            resource.allow_patch(offset,len(data))
+            resource.patch_virtual(offset,data)
     for offset, data in ((model+8, struct.pack("<QHH", ga, len(pointers), len(pointers))),
                          (model+0x18, struct.pack("<QQ", bounds, shader_map)),
                          (model+0x36, struct.pack("<H", len(pointers)))):
@@ -253,8 +318,8 @@ def build_resource(resource, template, parts):
         resource.patch_virtual(offset, data)
     drawable = template["drawable"]
     lo, hi = union
-    center = tuple((a+b)/2 for a, b in zip(lo, hi))
-    radius = math.sqrt(sum((b-a)**2 for a, b in zip(lo, hi))) / 2
+    center = tuple(f32((a+b)/2) for a, b in zip(lo, hi))
+    radius = outward_float(math.sqrt(sum(max(abs(c-a),abs(c-b))**2 for c,a,b in zip(center,lo,hi))),1)
     for offset, values in ((drawable+0x20, (*center, radius)),
                            (drawable+0x30, (*lo,)), (drawable+0x40, (*hi,))):
         data = struct.pack("<" + "f"*len(values), *values)
@@ -263,7 +328,7 @@ def build_resource(resource, template, parts):
     return summaries
 
 
-def compare_readback(parts, actual):
+def compare_readback(parts, actual, vertex_layout="float"):
     require(len(parts) == len(actual["geometries"]), "Readback geometry count differs")
     position_error = normal_error = uv_error = weight_error = 0.
     for expected, read in zip(parts, actual["geometries"]):
@@ -280,7 +345,10 @@ def compare_readback(parts, actual):
             total = sum(ws)
             weight_error = max(weight_error, *(abs(a/total-b/255) for a, b in zip(ws, rw)))
             require(all(a == b for a, b, w in zip(js, rj, rw) if w), "Native joint indices changed")
-    require(max(position_error, normal_error, uv_error) < 1e-5 and weight_error <= 1/255+1e-7,
+    require((position_error < (1e-4 if vertex_layout == "donor-packed" else 1e-5))
+            and (normal_error < (.004 if vertex_layout == "donor-packed" else 1e-5))
+            and (uv_error < (1/8192 if vertex_layout == "donor-packed" else 1e-5))
+            and weight_error <= 1/255+1e-7,
             "Geometry/weight round trip exceeds tolerance")
     return {"position_error_m": position_error, "normal_component_error": normal_error,
             "uv_component_error": uv_error, "weight_error": weight_error}
@@ -291,6 +359,7 @@ def main():
     parser.add_argument("--glb", type=Path, required=True)
     parser.add_argument("--decoded-template", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--vertex-layout", choices=("float","donor-packed"),default="donor-packed")
     args = parser.parse_args()
     require(not args.output.exists(), "Choose a new study output directory")
     rig = load_rig(args.decoded_template)
@@ -299,13 +368,13 @@ def main():
         template_hash = hashlib.file_digest(stream, "sha256").hexdigest()
     template = inspect_template(resource)
     parts, materials, glb_hash = load_parts(args.glb, rig)
-    summaries = build_resource(resource, template, parts)
+    summaries = build_resource(resource, template, parts, rig, args.vertex_layout)
     data = resource.serialize()
     # The separate decoder follows root pointers and bounds every stream. It
     # never calls this encoder or shares the meshlet/vertex packing functions.
     from native_readback import readback
     actual = readback(Resource(data[:16], resource.virtual, resource.physical), rig["bone_count"])
-    errors = compare_readback(parts, actual)
+    errors = compare_readback(parts, actual, args.vertex_layout)
     args.output.mkdir(parents=True)
     destination = args.output / "OFFLINE-ONLY-Mark85.zft"
     destination.write_bytes(data)
@@ -314,6 +383,9 @@ def main():
     report = {"game_ready": False, "installable": False, "native_geometry_written": True,
               "template_sha256": template_hash, "source_glb_sha256": glb_hash,
               "output_sha256": hashlib.sha256(data).hexdigest(), "output_bytes": len(data),
+              "vertex_layout": args.vertex_layout,
+              "native_header_links_relocated": args.vertex_layout == "donor-packed",
+              "model_local_bone_palette_written": args.vertex_layout == "donor-packed",
               "native_bones": rig["bone_count"], "geometries": summaries,
               "triangles": sum(p["triangles"] for p in summaries),
               "vertices": sum(p["vertices"] for p in summaries), "roundtrip": errors,

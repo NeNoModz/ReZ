@@ -20,7 +20,7 @@ jobs:
           SOURCE_TOKEN: ${{ github.token }}
         run: |
           import os, pathlib, urllib.request
-          files=['iron-man/mk46_core.h','iron-man/check_core.cpp','iron-man/inspect_suit.py','iron-man/test_inspect_suit.py','iron-man/game_rig.py','iron-man/test_game_rig.py','iron-man/check_prepared.py','iron-man/check_blender_asset.py','iron-man/prepare_mk85.py','iron-man/bind_mk85.py','iron-man/check_native_fit.py','iron-man/EXPORT_GAME_REFERENCES.ps1','iron-man/EXPORT_GAME_REFERENCES.cmd','iron-man/REFERENCE_EXPORT_README.txt','iron-man/verify_native_upstream.py','iron-man/native_import.py','iron-man/native_mesh.py','iron-man/native_readback.py','iron-man/native_resource.py','iron-man/native_vertices.py','iron-man/test_native_import.py','iron-man/test_native_mesh.py','iron-man/test_native_readback.py','iron-man/test_native_resource.py','iron-man/test_native_vertices.py','iron-man/upstream-reader/Cargo.toml','iron-man/upstream-reader/main.rs','iron-man/upstream-reader/prepare_source.py','iron-man/upstream-reader/UPSTREAM_LICENSE.txt']
+          files=['iron-man/mk46_core.h','iron-man/check_core.cpp','iron-man/inspect_suit.py','iron-man/test_inspect_suit.py','iron-man/game_rig.py','iron-man/test_game_rig.py','iron-man/check_prepared.py','iron-man/check_blender_asset.py','iron-man/prepare_mk85.py','iron-man/bind_mk85.py','iron-man/check_native_fit.py','iron-man/EXPORT_GAME_REFERENCES.ps1','iron-man/EXPORT_GAME_REFERENCES.cmd','iron-man/REFERENCE_EXPORT_README.txt','iron-man/verify_native_upstream.py','iron-man/native_donor_vertices.py','iron-man/test_native_donor_vertices.py','iron-man/native_skin_palette.py','iron-man/test_native_skin_palette.py','iron-man/test_native_packed.py','iron-man/native_import.py','iron-man/native_mesh.py','iron-man/native_readback.py','iron-man/native_resource.py','iron-man/native_vertices.py','iron-man/test_native_import.py','iron-man/test_native_mesh.py','iron-man/test_native_readback.py','iron-man/test_native_resource.py','iron-man/test_native_vertices.py','iron-man/upstream-reader/Cargo.toml','iron-man/upstream-reader/main.rs','iron-man/upstream-reader/prepare_source.py','iron-man/upstream-reader/UPSTREAM_LICENSE.txt']
           for name in files:
               path=pathlib.Path(name)
               path.parent.mkdir(parents=True, exist_ok=True)
@@ -83,6 +83,9 @@ jobs:
           python iron-man/test_native_import.py --write-reader-fixture reader-fixture.zft
           iron-man/upstream-reader/target/release/rez-upstream-reader reader-fixture.zft --summary > reader-summary.json
           python -c "import json; d=json.load(open('reader-summary.json')); assert (d['bone_count'],d['vertex_count'],d['triangle_count'])==(300,3,1),d"
+          python iron-man/test_native_packed.py --write-reader-fixture reader-packed.zft
+          iron-man/upstream-reader/target/release/rez-upstream-reader reader-packed.zft > reader-packed.json
+          python -c "import json; d=json.load(open('reader-packed.json')); assert (d['bone_count'],d['vertex_count'],d['triangle_count'])==(300,4,2),d; assert d['geometries'][0]['joints'][0][0]==299,d"
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
         with:

@@ -10,13 +10,15 @@ import struct
 NO_CULL_VALUES = bytes.fromhex('ff f7 7f 00 ff 07 00 00')
 
 
-def encode_meshlets(positions, triangles):
+def encode_meshlets(positions, triangles, reserved_flags=0):
     """Preserve triangle order and greedily partition into bounded meshlets.
 
     Positions are validated but no culling centre/cone is generated. The result
     is for experimental native round trips, never proof of runtime validity.
     """
     positions = list(positions)
+    if type(reserved_flags) is not int or reserved_flags not in (0, 0x8000):
+        raise ValueError('unsupported meshlet header flags')
     if not 1 <= len(positions) <= 65535:
         raise ValueError('geometry requires 1..65535 vertices')
     for p in positions:
@@ -67,7 +69,7 @@ def encode_meshlets(positions, triangles):
         first_tri += len(tris)
     triangle_offset = 12 + len(records)
     reference_offset = triangle_offset + len(triangle_data)
-    data = struct.pack('<HHII', len(groups), 0, ntri, nref) + records + triangle_data + reference_data
+    data = struct.pack('<HHII', len(groups), reserved_flags, ntri, nref) + records + triangle_data + reference_data
     return {'data': bytes(data), 'meshlet_count': len(groups), 'triangle_count': ntri,
             'reference_count': nref, 'records_offset': 12,
             'triangles_offset': triangle_offset, 'references_offset': reference_offset,

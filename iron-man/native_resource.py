@@ -149,7 +149,11 @@ def inspect_template(resource):
     _require(r.u16(models + 8) == r.u16(models + 10) == 1, "Expected one model")
     array = r.readv(models, 8)
     m = r.readv(array, 0x40, 16)
-    _require(r.virtual[m+0x31] == 1, "Unsupported model palette flags")
+    _require(r.virtual[m+0x31] in (1, 5), "Unsupported model palette flags")
+    if r.virtual[m+0x31] == 5:
+        palette_count = r.u16(m+0x14)
+        _require(1 <= palette_count <= 256, "Invalid model palette size")
+        r.readv(m+0x28,palette_count*4,4)
     count = r.u16(m + 0x36)
     _require(1 <= count <= 1024 and count == r.u16(m+0x10) == r.u16(m+0x12),
              "Inconsistent geometry count")

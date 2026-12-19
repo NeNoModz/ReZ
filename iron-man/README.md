@@ -134,8 +134,8 @@ There are no archive, executable, loader or install operations in this writer.
 
 The writer follows root pointers, clones template structures, appends separate
 virtual/physical data, and replaces the root model's geometry and bounds.
-Positions/normals/UVs use float streams; bone indices use four u16 values, so
-native joints above 255 are retained. Weights use largest-remainder quantizing
+The initial `--vertex-layout float` study uses float streams and u16 joint
+indices. Weights use largest-remainder quantizing
 to a byte sum of 255. Triangle-preserving geometry partitioning and meshlets
 support wrapped 16-bit meshlet starts. The separate `native_readback.py`
 decoder bounds and validates the actual resulting streams and topology.
@@ -158,8 +158,30 @@ matched. Every position, UV, triangle and weighted bone index matched the
 source; maximum normal component error was below 9e-8 and byte-weight error
 was 0.002864. These are conversion checks, not an in-game rendering result.
 
+The default **donor-packed** path now preserves the actual body declaration:
+packed 24/24/16-bit positions, 10-bit normals, byte weights/joints and signed
+16-bit UVs. Both decoded body references confirm a second stream-offset table
+inside the 128-byte vertex header. The writer relocates its five links while
+preserving their low tag bits and source formats, and retains the observed
+meshlet header flags. The 52 weighted bones become a sorted stored-name-hash
+palette, using the upstream reader's documented model-relative skin mode;
+indices above 255 resolve back to their original native bones. No hash
+identifiers are guessed or recomputed.
+
+The packed study retains all triangles/vertices in about 4.83 MB. The separate
+upstream parser verifies the full topology and weighted bone mapping. Maximum
+position error is below 0.000015 m, UV error is 1/16384, normal component error
+is below 0.001316, and weight error remains below 1/255. Bounds conservatively
+include source positions and float32 dequantization, including cancellation
+at tiny positive endpoints. Regression tests reject stale header links,
+unresolved palettes, mismatched buffer units and insufficient bounds.
+
+The palette flags and stream tags still require validation against a real
+textured wearable in-game. This path is a more faithful offline encoding,
+not a declaration that the resource is runtime compatible.
+
 Unresolved fields are recorded explicitly: runtime resource page metadata,
-the 128-byte vertex header, buffer descriptors, meshlet high bits and
+remaining vertex-header fields, buffer descriptors, packed normal high bits, meshlet high bits and
 centre/cone culling, shader/skin declaration compatibility, new model identity,
 LODs and collision. The current shader is the template's **untextured** shader;
 the suit's native metallic/emissive materials and textures are not converted.
