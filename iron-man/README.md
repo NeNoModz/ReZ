@@ -122,11 +122,48 @@ during a head rotation. Both the 560- and 596-joint development fits passed
 fresh imports; the current male export also checks all five effect origins,
 with palm markers within 1.8 mm of the palm light geometry.
 This tests head following, **not independent mask opening**. The original
-four clips are not copied between incompatible skeletons. No native model is
-written, installed or game-tested by this fitting step.
+four clips are not copied between incompatible skeletons. This fitting step
+does not write, install or game-test native resources.
 
-The inspected upstream toolchain offers a possible addon route, not a finished
-arbitrary-character importer:
+### Experimental native geometry writer
+
+`native_import.py` now writes new geometry into a **decoded, uncompressed RSC8
+offline study**, preserving the private template's skeleton and identity. This
+is not a runtime-compatible model importer or an installable game update.
+There are no archive, executable, loader or install operations in this writer.
+
+The writer follows root pointers, clones template structures, appends separate
+virtual/physical data, and replaces the root model's geometry and bounds.
+Positions/normals/UVs use float streams; bone indices use four u16 values, so
+native joints above 255 are retained. Weights use largest-remainder quantizing
+to a byte sum of 255. Triangle-preserving geometry partitioning and meshlets
+support wrapped 16-bit meshlet starts. The separate `native_readback.py`
+decoder bounds and validates the actual resulting streams and topology.
+
+The private male study contains all **160,245 triangles**, **151,422 vertices**,
+12 geometries and the unchanged 560-joint skeleton in 7,860,816 bytes. Its
+separate Python readback has zero position and UV error and weight error below
+1/255. Synthetic tests cover malformed data, joints above 255, preserved
+triangle order, split geometry, pointer growth and meshlet rollover.
+
+`upstream-reader/` is an additional read-only cross-check using the SHA-256
+pinned decoded-model parser from upstream `model.rs`. It is built separately
+on Linux CI and tested with a synthetic 300-bone, joint-299 triangle. It takes
+only decoded model bytes; no executable, archive or key handling is compiled.
+`verify_native_upstream.py` compares all resulting model streams with the
+source GLB. Reader acceptance establishes offline geometry compatibility only.
+
+Unresolved fields are recorded explicitly: runtime resource page metadata,
+the 128-byte vertex header, buffer descriptors, meshlet high bits and
+centre/cone culling, shader/skin declaration compatibility, new model identity,
+LODs and collision. The current shader is the template's **untextured** shader;
+the suit's native metallic/emissive materials and textures are not converted.
+The template's original name is retained, so the output must never replace a
+game model. `OFFLINE-ONLY-Mark85.zft` and `DO_NOT_INSTALL.txt` are deliberately
+written together. No native runtime rendering or gameplay result is claimed.
+
+The inspected upstream toolchain offers a possible addon route. A finished
+runtime-compatible arbitrary-character importer remains outstanding:
 
 - `vicerpf` 0.6.0 is pinned at `8577dd196c24e49135ab8790611a69ed57ecb6da`.
   Existing-model edits keep topology and skeleton. `fit` can put new triangles
@@ -160,6 +197,9 @@ python iron-man/check_prepared.py fresh-working-folder/REZ-Mark85-Working.glb
 blender -b --factory-startup --python iron-man/check_blender_asset.py -- fresh-working-folder/REZ-Mark85-Working.glb
 blender -b --factory-startup --python-exit-code 1 --python iron-man/bind_mk85.py -- --prepared-blend fresh-working-folder/REZ-Mark85-Working.blend --native-reference private-reference.zft --reference-glb private-reference.zft.glb --output fresh-native-rig-folder
 blender -b --factory-startup --python-exit-code 1 --python iron-man/check_native_fit.py -- fresh-native-rig-folder/REZ-Mark85-Native-Rig-Study.glb --native-reference private-reference.zft --fit-report fresh-native-rig-folder/native-rig-fit-report.json
+python iron-man/native_import.py --glb fresh-native-rig-folder/REZ-Mark85-Native-Rig-Study.glb --decoded-template private-reference.zft --output fresh-offline-study
+iron-man/upstream-reader/target/release/rez-upstream-reader fresh-offline-study/OFFLINE-ONLY-Mark85.zft > upstream-reader.json
+python iron-man/verify_native_upstream.py --glb fresh-native-rig-folder/REZ-Mark85-Native-Rig-Study.glb --decoded-template private-reference.zft --reader-json upstream-reader.json
 ```
 
 The preparation script requires a fresh output directory. It reports
