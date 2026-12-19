@@ -15,6 +15,7 @@ def prepare(dest):
     subprocess.run(['git', 'clone', '--local', '--no-checkout', '--no-hardlinks',
                     '-c', 'core.autocrlf=false', str(ROOT), str(dest)], check=True)
     subprocess.run(['git', 'checkout', '--detach', revision], cwd=dest, check=True)
+    (dest / '.alpha2-stage').touch(exist_ok=False)
     subprocess.run([sys.executable, 'tools/genesis_alpha2.py', 'generate', str(dest.resolve())],
                    cwd=dest, check=True)
 
@@ -22,6 +23,8 @@ def prepare(dest):
 def generate(dest):
     if dest.resolve() != ROOT.resolve() or (ROOT / 'target').exists():
         raise ValueError('Expected fresh staging tree')
+    # Only the fresh clone created by prepare may be changed.
+    (ROOT / '.alpha2-stage').unlink()
     subprocess.run(['git', 'diff', '--exit-code', 'HEAD'], cwd=ROOT, check=True)
     src = sources()
     src.update(candidates(src))

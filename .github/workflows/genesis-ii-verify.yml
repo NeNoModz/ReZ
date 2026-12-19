@@ -1,0 +1,69 @@
+name: Genesis II Alpha 2 verification
+on:
+  push:
+    branches: [feat/genesis-ii-alpha-2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Generate isolated shader sources
+        shell: pwsh
+        run: |
+          python tools/check_baseline.py
+          if ($LASTEXITCODE) { throw 'Baseline mismatch' }
+          python tools/genesis_alpha2.py prepare "$env:RUNNER_TEMP/alpha2"
+          if ($LASTEXITCODE) { throw 'Shader generation failed' }
+      - name: Test translator and build Genesis engine
+        shell: pwsh
+        run: |
+          Set-Location "$env:RUNNER_TEMP/alpha2"
+          $env:REZ_BUILD_ID = "rez-genesis-ii-alpha2-$env:GITHUB_SHA"
+          cargo test --locked -p rez-shader --lib -- bitcode::opt
+          if ($LASTEXITCODE) { throw 'Translator tests failed' }
+          ./scripts/BUILD_AMD.ps1 -Genesis -CpuTarget x86-64-v3
+          if ($LASTEXITCODE) { throw 'Engine build failed' }
+      - name: Verify engine and scan staged output before any runtime testing
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location "$env:RUNNER_TEMP/alpha2"
+          $dirs = @(Get-ChildItem build/artifacts -Directory)
+          if ($dirs.Count -ne 1) { throw 'Expected one engine output' }
+          $out = $dirs[0].FullName
+          $exe = Join-Path $out 'rez-engine.exe'
+          $manifest = Get-Content (Join-Path $out 'build-info.json') -Raw | ConvertFrom-Json
+          if ((Get-FileHash $exe).Hash -ne $manifest.sha256) { throw 'Engine mismatch' }
+          $files = @(Get-Content alpha2-expected.txt)
+          if ($files.Count -ne 76) { throw 'Missing shader variants' }
+          foreach ($name in $files) {
+            $file = Get-Item -LiteralPath (Join-Path "$out/shader-replace-amd" $name)
+            if ($file.Length -lt 32) { throw "Invalid shader $name" }
+          }
+          Update-MpSignature
+          $status = Get-MpComputerStatus
+          if (!$status.AntivirusEnabled -or !$status.RealTimeProtectionEnabled -or
+              $status.AntivirusSignatureAge -gt 1) { throw 'Current Defender protection required' }
+          function Get-Inventory {
+            Get-ChildItem -LiteralPath $out -File -Recurse -Force |
+              Get-FileHash | ForEach-Object { "$($_.Hash) $($_.Path)" }
+          }
+          $before = @(Get-Inventory)
+          $scanner = Join-Path $env:ProgramFiles 'Windows Defender/MpCmdRun.exe'
+          & $scanner -Scan -ScanType 3 -File $out
+          if ($LASTEXITCODE -ne 0) { throw 'Defender scan failed or detected a threat' }
+          if (@(Get-MpThreatDetection).Count -or @(Get-MpThreat | Where-Object IsActive).Count) {
+            throw 'Defender reported a detection on this runner'
+          }
+          if (Compare-Object $before @(Get-Inventory)) { throw 'Output changed during scan' }
+          Write-Output "Verified 76 shader paths and engine with Defender $($status.AntivirusSignatureVersion)"
