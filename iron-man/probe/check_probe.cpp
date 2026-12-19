@@ -20,10 +20,14 @@ int main() {
     HMODULE mock=LoadLibraryW(L"vicerpf_mods.dll");if(!mock)return 4;
     if(run()||report().find("registered_stream_files=2")==std::string::npos)return 5;
     auto start=function<void(*)()>(probe,"ViceHookOnLoad");if(!start)return 6;
-    start();start();FreeLibrary(probe); // worker must retain its own DLL reference
+    FreeLibrary(probe); // attachment must schedule and retain the worker without a callback
     Sleep(16500);
     const auto text=report();
     if(text.find("sample=3")==std::string::npos||text.find("registered_stream_files=2")==std::string::npos)return 7;
+    std::ifstream diagnostics("REZ-Iron-Man-Startup.log");
+    const std::string startup{std::istreambuf_iterator<char>(diagnostics),std::istreambuf_iterator<char>()};
+    if(startup.find("worker started (code 0)")==std::string::npos ||
+       startup.find("sample 3 (code 0)")==std::string::npos)return 8;
     FreeLibrary(mock);
     std::puts("REZ_PROBE_OK: absent/present interface, count ABI, reload lifetime, final report");
     return 0;

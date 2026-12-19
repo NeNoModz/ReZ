@@ -4,6 +4,7 @@
 #include <tlhelp32.h>
 #include <cstdint>
 #include <cstring>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
@@ -13,8 +14,7 @@ static HMODULE self;
 static LONG started;
 static std::filesystem::path reportPath() {
     wchar_t path[32768]{};
-    HMODULE hook=GetModuleHandleW(L"ViceHook.dll");
-    DWORD n=GetModuleFileNameW(hook?hook:self,path,32768);
+    DWORD n=GetModuleFileNameW(self,path,32768);
     if(!n||n>=32768) return {};
     return std::filesystem::path(path).parent_path()/L"REZ-Iron-Man-Compatibility.txt";
 }
@@ -49,7 +49,7 @@ static DWORD snapshotImpl(unsigned sample,bool append) {
     if(path.empty()) return ERROR_PATH_NOT_FOUND;
     std::ofstream out(path,append?std::ios::app:std::ios::trunc);
     if(!out) return ERROR_ACCESS_DENIED;
-    if(!append) out<<"REZ IRON MAN COMPATIBILITY PROBE 1\n"
+    if(!append) out<<"REZ IRON MAN COMPATIBILITY PROBE 2\n"
         "probe_only=yes\nsuit_installed=no\nassets_loaded_by_probe=0\n"
         "This checks loader availability only, not suit rendering or compatibility.\n";
     SYSTEMTIME t{}; GetSystemTime(&t);
@@ -78,22 +78,57 @@ static DWORD snapshot(unsigned sample,bool append) noexcept {
     try { return snapshotImpl(sample,append); }
     catch(...) { return ERROR_UNHANDLED_EXCEPTION; }
 }
+static void diagnostic(const char* stage, DWORD error) noexcept {
+    char line[160]{};
+    std::snprintf(line,sizeof(line),"REZ Iron Man probe: %s (code %lu)\n",stage,error);
+    OutputDebugStringA(line);
+    try {
+        const auto path=reportPath();
+        if(!path.empty()) {
+            std::ofstream beside(path.parent_path()/L"REZ-Iron-Man-Startup.log",std::ios::app);
+            if(beside && (beside<<line).flush()) return;
+        }
+        wchar_t temp[32768]{};
+        const DWORD n=GetTempPathW(32768,temp);
+        if(n && n<32768) {
+            std::ofstream fallback(std::filesystem::path(temp)/L"REZ-Iron-Man-Startup.log",std::ios::app);
+            fallback<<line;
+        }
+    } catch(...) {}
+}
 static DWORD WINAPI worker(void* held) {
-    Sleep(1000); snapshot(1,false);
-    Sleep(4000); snapshot(2,true);
-    Sleep(10000); snapshot(3,true);
+    diagnostic("worker started",ERROR_SUCCESS);
+    Sleep(1000); diagnostic("sample 1",snapshot(1,false));
+    Sleep(4000); diagnostic("sample 2",snapshot(2,true));
+    Sleep(10000); diagnostic("sample 3",snapshot(3,true));
     FreeLibraryAndExitThread(static_cast<HMODULE>(held),0);
 }
 extern "C" __declspec(dllexport) DWORD ReZProbeRunNow() { return snapshot(0,false); }
 extern "C" __declspec(dllexport) void ViceHookOnLoad() {
     if(InterlockedCompareExchange(&started,1,0)!=0) return;
+    // Hold a module reference until the worker exits, including on loaders
+    // that release their own reference during a reload.
     HMODULE held=nullptr;
     if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-                          reinterpret_cast<LPCWSTR>(&started),&held)) return;
+                          reinterpret_cast<LPCWSTR>(&started),&held)) {
+        OutputDebugStringA("REZ Iron Man probe: could not retain module\n");
+        InterlockedExchange(&started,0);
+        return;
+    }
     HANDLE thread=CreateThread(nullptr,0,worker,held,0,nullptr);
-    if(thread) CloseHandle(thread); else FreeLibrary(held);
+    if(thread) CloseHandle(thread);
+    else {
+        OutputDebugStringA("REZ Iron Man probe: could not create worker\n");
+        FreeLibrary(held);
+        InterlockedExchange(&started,0);
+    }
 }
 BOOL WINAPI DllMain(HINSTANCE module,DWORD reason,LPVOID) {
-    if(reason==DLL_PROCESS_ATTACH) self=module;
+    if(reason==DLL_PROCESS_ATTACH) {
+        self=module;
+        // Queue only. Windows starts the worker after DLL initialization.
+        // Report I/O and module enumeration run outside the loader lock.
+        ViceHookOnLoad();
+    }
     return TRUE;
 }

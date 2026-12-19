@@ -17,8 +17,8 @@ names and whether the documented native streaming list interface is available.
 It records no game files, executable contents, account data or full file paths.
 Zero registered files does not prove that custom models are unsupported.
 
-If no report appears, send ViceHook.log instead so I can check whether the
-probe was loaded. Do not replace your launcher, renderer, shaders or loader.
+If no report appears, send REZ-Iron-Man-Startup.log from this folder.
+If it is missing here, look in %TEMP%. Include ViceHook.log if available. Do not replace your launcher, renderer, shaders or loader.
 
 After collecting the report, remove REZ_IronMan_Compatibility.asi with the game
 closed. Keep your working Spotify/menu files. The probe makes no game patches,
