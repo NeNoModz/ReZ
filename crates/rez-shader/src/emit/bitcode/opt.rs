@@ -96,11 +96,14 @@ pub const WIDE: u32 = 4096;
 pub const DOM_LOADS: u32 = 8192;
 /// Alpha 2 experiment. Excluded from the normal pass mask.
 pub const PREFIX: u32 = 16384;
+/// Opt-in zero tests on two mask words. Keep a distinct shader cache key.
+pub const EMPTY_MASK: u32 = 32768;
 /// The passes over the module.
 pub const MODULE: u32 =
-    DEAD | FOLD | REUSE | FACTS | LOADS | FIXED | INT_RANGE | IDIOMS | GUARDS | WIDE | DOM_LOADS | PREFIX;
+    DEAD | FOLD | REUSE | FACTS | LOADS | FIXED | INT_RANGE | IDIOMS | GUARDS | WIDE | DOM_LOADS
+    | PREFIX | EMPTY_MASK;
 /// Every standard pass.
-pub const ALL: u32 = (MODULE & !PREFIX) | FIRST;
+pub const ALL: u32 = (MODULE & !(PREFIX | EMPTY_MASK)) | FIRST;
 
 /// What the instructions a module writes use, of the features a shader
 /// declares by flag (the validator's "flags must match usage").
@@ -706,7 +709,39 @@ impl Module {
         self.optimise_with_branches(passes, branches);
     }
 
+    // Each population count is in 0..=32. Their sum cannot wrap and is
+    // zero exactly when both words are zero. Keep shared results intact.
+    fn fold_empty_masks(&mut self) {
+        let mut uses = None;
+        for block in &self.blocks {
+            for &id in &block.body {
+                let Op::Cmp(pred::EQ | pred::NE, a, b) = self.insts[id as usize].op else {
+                    continue;
+                };
+                let sum = if self.int_k(b) == Some((32, 0)) {
+                    a
+                } else if self.int_k(a) == Some((32, 0)) {
+                    b
+                } else {
+                    continue;
+                };
+                let V::Inst(i) = sum else { continue };
+                let Op::Bin(Bin::Add, x, y) = self.insts[i as usize].op else { continue };
+                let count = |v| self.unary_arg(v, "dx.op.unaryBits.i32", 31);
+                if let (Some(lo), Some(hi)) = (count(x), count(y)) {
+                    let refs = uses.get_or_insert_with(|| self.instruction_uses());
+                    if [sum, x, y].iter().all(|v| matches!(v, V::Inst(j) if refs[*j as usize] == 1)) {
+                        self.insts[i as usize].op = Op::Bin(Bin::Or, lo, hi);
+                    }
+                }
+            }
+        }
+    }
+
     fn optimise_with_branches(&mut self, passes: u32, branches: AmdBranches) {
+        if passes & EMPTY_MASK != 0 {
+            self.fold_empty_masks();
+        }
         let mut ped_search = branches == AmdBranches::Skinning && passes & FACTS != 0;
         if passes & (MODULE & !DEAD & !WIDE) != 0 {
             // Values merged in one round can make two joins the same in
@@ -8794,6 +8829,50 @@ mod tests {
             bits = s.m.select(b, test, full, bits);
         }
         bits
+    }
+
+    #[test]
+    fn genesis_empty_masks() {
+        for (enabled, shared, threshold, opcode) in [
+            (true, false, 0, 31),
+            (false, false, 0, 31),
+            (true, true, 0, 31),
+            (true, false, 1, 31),
+            (true, false, 0, 32),
+        ] {
+            for pred in [pred::EQ, pred::NE] {
+                let mut s = Shader::new(false);
+                let b = s.entry;
+                let ptr = s.m.global("x", s.t.i32, 3);
+                let x = s.m.load(b, ptr);
+                let shift = s.m.i32(16);
+                let mask = s.m.i32(65535);
+                let lo = s.m.bin(b, Bin::And, x, mask);
+                let hi = s.m.bin(b, Bin::LShr, x, shift);
+                let a = s.op(b, "unaryBits.i32", Attr::ReadNone, s.t.i32, 31, &[lo]);
+                let c = s.op(b, "unaryBits.i32", Attr::ReadNone, s.t.i32, opcode, &[hi]);
+                let sum = s.m.bin(b, Bin::Add, a, c);
+                if shared {
+                    s.m.store(b, ptr, sum);
+                }
+                let k = s.m.i32(threshold);
+                let (l, r) = if pred == pred::EQ { (k, sum) } else { (sum, k) };
+                let test = s.m.cmp(b, pred, l, r);
+                let one = s.m.i32(1);
+                let zero = s.m.i32(0);
+                let result = s.m.select(b, test, one, zero);
+                s.m.store(b, ptr, result);
+                s.m.terminate(b, Term::Ret);
+                s.m.optimise(DEAD | if enabled { EMPTY_MASK } else { 0 });
+                let folded = enabled && !shared && threshold == 0 && opcode == 31;
+                assert_eq!(calls(&s.m, b, "dx.op.unaryBits.i32").len(), if folded { 0 } else { 2 });
+                if folded {
+                    for n in [0, 1, 65535, 65536, 0x80000000, u32::MAX] {
+                        assert_eq!(eval_integer(&s.m, result, n), u32::from((n == 0) == (pred == pred::EQ)));
+                    }
+                }
+            }
+        }
     }
 
     #[test]

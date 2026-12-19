@@ -338,6 +338,7 @@ pub fn shader_opt() -> u32 {
         let fast = std::env::var("REZ_AMD_FAST_FP").ok();
         ShaderPasses::new(mask.as_deref(), fast.as_deref())
     });
+    static EMPTY_MASK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     static PREFIX: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let mask = if !host_is_amd() {
         passes.other
@@ -347,11 +348,16 @@ pub fn shader_opt() -> u32 {
         let enabled = *PREFIX.get_or_init(|| {
             std::env::var("REZ_GENESIS_PREFIX").as_deref() == Ok("1")
         });
-        if enabled && passes.radeon & bitcode::opt::IDIOMS != 0 {
-            passes.radeon | bitcode::opt::PREFIX
-        } else {
-            passes.radeon
+        let mut mask = passes.radeon;
+        if enabled && mask & bitcode::opt::IDIOMS != 0 {
+            mask |= bitcode::opt::PREFIX;
         }
+        if mask & bitcode::opt::DEAD != 0 && *EMPTY_MASK.get_or_init(|| {
+            std::env::var("REZ_GENESIS_EMPTY_MASK").as_deref() == Ok("1")
+        }) {
+            mask |= bitcode::opt::EMPTY_MASK;
+        }
+        mask
     };
     if amd_strict_fp() { mask & !(FAST_FP | FAST_MUL_LEGACY) } else { mask }
 }
