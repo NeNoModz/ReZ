@@ -25,3 +25,36 @@ definitions across those 20 shaders and identical peak liveness at
 Use a separate baseline and warm the caches for each run. Record native
 frame times, lows and high-speed spikes at matched settings. Compare
 fixed-camera lighting, motion and shadow captures before accepting changes.
+
+## RX 7800 XT acceptance runs
+
+Compare Genesis I and Alpha 2 in alternating order with at least three
+matched captures each for a GPU-heavy route and a high-speed driving route.
+Use the same save, route, camera, driver, resolution, graphics, draw
+distance and ray-tracing settings. Warm the shader caches separately. Use
+native rendering with frame generation off for these performance captures.
+Test XeSS, FSR and frame generation separately at matched settings.
+
+Export PresentMon CSVs filtered to the game process and its rendering swap
+chain. Select the same timed route segment in each capture, excluding warmup
+and any initial frame interval without a preceding present. Keep at least
+1,000 valid frames in each capture. Run the comparison separately for each
+route.
+
+```
+python tools/genesis_frame_compare.py --pair g1-a.csv g2-a.csv --pair g1-b.csv g2-b.csv --pair g1-c.csv g2-c.csv
+```
+
+The comparison uses native FPS and the reciprocal of the mean of the
+slowest 1% and 0.1% of frame times. It also reports spikes above 50 ms
+per minute and the worst frame time. It checks for a repeatable improvement
+in native FPS and 1% lows with no median regression in the other measures.
+Check that the improvement exceeds normal run-to-run variation before
+attributing it to a change.
+
+Capture matched visual references and review lighting, ray-traced shadows
+and reflections, water, geometry and texture streaming. Record peak VRAM,
+budget pressure and launcher behavior. For remaining high-speed spikes,
+collect a separate profiling trace with GPU pass timings and inspect CPU
+submissions, GPU queue waits, and residency events around each spike before
+changing scheduler or streaming policy.
