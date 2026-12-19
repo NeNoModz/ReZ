@@ -365,8 +365,14 @@
               <input type="range" id="texture-room" min="50" max="97" step="1"><span class="value" id="texture-room-v"></span></div>
             <div class="field" id="texture-reserve-field"><label data-i18n="settings.reserve">VRAM reserve (MiB)</label>
               <input type="range" id="texture-reserve" min="0" max="8192" step="256"><span class="value" id="texture-reserve-v"></span></div>
-            <div id="mem-panel" hidden>
-              <h4 class="mem-title" data-i18n="mem.title">Memory (VRAM and RAM)</h4>
+            <label class="switch" id="rt-switch" style="margin-top:14px"><input type="checkbox" id="ray-tracing"><span></span><b data-i18n="s.rt">Ray tracing</b></label>
+            <p class="muted small" id="rt-note" data-i18n="settings.rtnote">Better light, shadows and reflections; costs about 5 FPS. The first time it prepares its shaders.</p>
+            <p class="muted small" id="rt-wins" data-i18n="settings.rtwins" hidden>Ray tracing is on: the test mode is not used.</p>
+            <p class="muted small" id="rt-missing" data-i18n="settings.rtmissing" hidden>The chosen version has no ray tracing switch the launcher could turn on.</p>
+          </div>
+
+            <div class="panel" id="mem-panel" hidden>
+              <h3 class="mem-title" data-i18n="mem.title">Memory (VRAM and RAM)</h3>
               <p class="muted small" id="mem-card"></p>
               <label class="switch"><input type="checkbox" id="mem-vram-auto"><span></span><b data-i18n="mem.auto">Automatic VRAM (the game decides; recommended)</b></label>
               <div class="field"><label data-i18n="mem.vram">VRAM target (% of the card memory the game may use)</label>
@@ -381,11 +387,6 @@
               <p class="muted small" data-i18n="mem.note">Applied when you press PLAY on V2.2 and later. Out-of-range values are not saved.</p>
               <button class="ghost" id="mem-reset" data-i18n="mem.reset">Reset memory</button>
             </div>
-            <label class="switch" id="rt-switch" style="margin-top:14px"><input type="checkbox" id="ray-tracing"><span></span><b data-i18n="s.rt">Ray tracing</b></label>
-            <p class="muted small" id="rt-note" data-i18n="settings.rtnote">Better light, shadows and reflections; costs about 5 FPS. The first time it prepares its shaders.</p>
-            <p class="muted small" id="rt-wins" data-i18n="settings.rtwins" hidden>Ray tracing is on: the test mode is not used.</p>
-            <p class="muted small" id="rt-missing" data-i18n="settings.rtmissing" hidden>The chosen version has no ray tracing switch the launcher could turn on.</p>
-          </div>
 
           <div class="panel">
             <h3 data-i18n="g.perf">Performance</h3>

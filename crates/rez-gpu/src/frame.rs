@@ -159,11 +159,6 @@ pub(crate) extern "system" fn set_interval(
     S_OK
 }
 
-/// The clock's interval now (a sixtieth before the title set one).
-fn clock_interval() -> Duration {
-    clock().timer.as_ref().map_or(SIXTIETH, |c| c.interval)
-}
-
 // The title can request 16,667 us even with a higher frame_rate override.
 // Measure host headroom without changing its settings or simulation step.
 // Only full waits are synthetic. Polls keep their original timeout and
@@ -216,23 +211,39 @@ fn last(kind: u32) -> &'static AtomicU64 {
 
 /// The next tick after now and after the last one a wait for `kind` ended
 /// on (an event happens once per tick: a wait woken a little early must not
-/// let the next one end on the same tick), and how long until it.
-fn next_tick(kind: u32) -> (u64, Duration) {
-    let mut clock = clock();
-    let c = clock.timer.get_or_insert_with(|| Clock {
+/// let the next one end on the same tick), and how long until it. Genesis
+/// samples the interval under the same lock so an F10 change cannot
+/// reclassify this wait as a poll between two reads of the clock.
+fn next_tick(kind: u32, limit: Duration) -> (u64, Duration, bool, Option<Instant>) {
+    let mut state = clock();
+    let configured_fps = state.configured_fps;
+    let c = state.timer.get_or_insert_with(|| Clock {
         start: Instant::now(),
         interval: SIXTIETH,
         first: 0,
     });
-    let elapsed = c.start.elapsed().as_nanos();
+    let sampled = Instant::now();
+    let elapsed = sampled.duration_since(c.start).as_nanos();
     let interval = c.interval.as_nanos().max(1);
     let tick =
         (c.first + (elapsed / interval + 1) as u64).max(last(kind).load(Ordering::Relaxed) + 1);
     let at = u128::from(tick - c.first) * interval;
-    (
-        tick,
-        Duration::from_nanos(at.saturating_sub(elapsed) as u64),
-    )
+    let wait = Duration::from_nanos(at.saturating_sub(elapsed) as u64);
+    let interval = c.interval;
+    drop(state);
+    if !crate::genesis::enabled() {
+        let poll = limit < clock().timer.as_ref().map_or(SIXTIETH, |c| c.interval);
+        return (tick, wait, poll, None);
+    }
+    let poll = limit < interval;
+    let deadline = if !poll
+        && crate::genesis::pacing::use_timer(configured_fps, interval, wait, SPIN_MARGIN)
+    {
+        sampled.checked_add(wait)
+    } else {
+        None
+    };
+    (tick, wait, poll, deadline)
 }
 
 /// Device method: blocks until the next tick (or the time-out); an origin
@@ -250,10 +261,8 @@ pub(crate) extern "system" fn wait(
     rez_tracy::title_thread_name("title: waits for frame events");
     let _zones = crate::submitzones::enter(crate::submitzones::Place::FrameWait);
     let origin = kind == ORIGIN;
-    let (mut tick, mut wait) = next_tick(kind);
     let limit = Duration::from_millis(u64::from(timeout_ms));
-    // A poll: its time is up before the clock's next tick can come.
-    let poll = limit < clock_interval();
+    let (mut tick, mut wait, poll, deadline) = next_tick(kind, limit);
     let _timed = crate::framewaits::call(if poll {
         crate::framewaits::Call::EventPoll
     } else {
@@ -279,7 +288,15 @@ pub(crate) extern "system" fn wait(
         sleep_then_spin(limit);
         TIMEOUT
     } else {
-        sleep_then_spin(wait);
+        // Charge time already spent in this call to the same tick. Polls
+        // and the immediate catch-up path never arm a Genesis timer.
+        if !wait.is_zero()
+            && let Some(deadline) = deadline
+        {
+            crate::genesis::pacing::wait_until(deadline, SPIN_MARGIN);
+        } else {
+            sleep_then_spin(wait);
+        }
         last(kind).fetch_max(tick, Ordering::Relaxed);
         S_OK
     };

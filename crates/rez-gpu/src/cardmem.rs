@@ -175,9 +175,17 @@ struct Look {
     figures: Option<Figures>,
     heaps: u64,
     placed: u64,
+    headroom: crate::genesis::memory::Headroom,
 }
 
-static LOOK: Mutex<Look> = Mutex::new(Look { frame: 0, at: None, figures: None, heaps: 0, placed: 0 });
+static LOOK: Mutex<Look> = Mutex::new(Look {
+    frame: 0,
+    at: None,
+    figures: None,
+    heaps: 0,
+    placed: 0,
+    headroom: crate::genesis::memory::Headroom::NEW,
+});
 
 /// The figures of this frame and the streamed textures' heaps' bytes at the
 /// look that gave them; the system is asked at the first call of a frame
@@ -194,6 +202,10 @@ fn refresh_look(l: &mut Look) {
         return;
     }
     l.figures = fresh_figures();
+    if crate::genesis::memory_enabled() {
+        // Keep the streamer's target and pressure inputs unchanged.
+        l.headroom.publish(l.figures.map(|f| (f.budget, f.used, f.target())));
+    }
     l.heaps = crate::texheap::bytes().map_or(0, |[heaps, _]| heaps);
     l.placed = 0;
     (l.frame, l.at) = (frame, Some(Instant::now()));
@@ -553,6 +565,13 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
         .collect::<Vec<_>>()
         .join(", ");
     let free = mb(a.free[crate::hostmem::Place::Card as usize]);
+    if crate::genesis::memory_enabled() {
+        let [conserving_samples, smaller_heaps, spares, windows] = crate::genesis::memory::counts();
+        tracing::info!(
+            conserving_samples, smaller_heaps, retired_spares_mb = mb(spares), early_windows_mb = mb(windows),
+            "Genesis memory since the last card summary"
+        );
+    }
     tracing::info!(
         pools = %pools,
         free_in_layer_heaps_mb = free,

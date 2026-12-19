@@ -24,6 +24,7 @@ use crate::askwhy::{Ask, Who};
 use crate::hostmem::Pool;
 
 mod cardwait;
+mod genesis_queue;
 #[cfg(any(not(feature = "diagnostics"), test))]
 mod flight_window;
 mod sweepfree;
@@ -11886,7 +11887,12 @@ impl Host {
         // work while they may run; the lists behind the other queue's
         // flights they need. (Every signal of a host queue is made under the
         // submission lock: the next on `queue` is this submission's first.)
-        let touch = if late {
+        let touch = if late && crate::genesis::enabled() && !cfg!(feature = "diagnostics") {
+            // Queue ownership, hazard resolution and flight lifetimes all pass through
+            // one submission scheduler. Diagnostic builds retain the full pair census.
+            Some(self.genesis_schedule(runs, card.as_ref(), noted, submitted[queue], own,
+                queue, after[crate::queues::GRAPHICS], floor, setup))
+        } else if late {
             let from = submitted[queue];
             if own {
                 let t = Box::new(Touch::of(runs, card.as_ref(), &noted, from));

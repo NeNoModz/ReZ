@@ -149,6 +149,12 @@ fn selected_heap_size(kind: Kind, automatic: impl FnOnce() -> u64, card: Option<
 }
 
 fn heap_size_of(kind: Kind) -> u64 {
+    heap_plan(kind).0
+}
+
+/// The size of the next heap, and whether Genesis reduced it. A manual
+/// size takes precedence even during a burst. All requests are <= MOST.
+fn heap_plan(kind: Kind) -> (u64, bool) {
     static CARD: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
     let card = if kind == Kind::Card {
         *CARD.get_or_init(|| {
@@ -164,7 +170,13 @@ fn heap_size_of(kind: Kind) -> u64 {
     } else {
         None
     };
-    selected_heap_size(kind, heap_size, card)
+    let normal = selected_heap_size(kind, heap_size, card);
+    let size = if kind == Kind::Card && card.is_none() {
+        crate::genesis::memory::heap_bytes(normal, SMALL_CARD_HEAP, crate::genesis::memory::conserving())
+    } else {
+        normal
+    };
+    (size, size < normal)
 }
 
 impl Kind {
@@ -495,7 +507,7 @@ fn heap_name(kind: Kind, size: u64) -> String {
 // A zero reservation installs a whole spare. Failure to make a speculative
 // heap must never blacklist normal allocations.
 fn grow(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usize, u64)> {
-    let size = heap_size_of(kind);
+    let (size, smaller) = heap_plan(kind);
     let free_bytes = size.checked_sub(len)?;
     let desc = D3D12_HEAP_DESC {
         SizeInBytes: size,
@@ -534,6 +546,9 @@ fn grow(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
         }
         return None;
     };
+    if smaller {
+        crate::genesis::memory::smaller_heap();
+    }
     crate::made::at("heap of placed buffers", size);
     crate::hostmem::heap_of_pieces(kind.place(), size);
     crate::host::name(&heap, || heap_name(kind, size));
@@ -634,7 +649,8 @@ fn spare_idle(empty_since: Option<u64>, now: u64) -> bool {
 pub(crate) fn trim_idle_card_spare() {
     let Some(f) = crate::cardmem::figures() else { return };
     let over_budget = f.used > f.budget;
-    if !over_budget && (!crate::cardmem::tight_budget() || f.used < f.target()) {
+    let conserving = crate::genesis::memory::conserving();
+    if !over_budget && !conserving && (!crate::cardmem::tight_budget() || f.used < f.target()) {
         return;
     }
     let now = crate::host::now_ms();
@@ -644,7 +660,7 @@ pub(crate) fn trim_idle_card_spare() {
         let mut pools = pools();
         for kind in [Kind::Card, Kind::CardTilesFixed] {
             for slot in &mut pools[kind as usize].heaps {
-                if slot.as_ref().is_some_and(|h| spare_idle_for(h.empty_since, now, idle_ms))
+                if slot.as_ref().is_some_and(|h| h.empty() && spare_idle_for(h.empty_since, now, idle_ms))
                     && let Some(h) = slot.take()
                 {
                     released.push((kind, h));
@@ -656,7 +672,12 @@ pub(crate) fn trim_idle_card_spare() {
         }
     }
     for (kind, h) in released {
-        release(kind, Some(h));
+        if conserving && !over_budget {
+            crate::genesis::memory::retired_spare(h.size);
+            retire_returned(kind, Some(h));
+        } else {
+            release(kind, Some(h));
+        }
     }
 }
 

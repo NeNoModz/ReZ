@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
+use crate::genesis::cpu::WriteIndex;
 use crate::object::This;
 
 const OFF: u8 = 0;
@@ -183,14 +184,16 @@ type TextureWrites = smallvec::SmallVec<[usize; 32]>;
 /// to the card is counted among the writes: copies that meet the flights'
 /// writes, and the bytes other copies' flights write under a refresh (a
 /// refresh followed by card copies closes them as that copy's writes).
-fn summary(
-    hosts: &[&super::HostList],
+fn summary<'a>(
+    hosts: impl Iterator<Item = &'a super::HostList>,
     line: Option<(&[(usize, usize)], &[(usize, usize, usize)])>,
     textures: &mut TextureWrites,
-) -> Summary {
+) -> (Summary, usize) {
     use super::Step;
     let mut s = Summary::default();
+    let mut count = 0;
     for h in hosts {
+        count += 1;
         let d = h.deferred();
         // HostList::wrote would lock again and clone every host texture.
         textures.extend(d.wrote.keys().copied());
@@ -242,7 +245,7 @@ fn summary(
             }
         }
     }
-    s
+    (s, count)
 }
 
 /// The prefix's writes and reads, joined, for the checks of what follows.
@@ -258,6 +261,10 @@ impl Prefix {
         let writes = || summaries.iter().flat_map(|s| s.writes.iter().copied());
         super::join_ranges(&mut self.written, writes().map(|(_, a, b)| (a, b)));
         super::join_copy_ranges(&mut self.by_copy, writes());
+        self.take_reads(summaries);
+    }
+
+    fn take_reads(&mut self, summaries: &[Summary]) {
         super::join_ranges(
             &mut self.read,
             summaries.iter().flat_map(|s| s.reads.iter().map(|&(_, a, b, _)| (a, b))),
@@ -265,30 +272,62 @@ impl Prefix {
     }
 }
 
-/// Whether `copy`'s refresh of `[from, to)` meets a write of another copy
-/// (owner 0, a read-back or a card copy of unknown copy, is another to every
-/// copy: a copy is never at address 0).
-fn meets_other(p: &Prefix, copy: usize, from: usize, to: usize) -> bool {
-    super::touches_other(&p.written, &p.by_copy, copy, from, to)
-}
-
 /// Why `rest` is not closed against the prefix `p`, if it is not.
+/// Also used after sending, independently of the Genesis planning index.
 fn rest_reason(p: &Prefix, rest: &[Summary]) -> Option<usize> {
     if rest.iter().any(|s| s.run) {
         return Some(CUT_RUN);
     }
-    if rest.iter().flat_map(|s| s.title_writes.iter()).any(|&(a, b)| super::touches(&p.read, a, b)) {
+    if title_conflict(&p.read, rest) {
         return Some(CUT_TITLE_WRITE);
     }
     if p.written.is_empty() {
         return None;
     }
+    read_reason(rest, |copy, a, b, kind| match kind {
+        K_REFRESH => super::touches_other(&p.written, &p.by_copy, copy, a, b),
+        _ => super::touches(&p.written, a, b),
+    })
+}
+
+fn title_conflict(reads: &[(usize, usize)], rest: &[Summary]) -> bool {
+    rest.iter().flat_map(|s| &s.title_writes).any(|&(a, b)| super::touches(reads, a, b))
+}
+
+fn indexed_reason(
+    index: &mut WriteIndex,
+    prefix: &mut Prefix,
+    before: &[Summary],
+    covered: usize,
+    rest: &[Summary],
+) -> Option<usize> {
+    // Only later title writes can depend on earlier CPU reads. Once
+    // there are none left, no subsequent boundary needs a read union.
+    if rest.iter().any(|s| !s.title_writes.is_empty()) {
+        prefix.take_reads(&before[covered..]);
+    }
+    if rest.iter().any(|s| s.run) {
+        return Some(CUT_RUN);
+    }
+    if title_conflict(&prefix.read, rest) {
+        return Some(CUT_TITLE_WRITE);
+    }
+    index.rebuild(before.iter().flat_map(|s| s.writes.iter().copied()));
+    if index.is_empty() {
+        return None;
+    }
+    read_reason(rest, |copy, a, b, kind| {
+        index.overlaps(a, b, (kind == K_REFRESH).then_some(copy))
+    })
+}
+
+fn read_reason(
+    rest: &[Summary],
+    overlaps: impl Fn(usize, usize, usize, u8) -> bool,
+) -> Option<usize> {
     for s in rest {
         for &(copy, a, b, kind) in &s.reads {
-            let hit = match kind {
-                K_REFRESH => meets_other(p, copy, a, b),
-                _ => super::touches(&p.written, a, b),
-            };
+            let hit = overlaps(copy, a, b, kind);
             if hit {
                 return Some(match kind {
                     K_REFRESH => CUT_READ_REFRESH,
@@ -359,15 +398,16 @@ fn plan_with(lists: &[This], threshold: u64) -> Plan {
         add(CUT_TWICE, 1);
         return Plan { cuts: Cuts::Fallback, hosts: Vec::new(), summaries: Vec::new() };
     }
-    let hosts: Vec<Vec<&super::HostList>> = lists.iter().map(|&l| crate::list::host_lists_of(l)).collect();
-    let counts: Vec<usize> = hosts.iter().map(Vec::len).collect();
+    let mut counts = Vec::with_capacity(lists.len());
     let (written, by_copy) = {
         let line = super::line();
         (line.written.clone(), line.by_copy.clone())
     };
     let mut textures = TextureWrites::new();
-    let sums: Vec<Summary> = lists.iter().zip(&hosts).map(|(&list, hosts)| {
-        let mut summary = summary(hosts, Some((&written, &by_copy)), &mut textures);
+    let sums: Vec<Summary> = lists.iter().map(|&list| {
+        let hosts = crate::list::host_lists_of(list);
+        let (mut summary, count) = summary(hosts, Some((&written, &by_copy)), &mut textures);
+        counts.push(count);
         // Keep setup syncs in the first group because they order the whole
         // submission behind earlier work on the other queue.
         summary.run |= crate::list::has_setup_sync(list);
@@ -396,6 +436,16 @@ fn cut_bounds_with(
     threshold: u64,
     will_copy: impl FnOnce() -> bool,
 ) -> Cuts {
+    cut_bounds_using(sums, groups, threshold, crate::genesis::enabled(), will_copy)
+}
+
+fn cut_bounds_using(
+    sums: &[Summary],
+    groups: usize,
+    threshold: u64,
+    genesis: bool,
+    will_copy: impl FnOnce() -> bool,
+) -> Cuts {
     let n = sums.len();
     let total: u64 = sums.iter().map(|s| s.weight).sum();
     if total < threshold {
@@ -409,6 +459,7 @@ fn cut_bounds_with(
     bounds.push(0);
     let mut weight = 0u64;
     let mut prefix = Prefix::default();
+    let mut index = genesis.then(WriteIndex::default);
     let mut covered = 0;
     let mut tries = 0;
     for j in 1..n {
@@ -419,9 +470,14 @@ fn cut_bounds_with(
         if weight < total >> remaining {
             continue;
         }
-        prefix.take(&sums[covered..j]);
+        let reason = if let Some(index) = &mut index {
+            indexed_reason(index, &mut prefix, &sums[..j], covered, &sums[j..])
+        } else {
+            prefix.take(&sums[covered..j]);
+            rest_reason(&prefix, &sums[j..])
+        };
         covered = j;
-        match rest_reason(&prefix, &sums[j..]) {
+        match reason {
             None => {
                 bounds.push(j);
                 while remaining != 0 && weight >= total >> remaining {
@@ -769,6 +825,54 @@ fn say(d: &[u64; N], frames: f64, when: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn genesis_matches_every_cut_reason_and_readback_veto() {
+        // Reproducible batches with aliases, setup syncs, reads and late
+        // title writes. Compare every candidate, even beyond MAX_TRIES.
+        let mut state = 12345u32;
+        let mut next = |limit: usize| {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            (state >> 8) as usize % limit
+        };
+        for _ in 0..256 {
+            let mut sums = Vec::new();
+            for _ in 0..(2 + next(12)) {
+                let mut s = Summary {
+                    weight: 1 + next(256) as u64,
+                    run: next(20) == 0,
+                    ..Summary::default()
+                };
+                for _ in 0..next(12) {
+                    let a = next(512);
+                    let b = a + next(16);
+                    match next(8) {
+                        0 => s.title_writes.push((a, b)),
+                        1..=3 => s.writes.push((next(5), a, b)),
+                        _ => s.reads.push((1 + next(4), a, b, next(4) as u8)),
+                    }
+                }
+                sums.push(s);
+            }
+            let mut reference = Prefix::default();
+            let mut indexed = Prefix::default();
+            let mut index = WriteIndex::default();
+            for j in 1..sums.len() {
+                let (before, rest) = sums.split_at(j);
+                reference.take(&before[j - 1..]);
+                assert_eq!(
+                    indexed_reason(&mut index, &mut indexed, before, j - 1, rest),
+                    rest_reason(&reference, rest),
+                );
+            }
+            for groups in [2, 3] {
+                for veto in [false, true] {
+                    let plan = |genesis| cut_bounds_using(&sums, groups, 256, genesis, || veto);
+                    assert_eq!(plan(true), plan(false));
+                }
+            }
+        }
+    }
 
     #[test]
     fn only_heavy_batches_are_split_at_title_list_boundaries() {
