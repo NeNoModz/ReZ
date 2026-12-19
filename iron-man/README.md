@@ -180,6 +180,16 @@ The palette flags and stream tags still require validation against a real
 textured wearable in-game. This path is a more faithful offline encoding,
 not a declaration that the resource is runtime compatible.
 
+`stage_native_materials.py` separately preserves the source images and material
+metadata for the next conversion stage. The actual suit has 13 unique embedded
+2048-square RGB8 PNGs, six materials and 14 texture uses. Staging verifies PNG
+container CRCs and byte hashes without recompressing or decoding pixels. It
+retains the lights' shared colour/emission image, marks normal and
+metallic-roughness uses linear, marks colour/emission uses sRGB, and preserves
+the invisible glass alpha and specular extension metadata. It warns when a
+shared image has conflicting colour-space roles. The staged 49,697,528 image
+bytes remain private. **These are original PNGs, not converted native textures.**
+
 Unresolved fields are recorded explicitly: runtime resource page metadata,
 remaining vertex-header fields, buffer descriptors, packed normal high bits, meshlet high bits and
 centre/cone culling, shader/skin declaration compatibility, new model identity,
@@ -227,6 +237,7 @@ blender -b --factory-startup --python-exit-code 1 --python iron-man/check_native
 python iron-man/native_import.py --glb fresh-native-rig-folder/REZ-Mark85-Native-Rig-Study.glb --decoded-template private-reference.zft --output fresh-offline-study
 iron-man/upstream-reader/target/release/rez-upstream-reader fresh-offline-study/OFFLINE-ONLY-Mark85.zft > upstream-reader.json
 python iron-man/verify_native_upstream.py --glb fresh-native-rig-folder/REZ-Mark85-Native-Rig-Study.glb --decoded-template private-reference.zft --reader-json upstream-reader.json
+python iron-man/stage_native_materials.py fresh-native-rig-folder/REZ-Mark85-Native-Rig-Study.glb --output fresh-material-stage
 ```
 
 The preparation script requires a fresh output directory. It reports
