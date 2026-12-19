@@ -1,7 +1,7 @@
 # Genesis II Alpha 2 verification
 
 Keep Alpha 1 on hold pending resolution of the Defender detection.
-This workflow produces no download, release or installer.
+GitHub Actions retains the test archive for 14 days.
 
 Run `python tools/genesis_alpha2.py prepare <new-directory>` from a full
 clone. The tool stages committed HEAD in a disposable checkout with LF
@@ -25,6 +25,15 @@ definitions across those 20 shaders and identical peak liveness at
 Use a separate baseline and warm the caches for each run. Record native
 frame times, lows and high-speed spikes at matched settings. Compare
 fixed-camera lighting, motion and shadow captures before accepting changes.
+
+## Install alongside Genesis I
+
+Close the game and launcher. Duplicate `v2.4.0-genesis.1` in the launcher's
+versions folder and name the copy `v2.4.0-genesis.2.alpha.2`. Download the
+Actions artifact and extract the inner Alpha 2 ZIP into the copy. Replace
+the files included in the ZIP and keep the existing runtime DLLs, mods,
+and remaining shaders. Select the new version in Play. To go back, select
+`v2.4.0-genesis.1`.
 
 ## RX 7800 XT acceptance runs
 

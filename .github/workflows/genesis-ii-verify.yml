@@ -61,3 +61,13 @@ jobs:
             if ($file.Length -lt 32) { throw "Invalid shader $name" }
           }
           Write-Output "Verified engine SHA-256 and 76 shader paths"
+          python tools/package_genesis_alpha2.py "$out" alpha2-expected.txt "$env:RUNNER_TEMP/REZ-Genesis-II-Alpha-2.zip"
+          if ($LASTEXITCODE) { throw 'Test archive verification failed' }
+      - name: Upload side-by-side test archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: REZ-Genesis-II-Alpha-2
+          path: ${{ runner.temp }}/REZ-Genesis-II-Alpha-2.zip
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

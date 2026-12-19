@@ -1,0 +1,52 @@
+"""Package the verified Alpha 2 engine and shader replacements for a side-by-side test."""
+import argparse
+import hashlib
+import json
+from pathlib import Path, PurePosixPath
+import re
+import zipfile
+
+
+def package(artifact, expected, output):
+    variants = expected.read_text(encoding="ascii").splitlines()
+    if len(variants) != 76 or len(set(variants)) != 76:
+        raise ValueError("Expected 76 unique shader paths")
+    if any(not re.fullmatch(r"(?:rt-uncapped/)?[0-9a-f]{16}\.compute\.dxil", name)
+           for name in variants):
+        raise ValueError("Unexpected shader path")
+    if sum(name.startswith("rt-uncapped/") for name in variants) != 20:
+        raise ValueError("Expected 20 uncapped variants")
+    engine = (artifact / "rez-engine.exe").read_bytes()
+    info = (artifact / "build-info.json").read_bytes()
+    digest = hashlib.sha256(engine).hexdigest()
+    if not engine.startswith(b"MZ") or json.loads(info.decode("utf-8-sig"))["sha256"].lower() != digest:
+        raise ValueError("Engine hash or executable header mismatch")
+    files = {"rez-engine.exe": engine, "build-info.json": info}
+    for name in variants:
+        path = PurePosixPath("shader-replace-amd", name)
+        data = (artifact / path).read_bytes()
+        if len(data) < 32 or data[:4] != b"DXBC" or int.from_bytes(data[24:28], "little") != len(data):
+            raise ValueError(f"Invalid shader container {name}")
+        files[path.as_posix()] = data
+    manifest = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n"
+                       for name, data in sorted(files.items()))
+    files["SHA256SUMS.txt"] = manifest.encode("ascii")
+    with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, data in sorted(files.items()):
+            archive.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED)
+    with zipfile.ZipFile(output) as archive:
+        if archive.testzip() or set(archive.namelist()) != set(files):
+            raise ValueError("Archive verification failed")
+        for name, data in files.items():
+            if archive.read(name) != data:
+                raise ValueError(f"Archive mismatch for {name}")
+    print(f"{hashlib.sha256(output.read_bytes()).hexdigest()}  {output.name}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("artifact", type=Path)
+    parser.add_argument("expected", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    package(args.artifact, args.expected, args.output)
