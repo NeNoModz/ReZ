@@ -152,6 +152,11 @@ on Linux CI and tested with a synthetic 300-bone, joint-299 triangle. It takes
 only decoded model bytes; no executable, archive or key handling is compiled.
 `verify_native_upstream.py` compares all resulting model streams with the
 source GLB. Reader acceptance establishes offline geometry compatibility only.
+The built upstream reader also read the actual private male suit study:
+all 560 bone names, 12 geometries, 151,422 vertices and 160,245 triangles
+matched. Every position, UV, triangle and weighted bone index matched the
+source; maximum normal component error was below 9e-8 and byte-weight error
+was 0.002864. These are conversion checks, not an in-game rendering result.
 
 Unresolved fields are recorded explicitly: runtime resource page metadata,
 the 128-byte vertex header, buffer descriptors, meshlet high bits and

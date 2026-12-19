@@ -108,5 +108,5 @@ class TestResource(unittest.TestCase):
             arena[1] ^= 1
 
 
-if __name__ == "____main__":
+if __name__ == "__main__":
     unittest.main()

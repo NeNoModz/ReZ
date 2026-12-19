@@ -74,6 +74,8 @@ def _streams(resource, geo, n, bones):
         streams[name] = list(struct.iter_unpack(layout, data[offset:end]))
     for key in ("positions", "normals", "uvs"):
         _check(all(math.isfinite(x) for row in streams[key] for x in row), f"Nonfinite {key}")
+    _check(all(abs(sum(x*x for x in row)-1) < 1e-4 for row in streams["normals"]),
+           "Native normal is not unit length")
     for joints, weights in zip(streams["joints"], streams["weights"]):
         _check(sum(weights) == 255 and max(joints) < bones, "Invalid joint or weight")
     return streams
@@ -101,5 +103,24 @@ def readback(resource, bone_count=None):
         geometries.append(dict(**rows, triangles=faces, meshlet_count=count, bounds=bounds))
         vertices += n
         triangles += len(faces)
+    union = tuple(tuple(fn(g["bounds"][which][axis] for g in geometries) for axis in range(3))
+                  for which, fn in ((0, min), (1, max)))
+    expected_boxes = [union] + [g["bounds"] for g in geometries] if len(geometries) > 1 else [union]
+    for i, expected in enumerate(expected_boxes):
+        values = struct.unpack_from("<8f", resource.virtual, info["bounds"] + i*32)
+        for actual, bound in zip((values[:3], values[4:7]), expected):
+            _check(all(math.isfinite(a) and abs(a-b) < 1e-5 for a, b in zip(actual, bound)),
+                   "Model bounds disagree with geometry")
+    drawable = info["drawable"]
+    for at, expected in ((drawable+0x30, union[0]), (drawable+0x40, union[1])):
+        actual = struct.unpack_from("<3f", resource.virtual, at)
+        _check(all(math.isfinite(a) and abs(a-b) < 1e-5 for a, b in zip(actual, expected)),
+               "Drawable bounds disagree with geometry")
+    x, y, z, radius = struct.unpack_from("<4f", resource.virtual, drawable+0x20)
+    _check(all(math.isfinite(a) for a in (x,y,z,radius)) and radius > 0,
+           "Invalid drawable sphere")
+    farthest = math.sqrt(sum(max(abs(a-lo), abs(a-hi))**2
+                             for a, lo, hi in zip((x,y,z), union[0], union[1])))
+    _check(farthest <= radius+1e-5, "Drawable sphere does not enclose geometry bounds")
     return dict(geometries=geometries, bone_count=bones, vertex_count=vertices,
                 triangle_count=triangles, game_ready=False)

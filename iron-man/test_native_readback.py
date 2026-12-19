@@ -9,6 +9,9 @@ from test_native_resource import fixture
 
 def triangle():
     v = fixture().virtual
+    struct.pack_into("<8f", v, 0x380, 0,0,0,0, 1,2,0,0)
+    struct.pack_into("<4f", v, 0x120, .5,1,0, 1.118034)
+    struct.pack_into("<3f", v, 0x140, 1,2,0)
     struct.pack_into("<H", v, 0x2ec, 2)
     p = bytearray(320)
     # 128-byte prefix, 3 positions, 3 normals, UVs, joints then weights.
@@ -55,8 +58,15 @@ class TestReadback(unittest.TestCase):
         with self.assertRaises(ValueError):
             readback(triangle(), 3)
 
+    def test_bad_model_and_drawable_bounds(self):
+        for at in (0x380, 0x394, 0x130, 0x140, 0x12c):
+            resource = triangle()
+            struct.pack_into("<f", resource.virtual, at, 0.25)
+            with self.subTest(at=at), self.assertRaises(ValueError):
+                readback(resource)
+
     def test_invalid_physical_data(self):
-        for offset, fmt, value in ((128,"f",float("nan")), (200,"f",float("inf")),
+        for offset, fmt, value in ((128,"f",float("nan")), (172,"f",0), (200,"f",float("inf")),
                                    (224,"H",2), (248,"B",100), (272,"H",0),
                                    (276,"I",129), (284,"H",3), (288,"H",1),
                                    (290,"H",1), (300,"I",3), (300,"I",1<<31),
