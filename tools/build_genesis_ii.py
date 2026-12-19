@@ -65,8 +65,9 @@ def jobs(src):
                 yield Path(folder) / name, define
 
 
-def build(directory, dxc, dxv):
-    src = sources()
+def build(directory, dxc, dxv, *, src=None):
+    if src is None:
+        src = sources()
     for name, text in src.items():
         (directory / name).write_text(text, encoding='utf-8')
 
