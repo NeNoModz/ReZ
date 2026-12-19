@@ -42,11 +42,18 @@ jobs:
           New-Item -ItemType Directory $dir | Out-Null
           Copy-Item REZ_IronMan_Compatibility.asi,READ_ME_FIRST.txt,COLLECT_REPORT.cmd $dir
           $hash=(Get-FileHash REZ_IronMan_Compatibility.asi -Algorithm SHA256).Hash
-          @('@echo off','setlocal','cd /d "%~dp0"',('"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$ErrorActionPreference=''Stop''; if((Get-FileHash -LiteralPath ''REZ_IronMan_Compatibility.asi'' -Algorithm SHA256).Hash -ne '''+$hash+'''){throw ''Probe checksum mismatch''}; Write-Host ''Probe verified. Start normally through the REZ launcher.''"'),'set "REZ_PROBE_RESULT=%ERRORLEVEL%"','pause','exit /b %REZ_PROBE_RESULT%') | Set-Content -Encoding ascii (Join-Path $dir 'VERIFY_PROBE.cmd')
+          @('@echo off','setlocal','set "PSModulePath=%SystemRoot%\System32\WindowsPowerShell\v1.0\Modules;%PSModulePath%"','cd /d "%~dp0"',('"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$ErrorActionPreference=''Stop''; if((Get-FileHash -LiteralPath ''REZ_IronMan_Compatibility.asi'' -Algorithm SHA256).Hash -ne '''+$hash+'''){throw ''Probe checksum mismatch''}; Write-Host ''Probe verified. Start normally through the REZ launcher.''"'),'set "REZ_PROBE_RESULT=%ERRORLEVEL%"','pause','exit /b %REZ_PROBE_RESULT%') | Set-Content -Encoding ascii (Join-Path $dir 'VERIFY_PROBE.cmd')
           # The distributed CMDs must run under built-in Windows PowerShell 5.1.
           Push-Location $dir
           cmd /c "echo.|VERIFY_PROBE.cmd"
           if($LASTEXITCODE){throw 'Windows 5 verification wrapper failed'}
+          $original=[IO.File]::ReadAllBytes((Join-Path $PWD 'REZ_IronMan_Compatibility.asi'))
+          [IO.File]::WriteAllBytes((Join-Path $PWD 'REZ_IronMan_Compatibility.asi'),[byte[]]@(1,2,3))
+          cmd /c "echo.|VERIFY_PROBE.cmd" *> verification-corrupt.txt
+          if($LASTEXITCODE -eq 0){throw 'Verifier accepted corrupted probe'}
+          [IO.File]::WriteAllBytes((Join-Path $PWD 'REZ_IronMan_Compatibility.asi'),$original)
+          Remove-Item verification-corrupt.txt
+          $global:LASTEXITCODE=0
           Copy-Item ../REZ-Iron-Man-Compatibility.txt .
           cmd /c "echo.|COLLECT_REPORT.cmd"
           if($LASTEXITCODE){throw 'Windows 5 report collector failed'}
