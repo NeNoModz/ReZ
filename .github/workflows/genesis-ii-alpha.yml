@@ -1,0 +1,47 @@
+name: Genesis II Alpha 1
+on:
+  push:
+    branches: [feat/genesis-ii-alpha-1]
+    paths: ['tools/*genesis*', 'scripts/INSTALL_GENESIS_II.ps1', 'docs/*genesis*', 'docs/GENESIS_II*', '.github/workflows/genesis-ii-alpha.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shaders:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check Genesis I and run CPU tests
+        run: |
+          python3 tools/check_baseline.py
+          python3 -m unittest discover -s tools -p 'test_genesis*.py'
+          g++ -std=c++17 -O2 tools/genesis_lighting_test.cpp -o "$RUNNER_TEMP/test-lighting"
+          "$RUNNER_TEMP/test-lighting" | diff - docs/genesis-lighting-model.csv
+      - name: Fetch pinned Microsoft DXC
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2505.1/linux_dxc_2025_07_14.x86_64.tar.gz -o dxc.tar.gz
+          echo 'f2213da1fc99dc8778c8823078e16ba97c7f80f86a1d4520ab1adf4b462bc48c  dxc.tar.gz' | sha256sum -c -
+          mkdir compiler
+          tar xzf dxc.tar.gz -C compiler
+          chmod +x compiler/bin/dxc compiler/bin/dxv
+          echo "$RUNNER_TEMP/compiler/bin" >> "$GITHUB_PATH"
+      - name: Compile and validate trial
+        run: python3 tools/build_genesis_ii.py REZ-Genesis-II-Alpha-1.zip
+      - name: Test side-by-side installation
+        run: |
+          curl -fsSL --retry 3 https://github.com/NeNoModz/ReZ/releases/download/v2.4.0-genesis.1/REZ-Genesis-Engine.zip -o genesis1.zip
+          echo '70a401e7a71bdc67910092b8849c4c64fbcbb85a6a850d7179de2c7213338749  genesis1.zip' | sha256sum -c -
+          python3 tools/test_genesis_ii_install.py REZ-Genesis-II-Alpha-1.zip genesis1.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REZ-Genesis-II-Alpha-1
+          path: REZ-Genesis-II-Alpha-1.zip
+          if-no-files-found: error
+          compression-level: 0
