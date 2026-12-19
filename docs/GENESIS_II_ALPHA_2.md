@@ -81,3 +81,16 @@ four screen-probe shader programs. Across standard and uncapped modes,
 all eight variants retained the same number of instance ID reads and
 the same peak liveness at `Proceed()`. Each gained six SSA definitions
 and five conditional branches. Keep the original replacement shaders.
+
+## Radeon loop-tail experiment
+
+Set `REZ_GENESIS_LOOP_TAILS=1` to try the VODKA RDNA loop-tail pass on
+the Radeon path used by the RX 7800 XT. The opt-in changes the shader
+cache key. It applies to translated shaders. Precompiled replacements
+continue to use their existing binaries.
+
+The pass duplicates eligible control-flow tails within loops under a
+code-size budget. ReZ also excludes tails that contain ray-query operations
+so the driver sees those operations at their original control-flow points.
+Compare native GPU time, register spills and code size with the option
+off and on before adopting it as a default.

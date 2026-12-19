@@ -39,7 +39,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Half rounding test build failed' }
           ./genesis-half-test.exe
           if ($LASTEXITCODE) { throw 'Half rounding equivalence failed' }
-          cargo test --locked -p rez-shader --lib -- bitcode::opt
+          cargo test --locked -p rez-shader --lib -- bitcode::opt bitcode::tails
           if ($LASTEXITCODE) { throw 'Translator tests failed' }
           ./scripts/BUILD_AMD.ps1 -Genesis -CpuTarget x86-64-v3
           if ($LASTEXITCODE) { throw 'Engine build failed' }

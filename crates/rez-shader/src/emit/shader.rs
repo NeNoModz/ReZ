@@ -1235,6 +1235,9 @@ impl Shader {
         if super::join_edges() {
             self.m.skip_empty_edges();
         }
+        if super::shader_opt() & super::LOOP_TAILS_BIT != 0 {
+            self.m.duplicate_loop_tails();
+        }
         self.m.single_latches();
         self.m.shape_loops();
         let bitcode = self.m.write();

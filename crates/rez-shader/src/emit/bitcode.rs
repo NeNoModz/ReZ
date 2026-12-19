@@ -10,6 +10,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 
 pub mod loops;
 pub mod opt;
+pub(super) mod tails;
 mod pairs;
 
 /// Fast, deterministic non-cryptographic hasher (FxHash) for internal lookup

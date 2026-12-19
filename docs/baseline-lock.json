@@ -1,6 +1,7 @@
 {
   "upstream": "d38b4ba279039958d5be1d8ea7be567e1441edbe",
   "files": {
+    "crates/rez-shader/src/emit/bitcode/tails.rs": "1cb00f91289f8f0cb09f0fd7cc76c8bf724cf10306ad3e63af133808a4179860",
     "crates/rez-gpu/src/adapter.rs": "74e7c655b0b8f19f00bb40da7c5cfec92c8c267f165aa3a4f8358e0f496e9c9a",
     "crates/rez-gpu/src/aftermath.rs": "405e4a688a2b2bfc91d72fc236827c1f3855e9df1f68c74cfb1e20eb79eccc2a",
     "crates/rez-gpu/src/allocators.rs": "7147a6346fe5e3d6fe012b93a40615b242c3c23bba8ed366be240218e079a008",
@@ -273,7 +274,7 @@
     "crates/rez-shader/src/dxil.rs": "f7dca714435bc40f71190644a7ff9a2458a7a497e8626acb28fde17e6bf8fa99",
     "crates/rez-shader/src/emit/alike.rs": "69672ffc667a6fdf2b0cabeec54f84df47a913ed128ad8e63611ac49df70632f",
     "crates/rez-shader/src/emit/bary_gs.rs": "05d4dd245452abb7052b29da8a84e88015bd9e65e3f5e53f8bfef344ff8937f8",
-    "crates/rez-shader/src/emit/bitcode.rs": "ce812d08b5f5f9d2235e3329bfd2fea8f136d46200213eb8707206e8e7f84f5e",
+    "crates/rez-shader/src/emit/bitcode.rs": "f04baa63520ad73ffa968db0e288a12329c6848db598a0e90446dd7935a1d437",
     "crates/rez-shader/src/emit/bitcode/loops.rs": "ec11591d8c1c0f692b1ffd06abb6e37657e05a8a46262968f5b2ac0a816bbb12",
     "crates/rez-shader/src/emit/bitcode/opt.rs": "242b3200e1794f1937d3f75bc6c02aec15666e0f5f5c1eaa4617c3802b8ee50e",
     "crates/rez-shader/src/emit/bitcode/opt/amd_branches.rs": "4bc4c8d6fca7173a77524274cc33e8c8c809a084a248b4dce332b52b84486d0b",
@@ -313,14 +314,14 @@
     "crates/rez-shader/src/emit/made.rs": "d0b54aa8c531c17e5e780ac82f5b15ad44bf46a6f4c94d2ca92b8c4a1f0e69c8",
     "crates/rez-shader/src/emit/meshcounts.rs": "b3d6778cf42a713c9bb881d82047febe1efe85015fcfe2a241c7f0dc2aea2abc",
     "crates/rez-shader/src/emit/meshexact.rs": "a4fa595a3e169bdb189b7c52264916e92adada5aa6f805349a57779a5acabc4f",
-    "crates/rez-shader/src/emit/mod.rs": "d3d75c5adc855070a829e78e874c4101240fde234ab1906d811c164c8355e69e",
+    "crates/rez-shader/src/emit/mod.rs": "dce83b5ab6b64c86ab0a6dae931a14c47cd55c641ee36259c64d03d53da6895d",
     "crates/rez-shader/src/emit/own_bits.rs": "2391995a1b914e3dac61cef9aa0e8f8dea14e181b01f6b72bb17351a15ddcbaf",
     "crates/rez-shader/src/emit/partial_wave_tests.rs": "7a94daf329b40045041aa1ee7a2dc2ae021f851e057d82bee8314ee9a8e29b1d",
     "crates/rez-shader/src/emit/postfx.rs": "751cb0a0a870411b429a3ea745277be78cb1d5eb05ab0cc0b66a8893802142c1",
     "crates/rez-shader/src/emit/rayquery.rs": "c62918adfe70a2138d73e21294bb82beb26103190728a56a10c76f5f021e7a95",
     "crates/rez-shader/src/emit/rect.rs": "363f60b32b20a6f93c294386e8753768c9ea4a249fb2643b531c58e01a50d2b4",
     "crates/rez-shader/src/emit/sampler.rs": "031a11af647146113aa407625a3001aaa893ba9929c075d6305b7851b6a57d4b",
-    "crates/rez-shader/src/emit/shader.rs": "675ea76c07908da1612d2c6f5bf635bc54fa8e9d4bc25d28be908531b3afb029",
+    "crates/rez-shader/src/emit/shader.rs": "9b6ad4f4ce1eb1d4660ee7d7a6e9d336949aac0184e5a5b88c80de213b289432",
     "crates/rez-shader/src/emit/shader/nonuniform.rs": "8757d314991bb63def6df17b68a2450d9a389280f97105878a2baa93227a21c1",
     "crates/rez-shader/src/emit/sites.rs": "6a5482603cd97913e598914a395807628bf9f0a86f05f1df54617cdc4a21f0fd",
     "crates/rez-shader/src/emit/sites/table.rs": "3deaa9a9bdd0274a26206b86260e2272ae6980823dd919786d14349db12d06d0",
@@ -549,6 +550,9 @@
     "crates/rez-gpu/src/genesis/mod.rs": "7412fb5891a7d0e83c384898992db089c28de84170434a6d70050b48e8a829bd"
   },
   "reviewed_changes": {
+    "crates/rez-shader/src/emit/bitcode/tails.rs": "Genesis II. Adapt GPL-3.0 VODKA RDNA loop-tail pass and exclude ray-query operations.",
+    "crates/rez-shader/src/emit/shader.rs": "Genesis II. Run loop-tail duplication before latch normalization.",
+    "crates/rez-shader/src/emit/bitcode.rs": "Genesis II. Register the Radeon loop-tail pass.",
     "crates/rez-shader/src/emit/rayquery.rs": "Genesis II. Share committed geometry index between diagnostic samples and packed registers.",
     "crates/rez-shader/src/emit/lower.rs": "Genesis II Alpha 2. Opt-in integer round-to-nearest-even lowering for half subnormals.",
     "crates/rez-shader/src/emit/mod.rs": "Genesis II Alpha 2. Independent Radeon optimization options with cache separation.",

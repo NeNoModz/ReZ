@@ -2,6 +2,11 @@
 
 VIctory Bogdy is a modified version of the following GPL-3.0 programs:
 
+- VODKA RDNA loop-tail duplication by Aintor (Jason Wong), GPL-3.0,
+  [PR #196](https://github.com/VGLALALA/vodka-rdna/pull/196),
+  commit `a51319e9495b3df3d9f85bb74f58ff1c629a683a`. ReZ adapts the pass
+  with an opt-in and excludes ray-query state operations from duplication.
+
 - VODKA v0.7.3 (commit 8ae22b02; ported by feature into V2.4, see below; base v0.7.1, commit 0585b40, merged
   into V2.3; earlier bases v0.7.0, commit ad61e45, and v0.6.3, commit b419376), by skuza and contributors -
   https://github.com/skuza-oss/vodka - GPL-3.0. v0.7.0 credits, among others, Altroo, kstaff123, rinsrevenge

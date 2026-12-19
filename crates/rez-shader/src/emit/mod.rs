@@ -338,6 +338,7 @@ pub fn shader_opt() -> u32 {
         let fast = std::env::var("REZ_AMD_FAST_FP").ok();
         ShaderPasses::new(mask.as_deref(), fast.as_deref())
     });
+    static LOOP_TAILS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     static HALF_ROUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     static EMPTY_MASK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     static PREFIX: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -361,11 +362,15 @@ pub fn shader_opt() -> u32 {
         if *HALF_ROUND.get_or_init(|| std::env::var("REZ_GENESIS_HALF_ROUND").as_deref() == Ok("1")) {
             mask |= HALF_ROUND_BIT;
         }
+        if *LOOP_TAILS.get_or_init(|| std::env::var("REZ_GENESIS_LOOP_TAILS").as_deref() == Ok("1")) {
+            mask |= LOOP_TAILS_BIT;
+        }
         mask
     };
     if amd_strict_fp() { mask & !(FAST_FP | FAST_MUL_LEGACY) } else { mask }
 }
 
+pub(crate) const LOOP_TAILS_BIT: u32 = 1 << 17;
 pub(crate) const HALF_ROUND_BIT: u32 = 1 << 16;
 
 struct ShaderPasses {
