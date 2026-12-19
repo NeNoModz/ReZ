@@ -47,6 +47,7 @@ function Prepare-Names {
     $writer = New-Object IO.StreamWriter($destination, $false, (New-Object Text.UTF8Encoding($false)))
     $count = 0
     $samples = @()
+    $firstName = $null
     try {
         while (($line = $reader.ReadLine()) -ne $null) {
             if (!$line -or $line.StartsWith('#')) { continue }
@@ -54,12 +55,13 @@ function Prepare-Names {
             if (!$name -or $name.Length -gt 4096 -or $name.Contains([char]0)) { throw 'Invalid published filename record.' }
             $writer.WriteLine($name)
             $count++
-            if ($name.StartsWith('ambient_') -and $name.EndsWith('.zft')) { $samples += $name.Substring(0, $name.Length - 4) }
+            if (!$firstName) { $firstName=$name }
+            if ($name.StartsWith('ambient_') -and $samples.Count -lt 4) { $samples += $name }
         }
     } finally { $writer.Dispose(); $reader.Dispose(); $gzip.Dispose(); $stream.Dispose() }
-    if ($count -lt 700000 -or !$samples.Count) { throw 'Published filename list contains no humanoid base references.' }
+    if ($count -lt 700000 -or !$firstName) { throw "Published filename list is incomplete: $count records." }
     Write-Host "Loaded $count published filenames."
-    return @{ Path=$destination; Count=$count; HumanoidSamples=$samples }
+    return @{ Path=$destination; Count=$count; FirstName=$firstName; BaseSamples=$samples }
 }
 
 function Start-Reader([string[]]$NativeArguments) {
@@ -122,7 +124,10 @@ function Select-Humanoids([object[]]$Peds) {
     } | Sort-Object name -Unique)
     $result = @()
     foreach ($sex in @('male', 'female')) {
-        $match = @($humans | Where-Object { $_.name -eq "ambient_$sex" -or $_.name -match "(^|_)${sex}(_|$)" })
+        # Actual published base names are ambient_malebody/femalebody. Prefer
+        # those full adult bodies over their head/upper/build variants.
+        $match = @($humans | Where-Object { $_.name -eq "ambient_${sex}body" })
+        if (!$match.Count) { $match = @($humans | Where-Object { $_.name -eq "ambient_$sex" -or $_.name -match "(^|_)${sex}(_|$)" }) }
         if ($match.Count) { $result += $match[0] }
     }
     # The catalogue's actual classification is authoritative. Some valid base
@@ -140,10 +145,13 @@ $namesFile = [string]$namesInfo.Path
 if ($VerifyToolOnly) {
     $help = Read-Text @('convert', '--help')
     if (!$help.Contains('--out')) { throw 'The expected conversion command is absent.' }
-    $fixture = @([pscustomobject]@{name='0x01234567';kind='other'}, [pscustomobject]@{name='crm_animal';kind='mammal'})
-    $fixture += @($namesInfo.HumanoidSamples | Select-Object -First 4 | ForEach-Object { [pscustomobject]@{name=$_;kind='human body'} })
+    $fixture = @([pscustomobject]@{name='0x01234567';kind='other'}, [pscustomobject]@{name='crm_animal';kind='mammal'},
+        [pscustomobject]@{name='ambient_infantbody';kind='human body'}, [pscustomobject]@{name='ambient_femalebb';kind='human body'},
+        [pscustomobject]@{name='ambient_malebody';kind='human body'}, [pscustomobject]@{name='ambient_femalebody';kind='human body'})
     $selection = @(Select-Humanoids $fixture)
-    if (!$selection.Count -or @($selection | Where-Object { $_.kind -ne 'human body' }).Count) { throw 'Published humanoid selection check failed.' }
+    if ($selection.Count -ne 2 -or $selection[0].name -ne 'ambient_malebody' -or $selection[1].name -ne 'ambient_femalebody') { throw 'Published humanoid selection check failed.' }
+    $fallback = @(Select-Humanoids @([pscustomobject]@{name='ambient_m_01';kind='human body'}, [pscustomobject]@{name='ambient_f_01';kind='human body'}))
+    if ($fallback.Count -ne 2) { throw 'Abbreviated humanoid selection check failed.' }
     $roundtrip = Join-Path $cache 'native-reader-names-check.tsv'
     $environment = Read-Text @('names', 'export', $roundtrip, '--all')
     if ($environment -match '^([0-9]+) names written') { $loadedNames=[int]$Matches[1] }
@@ -152,7 +160,7 @@ if ($VerifyToolOnly) {
     $readerCheck = New-Object IO.StreamReader($roundtrip, [Text.Encoding]::UTF8)
     $seen = $false
     try {
-        $expected = [string]$namesInfo.HumanoidSamples[0] + '.zft' + [char]9
+        $expected = ([string]$namesInfo.FirstName).ToLowerInvariant() + [char]9
         while (($line = $readerCheck.ReadLine()) -ne $null) {
             if ($line.StartsWith($expected)) { $seen=$true; break }
         }
