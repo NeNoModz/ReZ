@@ -94,3 +94,21 @@ code-size budget. ReZ also excludes tails that contain ray-query operations
 so the driver sees those operations at their original control-flow points.
 Compare native GPU time, register spills and code size with the option
 off and on before adopting it as a default.
+
+## RDNA 2 descriptor compatibility
+
+Discrete RX 6000 cards use per-lane descriptor indices for projected decals
+(`3e28ebd6128bd351`) and indirect lighting (`3e7c51f5a390d0f0`).
+Both shaders keep the resulting heap access flags through uniformity cleanup.
+A lane arriving from a different branch can have a different descriptor
+index. Sharing a descriptor there can select an incompatible view.
+
+The translator uses the existing adapter detection and shader cache keys.
+RDNA 2 APUs are outside this device policy. `REZ_HEAP_NONUNIFORM=off`
+disables the workaround for diagnosis. The loop-tail pass remains a
+separate experiment.
+
+On an RX 6000 card, check a scene with projected decals and indirect
+lighting after shader preparation. Look for startup or device-removal
+errors, missing decals and incorrect lighting before measuring frame
+times at the same settings.
