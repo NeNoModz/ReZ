@@ -10,6 +10,33 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 100
     steps:
+      - name: Require active Defender and current signatures
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-Service WinDefend | Format-Table Name,Status,StartType
+          if ((Get-Service WinDefend).Status -ne 'Running') {
+            Set-Service WinDefend -StartupType Automatic
+            Start-Service WinDefend
+          }
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            try {
+              $status = Get-MpComputerStatus
+              $status | Format-List AMRunningMode,AntivirusEnabled,RealTimeProtectionEnabled,AntivirusSignatureAge,AntivirusSignatureVersion
+              if (!$status.RealTimeProtectionEnabled) { Set-MpPreference -DisableRealtimeMonitoring $false }
+              if (!$status.AntivirusSignatureVersion -or $status.AntivirusSignatureAge -gt 1) {
+                Update-MpSignature -UpdateSource MMPC
+              }
+              $status = Get-MpComputerStatus
+              if ($status.AntivirusEnabled -and $status.RealTimeProtectionEnabled -and
+                  $status.AntivirusSignatureVersion -and $status.AntivirusSignatureAge -le 1) { break }
+              throw 'Active Defender protection with current signatures required'
+            } catch {
+              if ($attempt -eq 3) { throw }
+              Write-Warning $_
+              Start-Sleep -Seconds 10
+            }
+          }
       - name: Fetch exact ReZ revision and Genesis history
         shell: pwsh
         run: |
@@ -56,7 +83,6 @@ jobs:
             $file = Get-Item -LiteralPath (Join-Path "$out/shader-replace-amd" $name)
             if ($file.Length -lt 32) { throw "Invalid shader $name" }
           }
-          Update-MpSignature
           $status = Get-MpComputerStatus
           if (!$status.AntivirusEnabled -or !$status.RealTimeProtectionEnabled -or
               $status.AntivirusSignatureAge -gt 1) { throw 'Current Defender protection required' }
