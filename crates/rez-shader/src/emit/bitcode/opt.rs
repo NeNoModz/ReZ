@@ -94,11 +94,13 @@ pub const WIDE: u32 = 4096;
 /// Reuse raw SRV loads across blocks dominated by the original load, while
 /// every path preserves its memory.
 pub const DOM_LOADS: u32 = 8192;
+/// Alpha 2 experiment. Excluded from the normal pass mask.
+pub const PREFIX: u32 = 16384;
 /// The passes over the module.
 pub const MODULE: u32 =
-    DEAD | FOLD | REUSE | FACTS | LOADS | FIXED | INT_RANGE | IDIOMS | GUARDS | WIDE | DOM_LOADS;
-/// Every pass.
-pub const ALL: u32 = MODULE | FIRST;
+    DEAD | FOLD | REUSE | FACTS | LOADS | FIXED | INT_RANGE | IDIOMS | GUARDS | WIDE | DOM_LOADS | PREFIX;
+/// Every standard pass.
+pub const ALL: u32 = (MODULE & !PREFIX) | FIRST;
 
 /// What the instructions a module writes use, of the features a shader
 /// declares by flag (the validator's "flags must match usage").
@@ -1696,7 +1698,7 @@ impl Module {
         }
     }
 
-    fn fold_idiom(&mut self, i: u32, uniform: &[bool], changed: &mut bool) -> Option<V> {
+    fn fold_idiom(&mut self, i: u32, uniform: &[bool], prefix: bool, changed: &mut bool) -> Option<V> {
         if let Some((opcode, width, offset, value)) = self.bitfield_extract(i) {
             let ty = self.int(32);
             let sig = self.func_ty(ty, vec![ty; 4]);
@@ -1727,6 +1729,18 @@ impl Module {
             }
             if let Some(x) = self.countbits_clamp(bits) {
                 return self.replace_with_umin(i, x, 32, changed);
+            }
+            // Intersecting two low-bit prefixes keeps the shorter prefix.
+            // Only match a saturating mask: an unguarded shift wraps at 32.
+            if prefix && let Some(&Op::Bin(Bin::And, a, b)) = self.op_of(bits) {
+                for (mask, dynamic) in [(a, b), (b, a)] {
+                    if let Some((32, k)) = self.int_k(mask)
+                        && k != 0 && k & (k + 1) == 0
+                        && let Some(x) = self.countbits_clamp(dynamic)
+                    {
+                        return self.replace_with_umin(i, x, k.count_ones(), changed);
+                    }
+                }
             }
             let n = self.low_ones_width(bits)?;
             return (self.unsigned_max(n, 32, 6) <= 31).then_some(n);
@@ -4540,7 +4554,7 @@ impl Module {
                     continue;
                 }
                 if let Some(uniform) = &mut uniform {
-                    if let Some(v) = self.fold_idiom(i, uniform, &mut changed) {
+                    if let Some(v) = self.fold_idiom(i, uniform, passes & PREFIX != 0, &mut changed) {
                         repl[i as usize] = Some(v);
                         changed = true;
                         continue;
@@ -8763,6 +8777,11 @@ mod tests {
     }
 
     fn count_low_ones(s: &mut Shader, b: usize, x: V, saturate: bool) -> V {
+        let bits = low_mask(s, b, x, saturate);
+        s.op(b, "unaryBits.i32", Attr::ReadNone, s.t.i32, 31, &[bits])
+    }
+
+    fn low_mask(s: &mut Shader, b: usize, x: V, saturate: bool) -> V {
         let n31 = s.m.i32(31);
         let shift = s.m.bin(b, Bin::And, x, n31);
         let one = s.m.i32(1);
@@ -8774,7 +8793,50 @@ mod tests {
             let test = s.m.cmp(b, pred::IUGE, x, n32);
             bits = s.m.select(b, test, full, bits);
         }
-        s.op(b, "unaryBits.i32", Attr::ReadNone, s.t.i32, 31, &[bits])
+        bits
+    }
+
+    #[test]
+    fn genesis_prefix_counts() {
+        for width in 1..32 {
+            let mut baseline = None;
+            for (enabled, saturated, sparse) in [
+                (false, true, false),
+                (true, true, false),
+                (true, false, false),
+                (true, true, true),
+            ] {
+                let mut s = Shader::new(false);
+                let b = s.entry;
+                let ptr = s.m.global("x", s.t.i32, 3);
+                let x = s.m.load(b, ptr);
+                let bits = low_mask(&mut s, b, x, saturated);
+                let k = if sparse { 0x5555_5555 } else { (1u32 << width) - 1 };
+                let mask = s.m.i32(k);
+                let (a, c) = if width % 2 == 0 { (mask, bits) } else { (bits, mask) };
+                let masked = s.m.bin(b, Bin::And, a, c);
+                let count = s.op(b, "unaryBits.i32", Attr::ReadNone, s.t.i32, 31, &[masked]);
+                s.m.store(b, ptr, count);
+                s.m.terminate(b, Term::Ret);
+                s.m.optimise(ALL | if enabled { PREFIX } else { 0 });
+                let size = s.m.blocks[b].body.len();
+                if !enabled {
+                    baseline = Some(size);
+                }
+                let folded = enabled && saturated && !sparse;
+                assert_eq!(calls(&s.m, b, "dx.op.unaryBits.i32").is_empty(), folded);
+                if folded {
+                    assert!(size < baseline.unwrap());
+                    let result = s.m.blocks[b].body.iter().find_map(|&i| match s.m.insts[i as usize].op {
+                        Op::Store(_, v) => Some(v),
+                        _ => None,
+                    }).unwrap();
+                    for n in (0..=65).chain([u32::MAX]) {
+                        assert_eq!(eval_integer(&s.m, result, n), n.min(width));
+                    }
+                }
+            }
+        }
     }
 
     #[test]

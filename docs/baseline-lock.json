@@ -275,7 +275,7 @@
     "crates/rez-shader/src/emit/bary_gs.rs": "05d4dd245452abb7052b29da8a84e88015bd9e65e3f5e53f8bfef344ff8937f8",
     "crates/rez-shader/src/emit/bitcode.rs": "ce812d08b5f5f9d2235e3329bfd2fea8f136d46200213eb8707206e8e7f84f5e",
     "crates/rez-shader/src/emit/bitcode/loops.rs": "ec11591d8c1c0f692b1ffd06abb6e37657e05a8a46262968f5b2ac0a816bbb12",
-    "crates/rez-shader/src/emit/bitcode/opt.rs": "e4d3d24b04eababe615464684279b0b5298522ec2ff1273bfd2661db8856a109",
+    "crates/rez-shader/src/emit/bitcode/opt.rs": "db92e5c7435427bd64c97bfbbb34afe24e29e14654453c2b7d4f0a967045d048",
     "crates/rez-shader/src/emit/bitcode/opt/amd_branches.rs": "4bc4c8d6fca7173a77524274cc33e8c8c809a084a248b4dce332b52b84486d0b",
     "crates/rez-shader/src/emit/bitcode/pairs.rs": "05317ec673ddb8cdfae3285e6b7afa55c37adf9bd1ab22fb71014732f49093d9",
     "crates/rez-shader/src/emit/buffer_tests.rs": "db9b098eec0a657d1d7c12e243d1019ef6fc0549661a31030121ce0bbfd71aae",
@@ -313,7 +313,7 @@
     "crates/rez-shader/src/emit/made.rs": "d0b54aa8c531c17e5e780ac82f5b15ad44bf46a6f4c94d2ca92b8c4a1f0e69c8",
     "crates/rez-shader/src/emit/meshcounts.rs": "b3d6778cf42a713c9bb881d82047febe1efe85015fcfe2a241c7f0dc2aea2abc",
     "crates/rez-shader/src/emit/meshexact.rs": "a4fa595a3e169bdb189b7c52264916e92adada5aa6f805349a57779a5acabc4f",
-    "crates/rez-shader/src/emit/mod.rs": "f233b4b3247f4f93120bad36f6bab6a5d7fb50609cdd349c8a7f64f959bacd7c",
+    "crates/rez-shader/src/emit/mod.rs": "ac42f07cad574209108e1e1b5821c1fed1247b1eea8e4438eab930f985cc59b7",
     "crates/rez-shader/src/emit/own_bits.rs": "2391995a1b914e3dac61cef9aa0e8f8dea14e181b01f6b72bb17351a15ddcbaf",
     "crates/rez-shader/src/emit/partial_wave_tests.rs": "7a94daf329b40045041aa1ee7a2dc2ae021f851e057d82bee8314ee9a8e29b1d",
     "crates/rez-shader/src/emit/postfx.rs": "751cb0a0a870411b429a3ea745277be78cb1d5eb05ab0cc0b66a8893802142c1",
@@ -549,6 +549,8 @@
     "crates/rez-gpu/src/genesis/mod.rs": "7412fb5891a7d0e83c384898992db089c28de84170434a6d70050b48e8a829bd"
   },
   "reviewed_changes": {
+    "crates/rez-shader/src/emit/mod.rs": "Genesis II Alpha 2. Opt-in Radeon prefix pass and cache separation.",
+    "crates/rez-shader/src/emit/bitcode/opt.rs": "Genesis II Alpha 2. Fold saturated low-prefix counts into unsigned minimum.",
     "crates/rez-hle/src/modules/xstore.rs": "User-requested explicit Ultimate Edition owned-content declaration, default Off; other declared products retained.",
     "crates/rez-core/src/i18n.rs": "English-only ReZ interface and legacy language preference normalization; no renderer change.",
     "crates/rez-game/src/settings.rs": "English-only ReZ interface and legacy language preference normalization; no renderer change.",
