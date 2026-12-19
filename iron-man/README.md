@@ -61,8 +61,9 @@ sign-in is required to work on the user's uploaded file.
 
 ## Native game integration still required
 
-The game needs its own skeleton/bind reference and a real native asset path;
-placing a `.glb` in `mods` does not install the armour.
+The game needs an actual native asset path; placing a `.glb` in `mods` does not
+install the armour. The skeleton/bind reference is now available, but native
+armour conversion and registration are still unresolved.
 
 `EXPORT_GAME_REFERENCES.cmd` uses Windows PowerShell **5.1**, obtains the
 SHA-256-pinned official `vicerpf` 0.6.0 Windows x64 reader, and exports the named
@@ -70,7 +71,59 @@ male/female humanoid base fragments plus up to three static donor references
 from the user's own game. Its permitted operations are catalogue/find/convert/
 read, with output in a new helper folder. No repack/install/loader command runs.
 The generated private reference ZIP contains no game EXE, save or credentials.
-The bootstrap is checked on Windows; reading a real game remains a user run.
+The bootstrap is checked on Windows. The user's private reference export has
+now supplied both decoded, uncompressed RSC8 humanoid fragments and their GLBs.
+
+`game_rig.py` reads these decoded resources without modifying them. It finds
+the skeleton by its structure and native root name rather than a fixed file
+offset, and validates native bone indices, parent/sibling/descendant records,
+stored name hashes and game bone tags, bounded names, and finite transforms.
+Every joint in the exported GLB's first skin is cross-checked against the
+native bone name and order.
+
+| Private game reference | Native bones | Full GLB joint order |
+| --- | ---: | --- |
+| `ambient_malebody` | 560 | Verified |
+| `ambient_femalebody` | 596 | Verified |
+
+The primary body bone tags match between the references, but native indices
+differ (for example, `SKEL_Head` has tag `0x5226`, male index 218 and female
+index 220). Binding must resolve the actual target rig, not assume one set of
+indices for both. Each reference GLB has only **25 vertices and 32 triangles**:
+a placeholder mesh, not a detailed character body or armour fitting surface.
+This export contains no detailed static-prop donor models. The parser is a
+reference-specific, read-only validator for the decoded RSC8 v0x62 skeleton
+layout; it is not a general game resource converter. Its 24 synthetic checks
+need no private game files and are included in the Windows/Linux CI workflow.
+
+`bind_mk85.py` now fits a private development copy to the actual native skeleton,
+retaining its pelvis origin, complete joint hierarchy and tags. It bakes the
+source's evaluated default pose before rebuilding weights by native joint name.
+Non-thumb source finger 1 maps to native `Finger11/21/31/41`, bypassing the
+extra native metacarpals. The two rigid faceplate pieces are separate meshes
+weighted to `SKEL_Head`; a head-local hinge is recorded for a future accessory
+conversion, without adding a joint to the native player rig. Five effect
+origins are transferred to native palms, chest and feet.
+
+The first per-spine fit visibly folded the chest and hid the reactor. A shared
+hip-to-head torso transport preserves the shell and reactor instead. This
+deliberately leaves intermediate native pivot offsets (up to about 118 mm at
+the collar), requiring animation and art review. A moderate finger-curl check
+also found 32 moving edges compressed below half or stretched beyond twice
+their original length. Wrist/finger clearance and production skinning remain
+unfinished. These checks do not prove a full fist fits without intersections.
+
+The male development export retains 560 native joints, 52 weighted joints and
+all 160,245 suit triangles; exactly 1,051 belong to the faceplate pieces.
+`check_native_fit.py` reimports the actual GLB in a fresh Blender scene and
+checks the native hierarchy, full joint transforms, skin weights, triangle
+bounds, rest deformation, native attachment axes and rigid faceplate following
+during a head rotation. Both the 560- and 596-joint development fits passed
+fresh imports; the current male export also checks all five effect origins,
+with palm markers within 1.8 mm of the palm light geometry.
+This tests head following, **not independent mask opening**. The original
+four clips are not copied between incompatible skeletons. No native model is
+written, installed or game-tested by this fitting step.
 
 The inspected upstream toolchain offers a possible addon route, not a finished
 arbitrary-character importer:
@@ -87,8 +140,9 @@ arbitrary-character importer:
   props. The upstream reports in-game addon tests; this path is untested in REZ.
 - The menu has entity attachment, guarded bone access and particle helpers.
   Iron Man still needs native armour conversion/registration, retargeting and
-  pose playback, collision-aware flight, anchored effects, aim/impact logic,
-  sound, HUD, menu integration and an actual game/performance check.
+  pose playback, collision-aware flight, anchored visual effects, sound, HUD,
+  menu integration and an actual game/performance check. **Damage and impact
+  features are explicitly on hold.**
 
 Standard noclip and a model rendered over the backbuffer do not satisfy these
 native armour/physics requirements. No renderer, shaders, FSR/XeSS or frame
@@ -100,9 +154,12 @@ pacing is changed by the asset preparation or reference reader.
 g++ -std=c++17 -Wall -Wextra -Werror -pedantic iron-man/check_core.cpp -o /tmp/ironman-check
 /tmp/ironman-check
 python -m unittest discover -s iron-man -p 'test_*.py' -v
+python iron-man/game_rig.py private-reference.zft --expected-glb private-reference.zft.glb
 blender -b --factory-startup --python iron-man/prepare_mk85.py -- --input supplied.glb --output fresh-working-folder --preview
 python iron-man/check_prepared.py fresh-working-folder/REZ-Mark85-Working.glb
 blender -b --factory-startup --python iron-man/check_blender_asset.py -- fresh-working-folder/REZ-Mark85-Working.glb
+blender -b --factory-startup --python-exit-code 1 --python iron-man/bind_mk85.py -- --prepared-blend fresh-working-folder/REZ-Mark85-Working.blend --native-reference private-reference.zft --reference-glb private-reference.zft.glb --output fresh-native-rig-folder
+blender -b --factory-startup --python-exit-code 1 --python iron-man/check_native_fit.py -- fresh-native-rig-folder/REZ-Mark85-Native-Rig-Study.glb --native-reference private-reference.zft --fit-report fresh-native-rig-folder/native-rig-fit-report.json
 ```
 
 The preparation script requires a fresh output directory. It reports

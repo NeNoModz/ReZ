@@ -20,17 +20,17 @@ jobs:
           SOURCE_TOKEN: ${{ github.token }}
         run: |
           import os, pathlib, urllib.request
-          files=['iron-man/mk46_core.h','iron-man/check_core.cpp','iron-man/inspect_suit.py','iron-man/test_inspect_suit.py','iron-man/check_prepared.py','iron-man/check_blender_asset.py','iron-man/prepare_mk85.py','iron-man/EXPORT_GAME_REFERENCES.ps1','iron-man/EXPORT_GAME_REFERENCES.cmd','iron-man/REFERENCE_EXPORT_README.txt']
+          files=['iron-man/mk46_core.h','iron-man/check_core.cpp','iron-man/inspect_suit.py','iron-man/test_inspect_suit.py','iron-man/game_rig.py','iron-man/test_game_rig.py','iron-man/check_prepared.py','iron-man/check_blender_asset.py','iron-man/prepare_mk85.py','iron-man/bind_mk85.py','iron-man/check_native_fit.py','iron-man/EXPORT_GAME_REFERENCES.ps1','iron-man/EXPORT_GAME_REFERENCES.cmd','iron-man/REFERENCE_EXPORT_README.txt']
           for name in files:
               path=pathlib.Path(name)
               path.parent.mkdir(parents=True, exist_ok=True)
               url='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/contents/'+name+'?ref='+os.environ['GITHUB_SHA']
               request=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['SOURCE_TOKEN'],'Accept':'application/vnd.github.raw+json','X-GitHub-Api-Version':'2022-11-28'})
               path.write_bytes(urllib.request.urlopen(request,timeout=30).read())
-      - name: Check model intake
+      - name: Check model intake and native skeleton validation
         run: |
           python -m unittest discover -s iron-man -p "test_*.py" -v
-          python -m py_compile iron-man/prepare_mk85.py iron-man/check_prepared.py iron-man/check_blender_asset.py
+          python -m py_compile iron-man/game_rig.py iron-man/prepare_mk85.py iron-man/check_prepared.py iron-man/check_blender_asset.py iron-man/bind_mk85.py iron-man/check_native_fit.py
       - name: Check Windows PowerShell 5 reference reader bootstrap
         if: runner.os == 'Windows'
         shell: pwsh
