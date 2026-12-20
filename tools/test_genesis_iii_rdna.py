@@ -95,7 +95,8 @@ class Wave32(unittest.TestCase):
 
     def test_reject_unexpected_word_uses(self):
         for bad in (ADDRESS.replace(" >> 32ull", ""), ADDRESS + "    uint _44 = uint(_9);\n",
-                    ADDRESS.replace(" >> 8ull", " >> 9ull"), ADDRESS.replace("uint(_9)", "uint(_7)")):
+                    ADDRESS.replace(" >> 8ull", " >> 9ull"), ADDRESS.replace("uint(_9)", "uint(_7)"),
+                    ADDRESS.replace("uint(_9)", "asuint(_9)"), "as" + INLINE):
             with self.assertRaises(ValueError):
                 rewrite_addresses(bad, 1)
 

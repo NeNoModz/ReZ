@@ -78,7 +78,7 @@ VOTES = re.compile(
     r"^( +)uint4 (_\d+) = WaveActiveBallot\((_\d+)\);\n"
     r"\1uint (_\d+) = countbits\(\2\.x\);$", re.M)
 PACKED = r"\(uint64_t\((_\d+)\) \| \(uint64_t\((_\d+)\) << 32ull\)\) >> 8ull"
-INLINE = re.compile(r"uint\(" + PACKED + r"\)")
+INLINE = re.compile(r"\buint\(" + PACKED + r"\)")
 PAIR = re.compile(r"^( +)uint64_t (_\d+) = " + PACKED + ";$", re.M)
 
 
@@ -97,7 +97,7 @@ def rewrite_addresses(source, expected):
         raise ValueError("Unexpected packed address uses")
     result = PAIR.sub(r"\1uint2 \2 = uint2((\3 >> 8u) | (\4 << 24u), \4 >> 8u);", result)
     for suffix, lane in (("", "x"), (" >> 32ull", "y")):
-        cast = re.compile(rf"uint\(({names}){suffix}\)")
+        cast = re.compile(rf"\buint\(({names}){suffix}\)")
         if sorted(cast.findall(result)) != sorted(pairs):
             raise ValueError(f"Unexpected packed address word {lane}")
         result = cast.sub(r"\1." + lane, result)
