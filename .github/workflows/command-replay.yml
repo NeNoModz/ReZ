@@ -32,6 +32,7 @@ jobs:
           ./replay_tests.exe
           rustc --edition 2024 -O tools/command_replay.rs -o command_replay.exe
           ./command_replay.exe
+          ./command_replay.exe --stress
           rustc --edition 2024 -O --cfg count_allocations tools/command_replay.rs -o replay_allocations.exe
           ./replay_allocations.exe
       - uses: actions/upload-artifact@v4

@@ -269,70 +269,108 @@ pub(crate) fn dedup_globals_with(kept: &mut Vec<Global>, merge_enabled: bool) {
     kept.truncate(write);
 }
 
-/// Keep only one bounded scratch buffer per recording thread. Delegate the
-/// kill switch and unusually large batches to the unchanged Alpha 2 path.
+/// Compute each decision against the full merged set. Use compacted
+/// prefixes as in Orbit, without interleaving merge and subsumption.
+/// The order and split rules here are Alpha 2's. See NOTICE.md.
 #[allow(dead_code)]
-pub(crate) fn dedup_globals_scratch(kept: &mut Vec<Global>, merge_enabled: bool, merged: &mut Vec<Global>) {
-    if merge_enabled && (2..=1024).contains(&kept.len()) {
-        if kept.contains(&FULL) {
-            // `FULL` covers every non-split entry; split halves keep
-            // their pairing beside it.
-            // At least one FULL is removed, leaving room for the insert.
-            kept.retain(|&g| has_split(g));
-            kept.insert(0, FULL);
-            return;
-        }
-        // 1. Merge entries with identical sync masks when neither uses
-        //    `NO_ACCESS` and the combined access pair still satisfies
-        //    `Global::global_takes()`.
-        merged.clear();
-        merged.reserve(kept.len());
-        for &g in kept.iter() {
-            if has_split(g) {
-                merged.push(g);
-                continue;
+#[inline]
+pub(crate) fn compact_globals(kept: &mut Vec<Global>, merge_enabled: bool) {
+    if kept.len() < 2 {
+        return;
+    }
+    if !merge_enabled {
+        if kept.len() == 2 {
+            if kept[1] == FULL {
+                kept[0] = FULL;
             }
-            let mut combined = false;
-            // Equal sync masks imply the same split status as g.
-            for prev in merged.iter_mut() {
-                if prev.sync == g.sync
-                    && let (Some(a0), Some(a1)) =
-                        (merge_access(prev.access[0], g.access[0]), merge_access(prev.access[1], g.access[1]))
-                {
-                    let candidate = Global { sync: prev.sync, access: [a0, a1] };
-                    if candidate.global_takes() {
-                        *prev = candidate;
-                        combined = true;
-                        break;
-                    }
-                }
+            if kept[0] == FULL || kept[0] == kept[1] {
+                kept.truncate(1);
             }
-            if !combined {
-                merged.push(g);
-            }
-        }
-        // 2. Drop entries covered on both sync and both access slots by
-        //    another entry in the same call (exact duplicates keep the
-        //    first). Split entries are neither dropped nor coverers.
-        kept.clear();
-        for (i, &g) in merged.iter().enumerate() {
-            let covered = !has_split(g)
-                && merged.iter().enumerate().any(|(j, &other)| {
-                    i != j
-                        && !(g == other && i < j)
-                        && !has_split(other)
-                        && sync_covers(other.sync[0], g.sync[0])
-                        && sync_covers(other.sync[1], g.sync[1])
-                        && access_covers(other.access[0], g.access[0])
-                        && access_covers(other.access[1], g.access[1])
-                });
-            if !covered {
-                kept.push(g);
-            }
+        } else {
+            dedup_globals_with(kept, false);
         }
         return;
     }
-    dedup_globals_with(kept, merge_enabled);
+    if kept.contains(&FULL) {
+        kept.retain(|&g| has_split(g));
+        kept.insert(0, FULL);
+        return;
+    }
+    if kept.len() > 64 {
+        dedup_globals_with(kept, true);
+        return;
+    }
+    compact_small(kept);
+}
+
+fn compact_small(kept: &mut Vec<Global>) {
+    let mut used = 0;
+    'input: for i in 0..kept.len() {
+        let g = kept[i];
+        if !has_split(g) {
+            for prev in &mut kept[..used] {
+                // Equal sync masks also imply the same split status.
+                if prev.sync != g.sync {
+                    continue;
+                }
+                let (Some(a), Some(b)) = (
+                    merge_access(prev.access[0], g.access[0]),
+                    merge_access(prev.access[1], g.access[1]),
+                ) else {
+                    continue;
+                };
+                let merged = Global {
+                    sync: g.sync,
+                    access: [a, b],
+                };
+                if merged.global_takes() {
+                    *prev = merged;
+                    continue 'input;
+                }
+            }
+        }
+        if used != i {
+            kept[used] = g;
+        }
+        used += 1;
+    }
+    kept.truncate(used);
+    if used < 2 {
+        return;
+    }
+    let mut drop_mask = 0u64;
+    for (j, &cover) in kept.iter().enumerate() {
+        if has_split(cover) {
+            continue;
+        }
+        // All aggregate bits expand to primitive scopes. Covering the
+        // original mask therefore covers its entire expansion.
+        let [a, b] = cover.sync.map(|v| {
+            if v & SYNC_ALL != 0 {
+                u32::MAX
+            } else {
+                expand_sync(v)
+            }
+        });
+        for (i, &g) in kept.iter().enumerate() {
+            if i == j || g.sync[0] & !a != 0 || g.sync[1] & !b != 0 || has_split(g) {
+                continue;
+            }
+            if (j < i || g != cover)
+                && access_covers(cover.access[0], g.access[0])
+                && access_covers(cover.access[1], g.access[1])
+            {
+                drop_mask |= 1 << i;
+            }
+        }
+    }
+    if drop_mask != 0 {
+        kept.retain(|_| {
+            let keep = drop_mask & 1 == 0;
+            drop_mask >>= 1;
+            keep
+        });
+    }
 }
 
 /// The most recent covering transition overwrites every older value.
@@ -347,7 +385,12 @@ pub(crate) fn newest_layout(
     if subresource >= total {
         return None;
     }
-    Some(entries.rev().find_map(|(range, layout)| {
-        subresource_in_range(shape, range, subresource).then_some(layout)
-    }).unwrap_or(initial))
+    Some(
+        entries
+            .rev()
+            .find_map(|(range, layout)| {
+                subresource_in_range(shape, range, subresource).then_some(layout)
+            })
+            .unwrap_or(initial),
+    )
 }

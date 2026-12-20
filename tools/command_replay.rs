@@ -144,14 +144,10 @@ type Entry = (u64, [u32; 6], u32);
 struct Scratch {
     history: HashMap<u64, Vec<Entry>>,
     kept: Vec<Global>,
-    merged: Vec<Global>,
 }
 // No sorting by list or resource. A lookup may see only the recording prefix.
 // Keep unrelated resources in each history to exercise the actual filtering.
-fn run<const FAST: bool, const CHECK: bool>(
-    events: &[Event],
-    s: &mut Scratch,
-) -> Result<(), String> {
+fn run<const MODE: u8, const CHECK: bool>(events: &[Event], s: &mut Scratch) -> Result<(), String> {
     for entries in s.history.values_mut() {
         entries.clear();
     }
@@ -167,7 +163,7 @@ fn run<const FAST: bool, const CHECK: bool>(
                     .map_or(&[][..], Vec::as_slice)
                     .iter()
                     .filter_map(|&(key, range, state)| (key == r).then_some((range, state)));
-                let out = if FAST {
+                let out = if MODE & 2 != 0 {
                     newest_layout(shape, initial, entries, index)
                 } else {
                     resolve_subresource_layout(shape, initial, entries, index)
@@ -182,8 +178,8 @@ fn run<const FAST: bool, const CHECK: bool>(
             Batch(l, on, before, want) => {
                 s.kept.clear();
                 s.kept.extend_from_slice(before);
-                if FAST {
-                    dedup_globals_scratch(&mut s.kept, *on, &mut s.merged)
+                if MODE & 1 != 0 {
+                    compact_globals(&mut s.kept, *on)
                 } else {
                     dedup_globals_with(&mut s.kept, *on)
                 }
@@ -215,8 +211,10 @@ fn run<const FAST: bool, const CHECK: bool>(
     Ok(())
 }
 fn verify(events: &[Event]) -> Result<(), String> {
-    run::<false, true>(events, &mut Scratch::default()).map_err(|e| format!("Alpha 2 {e}"))?;
-    run::<true, true>(events, &mut Scratch::default()).map_err(|e| format!("candidate {e}"))
+    run::<0, true>(events, &mut Scratch::default()).map_err(|e| format!("Alpha 2 {e}"))?;
+    run::<1, true>(events, &mut Scratch::default()).map_err(|e| format!("barriers {e}"))?;
+    run::<2, true>(events, &mut Scratch::default()).map_err(|e| format!("layout {e}"))?;
+    run::<3, true>(events, &mut Scratch::default()).map_err(|e| format!("candidate {e}"))
 }
 fn compare(a: &[Event], b: &[Event]) -> Result<(), String> {
     if let Some(i) = a.iter().zip(b).position(|(x, y)| x != y) {
@@ -229,34 +227,47 @@ fn compare(a: &[Event], b: &[Event]) -> Result<(), String> {
 }
 fn bench(events: &[Event]) {
     let mut s = Scratch::default();
-    let mut samples = [vec![], vec![]];
-    let mut counts = [0; 2];
-    let loops = (100000 / events.len()).clamp(1, 1000);
+    let mut samples: [Vec<u128>; 4] = Default::default();
+    let mut counts = [0; 4];
+    // Big barrier groups cost much more than a draw. Avoid repeating
+    // a quadratic worst case a thousand times just because it has few lines.
+    let work = events.iter().fold(0usize, |sum, e| {
+        sum.saturating_add(match e {
+            Batch(_, _, b, _) => 1 + b.len().saturating_mul(b.len()) / 16,
+            _ => 1,
+        })
+    });
+    let loops = (100000 / work).clamp(1, 1000);
     for round in 0..10 {
-        for side in 0..2 {
-            let k = (side + round) % 2;
+        for side in 0..4 {
+            let k = (side + round) % 4;
             let start = Instant::now();
             let alloc = ALLOCS.load(Relaxed);
             for _ in 0..loops {
-                if k == 0 {
-                    run::<false, false>(black_box(events), &mut s).unwrap()
-                } else {
-                    run::<true, false>(black_box(events), &mut s).unwrap()
+                let trace = black_box(events);
+                match k {
+                    0 => run::<0, false>(trace, &mut s),
+                    1 => run::<1, false>(trace, &mut s),
+                    2 => run::<2, false>(trace, &mut s),
+                    _ => run::<3, false>(trace, &mut s),
                 }
+                .unwrap()
             }
             counts[k] = (ALLOCS.load(Relaxed) - alloc) / loops;
             if round > 0 {
-                samples[k].push(start.elapsed().as_nanos() / loops as u128)
+                samples[k].push(start.elapsed().as_nanos() / loops as u128);
             }
         }
     }
-    for times in &mut samples {
-        times.sort_unstable()
-    }
+    println!("order: Alpha 2 | barriers | layout | both");
     if cfg!(count_allocations) {
-        println!("warm allocations/trace {} -> {}", counts[0], counts[1]);
+        println!("warm allocations/trace {counts:?}");
     } else {
-        println!("median ns/trace {} -> {}", samples[0][4], samples[1][4]);
+        let medians = samples.map(|mut times| {
+            times.sort_unstable();
+            times[4]
+        });
+        println!("median ns/trace {medians:?}");
     }
 }
 
@@ -293,6 +304,54 @@ fn synthetic() -> Vec<Event> {
     }
     v
 }
+// Stress the extremes separately so a favorable mixed trace cannot hide them.
+fn stress() -> Result<(), String> {
+    for (name, size, index) in [
+        ("one transition", 1, 0),
+        ("latest hit", 128, 127),
+        ("oldest hit", 128, 0),
+        ("miss", 128, 128),
+    ] {
+        let mut events = Vec::new();
+        for list in 1..=64 {
+            for j in 0..size {
+                events.push(Transition(
+                    list,
+                    u64::from(j % 5),
+                    [j, 0, 0, 0, 0, 0],
+                    j % 11,
+                    true,
+                ));
+            }
+            for _ in 0..128 {
+                events.push(Lookup(
+                    list,
+                    u64::from(index % 5),
+                    [129, 1, 1],
+                    2,
+                    index,
+                    Some(if index < size { index % 11 } else { 2 }),
+                ));
+            }
+            events.push(Execute(1, vec![list]));
+        }
+        println!("synthetic layout: {name}");
+        verify(&events)?;
+        bench(&events);
+    }
+    for on in [false, true] {
+        let g = Global {
+            sync: [128, 128],
+            access: [128, 128],
+        };
+        let events = vec![Batch(1, on, vec![g, g], vec![g]); 8192];
+        println!("synthetic duplicate pairs, merge={on}");
+        verify(&events)?;
+        bench(&events);
+    }
+    Ok(())
+}
+
 fn read(path: &str) -> Result<Vec<Event>, String> {
     const LIMIT: u64 = 32 * 1024 * 1024;
     let mut text = String::new();
@@ -311,6 +370,7 @@ fn main() -> Result<(), String> {
             println!("synthetic workload");
             synthetic()
         }
+        [arg] if arg == "--stress" => return stress(),
         [file] => read(file)?,
         [file, other] => {
             let a = read(file)?;
@@ -318,7 +378,7 @@ fn main() -> Result<(), String> {
             println!("exact event order and arguments match");
             a
         }
-        _ => return Err("usage: command_replay [trace.rzc [comparison.rzc]]".into()),
+        _ => return Err("usage: command_replay [--stress | trace.rzc [comparison.rzc]]".into()),
     };
     verify(&events)?;
     let count = |predicate: fn(&Event) -> bool| events.iter().filter(|e| predicate(e)).count();
@@ -458,15 +518,48 @@ mod tests {
         }
     }
     #[test]
+    fn compact_against_composite_masks() {
+        let mut seed = 8735u64;
+        let mut word = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (seed >> 32) as u32
+        };
+        for n in [2, 3, 7, 8, 32, 63, 64, 65] {
+            for _ in 0..500 {
+                let mut a = Vec::new();
+                for _ in 0..n {
+                    let mut g = Global {
+                        sync: [word() & 0x1fff, word() & 0x1fff],
+                        access: [word() & 0xff, word() & 0xff],
+                    };
+                    if word() % 10 == 0 {
+                        g.sync[0] |= SYNC_SPLIT;
+                    }
+                    if word() % 8 == 0 {
+                        g.access[1] = ACCESS_NO_ACCESS;
+                    }
+                    if word() % 6 == 0 {
+                        g.access[0] = ACCESS_COMMON;
+                    }
+                    a.push(g);
+                }
+                let mut b = a.clone();
+                dedup_globals_with(&mut a, true);
+                compact_globals(&mut b, true);
+                assert_eq!(a, b);
+            }
+        }
+    }
+
+    #[test]
     fn ordered_barriers() {
         let mut seed = 537u64;
         let mut next = |n: usize| {
             seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
             (seed >> 32) as usize % n
         };
-        let mut scratch = Vec::new();
 
-        for n in [0, 1, 2, 3, 4, 8, 16, 32, 65] {
+        for n in [0, 1, 2, 3, 4, 8, 16, 32, 64, 65] {
             for _ in 0..3000 {
                 let mut v = vec![];
                 for i in 0..n {
@@ -486,7 +579,7 @@ mod tests {
                     let mut a = v.clone();
                     let mut b = v.clone();
                     dedup_globals_with(&mut a, on);
-                    dedup_globals_scratch(&mut b, on, &mut scratch);
+                    compact_globals(&mut b, on);
                     assert_eq!(a, b);
                 }
             }
@@ -499,7 +592,7 @@ mod tests {
             let mut v = vec![FULL; n];
             v[7] = split;
             v[n - 2] = split;
-            dedup_globals_scratch(&mut v, true, &mut scratch);
+            compact_globals(&mut v, true);
             assert_eq!(v, vec![FULL, split, split]);
         }
     }

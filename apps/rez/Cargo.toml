@@ -31,7 +31,9 @@ rez-ultrawide.workspace = true
 tracing.workspace = true
 
 [features]
-cpu-plan = ["rez-gpu/cpu-plan"]
+cpu-layout = ["rez-gpu/cpu-layout"]
+cpu-barriers = ["rez-gpu/cpu-barriers"]
+cpu-plan = ["cpu-barriers", "cpu-layout"]
 command-trace = ["rez-gpu/command-trace"]
 replay = ["rez-gpu/replay"]
 # Debug-level logs and the debugging switches (frame capture, stack dumps,

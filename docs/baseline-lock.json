@@ -7,7 +7,7 @@
     "crates/rez-gpu/src/allocators.rs": "7147a6346fe5e3d6fe012b93a40615b242c3c23bba8ed366be240218e079a008",
     "crates/rez-gpu/src/antilag.rs": "1d23df0a2fac94b000ace237b9eccde137ab9013ccecfc4c1c69bd0eabbcf6a3",
     "crates/rez-gpu/src/askwhy.rs": "d3e11774e4010dc9b26afb843b0f2d1c5801bb76fe4c960bcb4b52b7ecd251ff",
-    "crates/rez-gpu/src/barriers.rs": "198885854c454fe1e0ed6fe4eca4be313b747ba630796a4566b7c83ac450ad3c",
+    "crates/rez-gpu/src/barriers.rs": "695fa8fbb337eccff556cd5a278e675cd61288e79ae8452b07e3517f2c69109f",
     "crates/rez-gpu/src/branding.rs": "f01c55961bac6ee23a5113de04a26b30b45a8d162bbf9702f15efc0e946b65f9",
     "crates/rez-gpu/src/bufobj.rs": "6fd9e456fe1705fe37543d460883a6a58547b8ee329236b73c58b046d0bd21ca",
     "crates/rez-gpu/src/bufobj/rings.rs": "4335f7d7bd4856d90a7054ed58724ca34e302327440211c6015665c38bb87b8e",
@@ -68,7 +68,7 @@
     "crates/rez-gpu/src/heapfeed.rs": "e62e69eaddfd98ddf26a2e654870c0195bf413392591d4c4418f317d4e5b4213",
     "crates/rez-gpu/src/heapfeed/direct.rs": "7383a6b29c762f04407d200f808de23fa584ca1eb13752ef89e6dda2c1770898",
     "crates/rez-gpu/src/heaps.rs": "c646740575ca09e43567b5cdb38e3f3e2592eceed86567d93d56aa80d6becb86",
-    "crates/rez-gpu/src/host.rs": "a79404c2ccae7bce5e8b9755bdd72dc1d05b2475db1932c4029ee327ce687dd2",
+    "crates/rez-gpu/src/host.rs": "ddab3a9e47df84019c407dc17229653389d6258fa52fea0c6d52f1412fb36392",
     "crates/rez-gpu/src/host/amd_upload.rs": "19136693fc41ecc743002161c9a8df679e1406aaa2e3b3186a364f34177cf80e",
     "crates/rez-gpu/src/host/card_compare_tests.rs": "b962ee32ec7918673e0ab83e410dd1faf4600144c60d7b82e3a36047fef19bc4",
     "crates/rez-gpu/src/host/cardwait.rs": "08aa16ef7a2c6aad8bcbc61d46a0a7abdc21dee773781fad16849289984d15de",
@@ -548,7 +548,7 @@
     "crates/rez-gpu/src/genesis/gpu.rs": "eddd7bbfdc63bbf6f24db13ae329ce0d683b873f924503f6be1a9e969b9abfc1",
     "crates/rez-gpu/src/genesis/memory.rs": "95791057553824734a10856cc43667f0bae345284425bf83f661af94b5cba4a9",
     "crates/rez-gpu/src/genesis/mod.rs": "7412fb5891a7d0e83c384898992db089c28de84170434a6d70050b48e8a829bd",
-    "crates/rez-gpu/src/barriers/plan.rs": "345639457e166fd249928fca4c4ea5b827845cede704e23daf7ec22e4ab9918f",
+    "crates/rez-gpu/src/barriers/plan.rs": "eca134fff219a396c3012035e15117b007b3549fdf179e7f8424631a114edb84",
     "crates/rez-gpu/src/command_capture.rs": "6ecb6dc7379089cb4b7fbabb5aae92b9c1d45e4c721d049dd3d04b5d7c4d9294"
   },
   "reviewed_changes": {

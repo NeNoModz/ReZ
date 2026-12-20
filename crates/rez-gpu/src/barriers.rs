@@ -550,8 +550,6 @@ fn layout_name(layout: u32) -> String {
 pub(crate) struct Read {
     /// Entries kept, as global barriers, in the title's order.
     pub(crate) kept: Vec<Global>,
-    #[cfg(feature = "cpu-plan")]
-    merged: Vec<Global>,
     /// Entries dropped: SyncBefore NONE; SyncAfter NONE (SyncBefore not).
     pub(crate) dropped: [u32; 2],
     /// Whether a kept entry orders execute-indirect after it
@@ -1372,9 +1370,9 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
         read.host_access();
         #[cfg(feature = "command-trace")]
         let before = crate::command_capture::enabled().then(|| read.kept.clone());
-        #[cfg(feature = "cpu-plan")]
-        dedup_globals_scratch(&mut read.kept, barrier_merge_enabled(), &mut read.merged);
-        #[cfg(not(feature = "cpu-plan"))]
+        #[cfg(feature = "cpu-barriers")]
+        compact_globals(&mut read.kept, barrier_merge_enabled());
+        #[cfg(not(feature = "cpu-barriers"))]
         dedup_globals(&mut read.kept);
         #[cfg(feature = "command-trace")]
         if let Some(before) = before {

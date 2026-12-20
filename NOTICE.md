@@ -1,5 +1,17 @@
 # NOTICE
 
+## ReZ CPU command replay, 2026-12-19
+
+The in-place barrier pass in `crates/rez-gpu/src/barriers/plan.rs` draws on
+[Orbit / Jaxe coalesce_globals](https://github.com/NeNoModz/Orbit/blob/321f1b1c1d1fbcbcd1b04cbdcd40a0e572a6636c/crates/jaxe-gpu/src/barriers.rs)
+(GPL-3.0-or-later). ReZ uses separate merge and coverage passes to preserve
+Alpha 2 ordering. Reviewed [VODKA](https://github.com/skuza-oss/vodka/blob/da4549a766325faecbd58d7c0b830b1614d2b44b/crates/larp-gpu/src/barriers.rs)
+and [VODKA RDNA](https://github.com/VGLALALA/vodka-rdna/blob/88afe4a5f87363650bd54505578c75f3897af642/crates/larp-gpu/src/barriers.rs)
+for comparison. The existing Alpha 2 barrier planning code was moved into the
+shared module for offline tests. Its earlier credits follow.
+
+## Upstream notices
+
 VIctory Bogdy is a modified version of the following GPL-3.0 programs:
 
 - VODKA RDNA loop-tail duplication by Aintor (Jason Wong), GPL-3.0,

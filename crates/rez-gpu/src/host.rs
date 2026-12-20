@@ -13127,9 +13127,9 @@ impl HostList {
         let relevant = entries.iter().filter_map(|(held, sub, stated)| {
             std::sync::Arc::ptr_eq(held, copy).then_some((*sub, *stated))
         });
-        #[cfg(feature = "cpu-plan")]
+        #[cfg(feature = "cpu-layout")]
         let result = crate::barriers::newest_layout(shape, initial, relevant, subresource);
-        #[cfg(not(feature = "cpu-plan"))]
+        #[cfg(not(feature = "cpu-layout"))]
         let result = crate::barriers::resolve_subresource_layout(shape, initial, relevant, subresource);
         #[cfg(feature = "command-trace")]
         crate::command_capture::lookup(self.id(), std::sync::Arc::as_ptr(copy) as usize, shape, initial, subresource, result);
