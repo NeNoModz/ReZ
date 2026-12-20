@@ -83,7 +83,65 @@ $gameExe = Join-Path $GameDirectory 'game_scarlett_master.exe'
 if (!(Test-Path -LiteralPath $gameExe -PathType Leaf) -or !(Test-Path -LiteralPath (Join-Path $GameDirectory 'packs.rpf') -PathType Leaf)) {
     throw 'Choose the main game folder, not the launcher or mods folder.'
 }
-$env:VICERPF_NAMES = (Prepare-Names).Path
+$namesFile = (Prepare-Names).Path
+$env:VICERPF_NAMES = $namesFile
+function Start-Reader([string[]]$NativeArguments) {
+    $quoted = foreach ($value in $NativeArguments) {
+        if ($value -match '["\r\n]') { throw 'Unsupported quote or newline in a reference path.' }
+        '"' + ([regex]::Replace($value, '(\\+)$', '$1$1')) + '"'
+    }
+    $start = New-Object Diagnostics.ProcessStartInfo
+    $start.FileName = $tool
+    $start.Arguments = $quoted -join ' '
+    $start.WorkingDirectory = Split-Path -Parent $tool
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.StandardOutputEncoding = New-Object Text.UTF8Encoding($false)
+    $start.StandardErrorEncoding = New-Object Text.UTF8Encoding($false)
+    if ($namesFile) { $start.EnvironmentVariables['VICERPF_NAMES'] = $namesFile }
+    $process = New-Object Diagnostics.Process
+    $process.StartInfo = $start
+    [void]$process.Start()
+    return $process
+}
+function Read-Resource([string]$Entry, [string]$Destination) {
+    $process = Start-Reader @('--exe', $gameExe, 'cat', $Entry, '--loose')
+    try {
+        $stderr = $process.StandardError.ReadToEndAsync()
+        $file = [IO.File]::Open($Destination, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+        try { $process.StandardOutput.BaseStream.CopyTo($file) } finally { $file.Dispose() }
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0) { throw "Reference resource read failed: $($stderr.Result)" }
+        $header = [IO.File]::OpenRead($Destination)
+        try {
+            $magic = New-Object byte[] 4
+            if ($header.Length -lt 16 -or $header.Read($magic, 0, 4) -ne 4 -or [Text.Encoding]::ASCII.GetString($magic) -ne 'RSC8') {
+                throw 'The native reference has no RSC8 resource header.'
+            }
+        } finally { $header.Dispose() }
+    } finally { $process.Dispose() }
+}
+function Get-SuitTargets {
+    # Eight base slots. The head has no separate low/high entries in the reference layout.
+    $fallback = [ordered]@{
+        'sc_slow_demon_bodyuppergen_mr1_000_o_full' = ''
+        'sc_slow_demon_bodylowergen_mr1_000_o_full' = 'c5c8a45cdcf68fe5'
+        'sc_slow_demon_head_mr1_gen_000_o_full' = ''
+        'sc_slow_demon_head_mr1_gen_000_o_eyes_full' = '3b4f4ef9e304fd09'
+        'schelmetdemon_mr1_000_regular_ws00_full' = '186bbe4a131c81aa'
+        'schornsdemon_mr1_000_regular_ws00_full' = ''
+        'scloweraccsdemon_mr1_001_regular_ws00_full' = '275e4deecbabe821'
+        'scupperaccsdemon_mr1_001_regular_ws00_full' = ''
+    }
+    foreach ($name in $fallback.Keys) {
+        [pscustomobject]@{Name=$name; Alias=$fallback[$name]}
+        if ($name -ne 'sc_slow_demon_head_mr1_gen_000_o_full') {
+            foreach ($lod in '+hi','+lo') { [pscustomobject]@{Name=$name+$lod; Alias=''} }
+        }
+    }
+}
 function Run-Rpf {
     & $tool mod @args
     if ($LASTEXITCODE) {throw "vicerpf failed during $($args[0]). See output above."}
@@ -126,7 +184,29 @@ try {
         $hash,$rel=$line -split '  ',2
         if((Digest (Join-Path $PSScriptRoot $rel)) -ne $hash){throw "Changed file $rel"}
     }
-    Run-Rpf check $GameDirectory $src
+    $stage=Join-Path $cache 'Suit'
+    $relative='packs.rpf/packs/base/models/metapeds_s.rpf'
+    $targetDir=Join-Path $stage $relative
+    New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
+    $originals=Get-Content (Join-Path $PSScriptRoot 'templates.json') -Raw | ConvertFrom-Json
+    foreach($t in Get-SuitTargets){
+        $expected=@($originals | Where-Object {$_.name -eq $t.Name})
+        if($expected.Count -ne 1){throw 'Unexpected reference list'}
+        $ok=$false
+        foreach($id in @($t.Name,$t.Alias)){
+            if(!$id){continue}
+            $tmp=Join-Path $cache ($id+'.zdd')
+            try {
+                Read-Resource (Join-Path (Join-Path $GameDirectory $relative) ($id+'.zdd')) $tmp
+                if((Digest $tmp) -ne $expected[0].sha256){throw 'Game version or template mismatch'}
+                Copy-Item -LiteralPath (Join-Path (Join-Path $src $relative) ($t.Name+'.zdd')) -Destination (Join-Path $targetDir ($id+'.zdd'))
+                $ok=$true
+                break
+            }catch{Write-Warning "$id - $_"}
+        }
+        if(!$ok){throw "No verified original for $($t.Name). No mod installed."}
+    }
+    Run-Rpf check $GameDirectory $stage
     Write-Host 'Archive check passed. This does not prove the outfit appears.'
     if($Mode -eq 'Check'){return}
     if(Test-Path $backup){throw 'Existing backup. Run Disable first.'}
@@ -144,8 +224,6 @@ try {
     }
     Write-Host "Game $GameDirectory | Mods $mods | Shared menu $store"
     if((Read-Host 'This replaces the shared ReZ menu until disabled and builds a test archive. Type ENABLE to proceed') -cne 'ENABLE'){return}
-    $stage=Join-Path $cache 'Suit'
-    Copy-Item -LiteralPath $src -Destination $stage -Recurse
     Run-Rpf init --name REZ85 --version 0.2 --game $GameDirectory $stage
     if(@((Get-Content (Join-Path $stage 'vicerpf-mod.json') -Raw|ConvertFrom-Json).files).Count -ne 22){throw 'Expected exactly 22 entries.'}
     New-Item -ItemType Directory -Path $backup | Out-Null
