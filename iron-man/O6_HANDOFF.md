@@ -1,12 +1,20 @@
 # ReZ Mark 85 handoff — December 20, 2026
 
-## Genesis V integration
+## Alpha 2 • Genesis V • current checkpoint
 
-Target the user's ReZ build, not a multiplayer server. Work on feat/rez-iron-man-mk46. The inspected experimental/genesis-v-alpha-2 apps/rez/src/mods.rs loads DLLs and ASIs and delegates ASIs to ViceHook. No direct .o6ped reader was found. Alpha 1 checks rezmk85 and will not activate on a donor with another key.
+Use branch feat/rez-iron-man-mk46. Private deliverable REZ-Mark85-Alpha2.zip, SHA-256 d75d58069ad7d68820894fc15a1d88b61991c0aba2227074fdddeeba1e6e4adc. Keep user-supplied models, game data, paths and the private ZIP off GitHub. This supersedes the OpenSix and standalone ASI instructions below. No multiplayer server is involved.
 
-The candidate path is a reversible vicerpf 0.6.0 mod targeting packs.rpf/packs/base/models/metapeds_s.rpf. Reconstruct RSC8 wrappers for the 22 decoded ZDDs, preserve the verified version words, and test mod check against the actual game before installing. Use the existing ex_dtchdt_m_00 entry in the menu catalogue and util::modelKey. This swaps shared parts, so other characters using those slots could change. Verify the donor outfit actually selects all eight slots. A model swap alone does not prove this. Keep the current ReZ menu, Spotify settings and save backups. Do not mix Alpha 1's ASI with a donor controller.
+[Integrated menu build](https://github.com/NeNoModz/ReZ/actions/runs/50693740749) succeeded. integrate85.py inserts mark85.inl into the patched Spotify-enabled ReZ menu. The result is BogdyMenu.asi, not a separate REZ85.asi. F2 > Iron Man | Mark 85 uses the existing character change and restore paths plus util::modelKey("ex_dtchdt_m_00"). Flight is gated on the selected player and model. F7 launches or lands, WASD moves, Space rises, Ctrl descends, Shift boosts. J and K light effects only. No damage, faceplate motion, deployment animation or new launcher UI. Existing launcher Mods selection controls the menu.
 
-No live game archives or GPU are available here. Verify loader redirection with mod reads, camera, rig, materials, landing, restore, memory and cold restart. The archive validator, loader compatibility and actual outfit are still unproven. Keep user assets out of GitHub.
+The Genesis V alpha 2 mods.rs and user log confirm ViceHook loading. The launcher sync_into copies the shared menu from %LOCALAPPDATA%/ReZ/mods/menu-bogdy to the selected version every launch. REZ85.ps1 backs up both copies under %LOCALAPPDATA%/ReZ/Mark85-backup. Other versions using this shared menu are affected while enabled. Disable before changing versions. Keep the extracted folder. The engine, shaders, radio plugin and launcher executable are unchanged.
+
+For reproduction, take the Alpha 1 o6_pack.py output, prepend each original donor's first 8 bytes and the manifest flags as little-endian u64 to the decoded part bytes. Stage under Suit/packs.rpf/packs/base/models/metapeds_s.rpf. templates.json is the private parts.json. payload.sha256 covers all 22 ZDDs, templates.json and the menu. vicerpf 0.6.0 mod init and mod zip enumerated 22 files offline with a test build label. The installer generates the real manifest from the game. [Windows PowerShell test](https://github.com/NeNoModz/ReZ/actions/runs/50694346695) parsed the script and exercised backup/restore with fixture files, including preservation of a newer menu. [Foundation checks](https://github.com/NeNoModz/ReZ/actions/runs/50694346697).
+
+## Next test
+
+Run 1_CHECK.cmd first. It verifies original loose RSC8 hashes with four fallback aliases and runs mod check. If it fails, inspect Check.log and stop. On success close launcher and game, use 2_ENABLE.cmd with a clean test version's mods folder, and capture console errors. It installs vicerpf_mods.dll plus a rebuilt override and the integrated menu. Back up saves. Confirm loader activity with mod reads, then test the outfit, helmet, weights, landing and restore before saving. Use 3_DISABLE.cmd with the game closed. Confirm recovery after a cold restart.
+
+No actual archive check, installation, loader redirection, live outfit or flight test has run here. A different outfit or other characters using these eight slots may show unintended results. Full geometry is repeated across LODs. Watch memory. If donor selection fails, inspect actual outfit parts before changing shader or flight code. Older notes below are historical.
 
 ## Alpha 1 update
 
