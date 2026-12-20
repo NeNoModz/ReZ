@@ -10,11 +10,11 @@ The Genesis V alpha 2 mods.rs and user log confirm ViceHook loading. The launche
 
 For reproduction, take the Alpha 1 o6_pack.py output, prepend each original donor's first 8 bytes and the manifest flags as little-endian u64 to the decoded part bytes. Stage under Suit/packs.rpf/packs/base/models/metapeds_s.rpf. templates.json is the private parts.json. payload.sha256 covers all 22 ZDDs, templates.json and the menu. vicerpf 0.6.0 mod init and mod zip enumerated 22 files offline with a test build label. The installer generates the real manifest from the game. [Windows PowerShell test](https://github.com/NeNoModz/ReZ/actions/runs/50694346695) parsed the script and exercised backup/restore with fixture files, including preservation of a newer menu. [Foundation checks](https://github.com/NeNoModz/ReZ/actions/runs/50694346697).
 
-## Next test
+## Live archive check failed — stop before Enable
 
-Run 1_CHECK.cmd first. It verifies original loose RSC8 hashes with four fallback aliases and runs mod check. If it fails, inspect Check.log and stop. On success close launcher and game, use 2_ENABLE.cmd with a clean test version's mods folder, and capture console errors. It installs vicerpf_mods.dll plus a rebuilt override and the integrated menu. Back up saves. Confirm loader activity with mod reads, then test the outfit, helmet, weights, landing and restore before saving. Use 3_DISABLE.cmd with the game closed. Confirm recovery after a cold restart.
+The user's Alpha 2 Check.log reached vicerpf mod check after template verification. All 22 entries failed with two errors each. The reader saw zero drawables where it expected one, and the physical-block writer requires the original payload length. Compared every logged old length against the source export. All are exactly the donor size minus the 16-byte RSC8 header. All 22 proposed lengths equal our full wrapped files, and all remain too large after removing 16 bytes. Do not truncate, skip checks or rerun Alpha 2 unchanged. No installation occurred.
 
-No actual archive check, installation, loader redirection, live outfit or flight test has run here. A different outfit or other characters using these eight slots may show unintended results. Full geometry is repeated across LODs. Watch memory. If donor selection fails, inspect actual outfit parts before changing shader or flight code. Older notes below are historical.
+Next isolate a byte-identical unwrapped donor round trip in the archive checker. Confirm one drawable and the original virtual/physical section boundary. Then either build within both original section budgets or implement a resource-aware writer and verify it can rebuild and read back changed section sizes. Test one entry before regenerating all 22. The earlier offline reader used a temporary fragment adapter and did not validate the actual mod import route. No runtime outfit or flight results yet. Older notes below are historical.
 
 ## Alpha 1 update
 
