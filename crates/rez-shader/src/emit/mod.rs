@@ -365,6 +365,15 @@ pub fn shader_opt() -> u32 {
         if *LOOP_TAILS.get_or_init(|| std::env::var("REZ_GENESIS_LOOP_TAILS").as_deref() == Ok("1")) {
             mask |= LOOP_TAILS_BIT;
         }
+        #[cfg(feature = "genesis-iv")]
+        {
+            static PAIR_SHIFTS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            if *PAIR_SHIFTS.get_or_init(|| {
+                genesis_iv_shader_enabled(&std::env::var("REZ_G4_DISABLE").unwrap_or_default())
+            }) {
+                mask = genesis_iv_shader_mask(mask);
+            }
+        }
         mask
     };
     if amd_strict_fp() { mask & !(FAST_FP | FAST_MUL_LEGACY) } else { mask }
@@ -372,6 +381,43 @@ pub fn shader_opt() -> u32 {
 
 pub(crate) const LOOP_TAILS_BIT: u32 = 1 << 17;
 pub(crate) const HALF_ROUND_BIT: u32 = 1 << 16;
+
+// A lowering switch, outside opt::ALL so REZ_SHADER_OPT cannot opt other
+// builds into it. The effective mask also keys the GPU's translation cache.
+#[cfg(feature = "genesis-iv")]
+pub(crate) const PAIR_SHIFTS_BIT: u32 = 1 << 18;
+
+#[cfg(feature = "genesis-iv")]
+fn genesis_iv_shader_enabled(disabled: &str) -> bool {
+    // Like rez-gpu's Genesis IV controls, fail closed on unknown names.
+    disabled.split(',').map(str::trim).all(|s| {
+        s.is_empty() || s.eq_ignore_ascii_case("commands") || s.eq_ignore_ascii_case("rt")
+    })
+}
+
+#[cfg(feature = "genesis-iv")]
+fn genesis_iv_shader_mask(mask: u32) -> u32 {
+    let required = bitcode::opt::DEAD | bitcode::opt::FOLD | bitcode::opt::INT_RANGE;
+    if mask & required == required { mask | PAIR_SHIFTS_BIT } else { mask }
+}
+
+#[cfg(all(test, feature = "genesis-iv"))]
+#[test]
+fn genesis_iv_shader_cache_and_controls() {
+    for enabled in ["", "rt", "commands", "Commands, Rt,"] {
+        assert!(genesis_iv_shader_enabled(enabled));
+    }
+    for disabled in ["shader", "all", "rt, SHADER", "unknown"] {
+        assert!(!genesis_iv_shader_enabled(disabled));
+    }
+    let base = shader_passes(None, None, true);
+    assert_eq!(genesis_iv_shader_mask(base) ^ base, PAIR_SHIFTS_BIT);
+    assert_eq!(genesis_iv_shader_mask(0), 0);
+    for missing in [bitcode::opt::DEAD, bitcode::opt::FOLD, bitcode::opt::INT_RANGE] {
+        assert_eq!(genesis_iv_shader_mask(base & !missing), base & !missing);
+    }
+    assert_eq!(shader_passes(Some("0xffffffff"), None, true) & PAIR_SHIFTS_BIT, 0);
+}
 
 struct ShaderPasses {
     other: u32,

@@ -700,6 +700,63 @@ pub(super) fn effect(f: &Func) -> Effect {
 }
 
 impl Module {
+    /// Lower a constant shift of the two unsigned dwords from join64.
+    /// DCE removes the original join when unused. No generated 32-bit
+    /// shift reaches the word width, including at the 32-bit boundary.
+    #[cfg(feature = "genesis-iv")]
+    pub(crate) fn shift_register_pair(
+        &mut self,
+        block: usize,
+        op: Bin,
+        x: V,
+        count: V,
+    ) -> Option<(V, V)> {
+        let (32, n) = self.int_k(count)? else { return None };
+        let n = (n & 63) as u32;
+        let &Op::Bin(Bin::Or, low, top) = self.op_of(x)? else { return None };
+        let &Op::Bin(Bin::Shl, high, half) = self.op_of(top)? else { return None };
+        let &Op::Cast(Cast::ZExt, lo) = self.op_of(low)? else { return None };
+        let &Op::Cast(Cast::ZExt, hi) = self.op_of(high)? else { return None };
+        if self.int_k(half) != Some((64, 32))
+            || self.int_bits(self.type_of(lo)) != Some(32)
+            || self.int_bits(self.type_of(hi)) != Some(32)
+            || !matches!(op, Bin::Shl | Bin::LShr | Bin::AShr)
+        {
+            return None;
+        }
+        if n == 0 {
+            return Some((lo, hi));
+        }
+        if n >= 32 {
+            let source = if op == Bin::Shl { lo } else { hi };
+            let shifted = if n == 32 {
+                source
+            } else {
+                let by = self.i32(n - 32);
+                self.bin(block, op, source, by)
+            };
+            let fill = if op == Bin::AShr {
+                let sign = self.i32(31);
+                self.bin(block, Bin::AShr, hi, sign)
+            } else {
+                self.i32(0)
+            };
+            return Some(if op == Bin::Shl { (fill, shifted) } else { (shifted, fill) });
+        }
+        let by = self.i32(n);
+        let cross = self.i32(32 - n);
+        if op == Bin::Shl {
+            let carry = self.bin(block, Bin::LShr, lo, cross);
+            let high = self.bin(block, op, hi, by);
+            Some((self.bin(block, op, lo, by), self.bin(block, Bin::Or, high, carry)))
+        } else {
+            // Only the high word propagates the sign of an arithmetic shift.
+            let carry = self.bin(block, Bin::Shl, hi, cross);
+            let low = self.bin(block, Bin::LShr, lo, by);
+            Some((self.bin(block, Bin::Or, low, carry), self.bin(block, op, hi, by)))
+        }
+    }
+
     /// Runs the clean-up passes named in `passes` ([`ALL`]: every one).
     pub(crate) fn optimise(&mut self, passes: u32) {
         let branches = AmdBranches::for_shader(
@@ -11780,6 +11837,72 @@ mod pr3145_tests {
     }
 
     // ---- the passes against an interpreter, on random programs ----
+
+    #[cfg(feature = "genesis-iv")]
+    #[test]
+    fn genesis_iv_register_shift_ir() {
+        fn program(op: Bin, count: u32, enabled: bool) -> Module {
+            let Kit { mut m, b, writes, .. } = kit();
+            let word = m.int(32);
+            let wide = m.int(64);
+            let ty = m.func_ty(word, vec![word, word]);
+            let input = m.function("dx.op.loadInput.i32", ty, Some(Attr::ReadNone), false);
+            let (zero, one) = (m.i32(0), m.i32(1));
+            let lo = m.call(b, input, vec![zero, zero]);
+            let hi = m.call(b, input, vec![zero, one]);
+            let low = m.cast(b, Cast::ZExt, lo, wide);
+            let high = m.cast(b, Cast::ZExt, hi, wide);
+            let half = m.int_const(wide, 32);
+            let top = m.bin(b, Bin::Shl, high, half);
+            let x = m.bin(b, Bin::Or, low, top);
+            let n = m.i32(count);
+            let (lo, hi) = if enabled {
+                assert_eq!(m.shift_register_pair(b, op, x, hi), None, "dynamic shift");
+                assert_eq!(m.shift_register_pair(b, op, low, n), None, "unpaired source");
+                m.shift_register_pair(b, op, x, n).unwrap()
+            } else {
+                let k63 = m.i32(63);
+                let by = m.bin(b, Bin::And, n, k63);
+                let by = m.cast(b, Cast::ZExt, by, wide);
+                let shifted = m.bin(b, op, x, by);
+                let lo = m.cast(b, Cast::Trunc, shifted, word);
+                let hi = m.bin(b, Bin::LShr, shifted, half);
+                (lo, m.cast(b, Cast::Trunc, hi, word))
+            };
+            m.call(b, writes, vec![lo, hi]);
+            m.terminate(b, Term::Ret);
+            m.optimise(ALL);
+            m
+        }
+
+        for op in [Bin::LShr, Bin::Shl, Bin::AShr] {
+            for n in (0..=65).chain([127, u32::MAX]) {
+                let before = program(op, n, false);
+                let after = program(op, n, true);
+                assert!(!after.usage().int64);
+                assert!(body(&after, 0) <= body(&before, 0));
+                if n == 8 {
+                    assert!(body(&after, 0) < body(&before, 0));
+                    if op == Bin::LShr {
+                        // Packed traversal address, including two inputs and a store.
+                        assert_eq!((body(&before, 0), body(&after, 0)), (11, 7));
+                    }
+                }
+                for x in (0..64).map(|i| 1u64 << i).chain([0, u64::MAX, 0xfedc_ba98_7654_3210]) {
+                    let words = [x as u32, (x >> 32) as u32];
+                    let expected = match op {
+                        Bin::LShr => x.wrapping_shr(n),
+                        Bin::AShr => (x as i64).wrapping_shr(n) as u64,
+                        _ => x.wrapping_shl(n),
+                    };
+                    let trace = run(&after, &words);
+                    assert_eq!(trace, run(&before, &words), "{op:?} {n} {x:#x}");
+                    assert_eq!(trace[0].1, [expected & 0xffff_ffff, expected >> 32]);
+                }
+                after.write();
+            }
+        }
+    }
 
     /// Runs `m` on `inputs`: the stores it makes, in order (and how it
     /// ended). Reads a value before its definition ran: a panic.

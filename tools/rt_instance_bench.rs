@@ -39,13 +39,14 @@ fn compare(n: usize, mixed: bool) {
     let packed = instance_lookup::pack(&table, &offsets).expect("fixture unexpectedly fell back");
     assert_eq!(table.len(), packed.table.len());
     assert_eq!(offsets.len(), packed.directory.len());
-    let mut load_counts = [0usize; 2];
-    let mut wave_counts = [0usize; 2];
+    let split = instance_lookup::pack_with(&table, &offsets, true).unwrap();
+    let mut load_counts = [0usize; 3];
+    let mut wave_counts = [0usize; 3];
     let mut state = 0x5b71_7318_1242_9432u64;
     // Each synthetic 32-lane group includes two misses and 30 hits.
     let waves = 8192usize;
     for _ in 0..waves {
-        let mut maximum = [0usize; 2];
+        let mut maximum = [0usize; 3];
         for lane in 0..32 {
             state ^= state << 13;
             state ^= state >> 7;
@@ -54,12 +55,15 @@ fn compare(n: usize, mixed: bool) {
             let (reference, old) = baseline(&table, &offsets, key);
             let (candidate, new) = instance_lookup::probe(&packed, key);
             assert_eq!(reference, candidate, "n={n} key={key:#x}");
-            for (i, loads) in [old, new].into_iter().enumerate() {
+            let (actual, split_loads) = instance_lookup::probe(&split, key);
+            assert_eq!(reference, actual);
+            assert!(split_loads <= new);
+            for (i, loads) in [old, new, split_loads].into_iter().enumerate() {
                 load_counts[i] += loads;
                 maximum[i] = maximum[i].max(loads);
             }
         }
-        for i in 0..2 {
+        for i in 0..3 {
             wave_counts[i] += maximum[i];
         }
     }
@@ -68,7 +72,7 @@ fn compare(n: usize, mixed: bool) {
     for sample in &mut samples {
         let start = Instant::now();
         for _ in 0..repeats {
-            let (uploaded, control) = instance_lookup::upload(true, black_box(&table), black_box(&offsets), |words, dirs| {
+            let (uploaded, control) = instance_lookup::upload_with(true, true, black_box(&table), black_box(&offsets), |words, dirs| {
                 black_box((words, dirs));
                 Some(())
             });
@@ -80,14 +84,14 @@ fn compare(n: usize, mixed: bool) {
     let mean = load_counts.map(|c| c as f64 / (waves * 32) as f64);
     let peak = wave_counts.map(|c| c as f64 / waves as f64);
     println!(
-        "shape={} entries={n} bytes={} queries={} mean_loads={:.2}->{:.2} mean_max_over_32={:.2}->{:.2} pack_median_us={:.2}",
-        if mixed { "mixed64" } else { "stride64k" }, n * 20, waves * 32, mean[0], mean[1], peak[0], peak[1], samples[5]
+        "shape={} entries={n} bytes={} queries={} mean_loads={:.2}->{:.2}->{:.2} mean_max_over_32={:.2}->{:.2}->{:.2} pack_median_us={:.2}",
+        if mixed { "mixed64" } else { "stride64k" }, n * 20, waves * 32, mean[0], mean[1], mean[2], peak[0], peak[1], peak[2], samples[5]
     );
 }
 
 fn main() {
-    println!("Synthetic exact lookup comparison. Model loads only. CPU pack time is additional per rebuilt snapshot.");
-    for n in [64, 1024, 4095, 16384, 65536] {
+    println!("Synthetic exact lookup comparison. Modeled loads: sorted, packed, split. CPU pack time is additional per rebuilt snapshot.");
+    for n in [64, 1024, 1536, 4095, 16384, 65536] {
         for mixed in [false, true] {
             compare(n, mixed);
         }

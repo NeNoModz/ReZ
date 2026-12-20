@@ -11867,20 +11867,30 @@ impl<'a> Lower<'a> {
             "v_lshlrev_b64" | "v_lshrrev_b64" | "v_ashrrev_i64" => {
                 let n = s(self, 0)?;
                 let x = self.src64(inst, 1)?;
-                let i64t = self.s.m.int(64);
-                let k63 = self.s.m.i32(63);
-                let n = self.s.m.bin(c, Bin::And, n, k63);
-                let n = self.s.m.cast(c, Cast::ZExt, n, i64t);
                 let op = match name {
                     "v_lshlrev_b64" => Bin::Shl,
                     "v_lshrrev_b64" => Bin::LShr,
                     _ => Bin::AShr,
                 };
-                let r = self.s.m.bin(c, op, x, n);
                 let Some(Operand::Vector { reg, .. }) = v.dst else {
                     return Err("a 64-bit result");
                 };
-                let (lo, hi) = self.split64(r);
+                #[cfg(feature = "genesis-iv")]
+                let pair = if super::shader_opt() & super::PAIR_SHIFTS_BIT != 0 {
+                    self.s.m.shift_register_pair(c, op, x, n)
+                } else {
+                    None
+                };
+                #[cfg(not(feature = "genesis-iv"))]
+                let pair = None;
+                let (lo, hi) = pair.unwrap_or_else(|| {
+                    let i64t = self.s.m.int(64);
+                    let k63 = self.s.m.i32(63);
+                    let n = self.s.m.bin(c, Bin::And, n, k63);
+                    let n = self.s.m.cast(c, Cast::ZExt, n, i64t);
+                    let r = self.s.m.bin(c, op, x, n);
+                    self.split64(r)
+                });
                 self.write(inst, Reg::V(reg), lo, guard);
                 self.write(inst, Reg::V(reg + 1), hi, guard);
                 Ok(())

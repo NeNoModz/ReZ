@@ -129,6 +129,7 @@ fn instance_lookup_matches_on_warp() {
     offsets[1] = 0xffff_ffe0;
     let table: Vec<_> = keys.iter().zip(&addresses).flat_map(|(&k, &a)| [k, a]).collect();
     let packed = instance_lookup::pack(&table, &offsets).expect("packed test table");
+    let split = instance_lookup::pack_with(&table, &offsets, true).expect("split test table");
     let mut queries = keys.clone();
     queries.extend([2, 3, 4, u64::MAX - 1, 1 << 48, 17 * (1 << 32)]);
     let mut source = vec![0u32; 3];
@@ -160,10 +161,17 @@ fn instance_lookup_matches_on_warp() {
     }
     expected.push(misses);
     expected.extend(array);
-    for (hash, diagnostics, use_packed) in [(false, false, false), (true, true, true), (true, false, true), (true, false, false)] {
+    for (hash, diagnostics, packed_table) in [
+        (false, false, None),
+        (true, true, Some(&packed)),
+        (true, false, Some(&packed)),
+        (true, false, None),
+        (true, true, Some(&split)),
+        (true, true, None),
+    ] {
         let shader = instance_source(hash, diagnostics);
-        let (t, o, control) = if use_packed {
-            (&packed.table, &packed.directory, packed.control)
+        let (t, o, control) = if let Some(p) = packed_table {
+            (&p.table, &p.directory, p.control)
         } else {
             (&table, &offsets, 0)
         };
@@ -171,8 +179,8 @@ fn instance_lookup_matches_on_warp() {
         expected[queries.len() * 16] = if !hash || diagnostics { misses } else { 0 };
         assert_eq!(actual.len(), expected.len());
         for (word, (&a, &e)) in actual.iter().zip(&expected).enumerate() {
-            assert_eq!(a, e, "hash={hash} diagnostics={diagnostics} packed={use_packed} word={word}");
+            assert_eq!(a, e, "hash={hash} diagnostics={diagnostics} control={control} word={word}");
         }
     }
-    println!("WARP matched {} instances, offsets, masks, transforms and {misses} diagnostic misses in four modes", queries.len());
+    println!("WARP matched {} instances, offsets, masks, transforms and {misses} diagnostic misses in six modes", queries.len());
 }

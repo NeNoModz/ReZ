@@ -116,7 +116,10 @@ mod instance_warp;
 fn hash_instances() -> bool {
     static HASH: OnceLock<bool> = OnceLock::new();
     *HASH.get_or_init(|| {
-        let enabled = std::env::var("REZ_RT_INSTANCE_LOOKUP").is_ok_and(|s| s.trim().eq_ignore_ascii_case("hash"));
+        let enabled = match std::env::var("REZ_RT_INSTANCE_LOOKUP") {
+            Ok(s) => s.trim().eq_ignore_ascii_case("hash"),
+            Err(_) => crate::genesis::iv::rt() && rez_shader::emit::host_is_amd(),
+        };
         tracing::info!(enabled, "host ray tracing: packed BLAS lookup requested (REZ_RT_INSTANCE_LOOKUP=hash)");
         enabled
     })
@@ -396,7 +399,7 @@ fn make_ready() -> Option<Ready> {
 fn make_copies(device: &ID3D12Device, size: u64) -> Option<Copies> {
     let triangles = pass(device, "triangle positions", TRIANGLES, &TRIANGLES_ROOT)?;
     let copy = pass(device, "copies of positions", COPY, &COPY_ROOT)?;
-    let source = instance_source(hash_instances(), cfg!(feature = "diagnostics"));
+    let source = instance_source(hash_instances(), cfg!(feature = "diagnostics") || crate::genesis::iv::rt());
     let instances = pass(device, "instances with their copies", &source, &INSTANCES_ROOT)?;
     const WHAT: &str = "ray tracing positions' pool";
     let sparse = if off() {
@@ -1463,7 +1466,11 @@ fn live() -> Arc<Live> {
     let entries = (table.len() / 2) as u32;
     // Build after releasing the structure map. The extra CPU staging is
     // temporary. No extra bytes in the slab and no changes to the live holds.
-    let (gpu, lookup) = instance_lookup::upload(hash_instances(), &table, &offsets, upload_live_tables);
+    let (gpu, lookup) = if crate::genesis::iv::rt() {
+        instance_lookup::upload_with(hash_instances(), true, &table, &offsets, upload_live_tables)
+    } else {
+        instance_lookup::upload(hash_instances(), &table, &offsets, upload_live_tables)
+    };
     if lookup != 0 {
         static FIRST: std::sync::Once = std::sync::Once::new();
         FIRST.call_once(|| tracing::info!(entries, "host ray tracing: packed BLAS lookup active"));
@@ -5408,7 +5415,9 @@ void main(uint3 id : SV_DispatchThreadID) {
             // entries, with the copy offset in the same load as the host VA.
             uint x = (blas.x ^ (blas.y * 0x9e3779b9u)) * 0x85ebca6bu;
             x = (x ^ (x >> 16u)) * 0xc2b2ae35u;
-            uint slot = (x ^ (x >> 16u)) & ((1u << (lookup & 31u)) - 1u);
+            uint base = 1u << (lookup & 31u);
+            uint candidate = (x ^ (x >> 16u)) & (2u * base - 1u);
+            uint slot = ((lookup & 32u) != 0u && candidate < entries) ? candidate : candidate & (base - 1u);
             uint bucket = copies.Load(4u * slot);
             uint begin = bucket & 0xFFFFFFu;
             uint end = begin + (bucket >> 24u);

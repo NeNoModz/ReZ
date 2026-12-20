@@ -4,7 +4,7 @@
 //!
 //! t1: full 64-bit name, host bits 8..40, host bits 40..44 | copy bits 4..32.
 //! t2: bucket start in bits 0..24, count in bits 24..32.
-//! Root word 3: host bits 44..64 in bits 12..32, bucket log2 in low bits.
+//! Root word 3: host bits 44..64 in bits 12..32, bucket log2 in bits 0..5 and split flag in bit 5.
 //! Zero selects the original encoding. Copies are 16-byte aligned, except
 //! NONE (all ones). Reject *any* value that cannot round-trip, including
 //! the aligned offset that would collide with NONE. See INSTANCES in rt.rs.
@@ -13,6 +13,16 @@ pub struct Packed {
     pub table: Vec<u64>,
     pub directory: Vec<u32>,
     pub control: u32,
+}
+
+// Bit 5 marks a directory which also uses the fractional power-of-two tail.
+// A bucket is only split, so no chain can grow relative to the old encoding.
+const SPLIT: u32 = 32;
+
+fn slot(hash: u32, bits: u32, n: usize, split: bool) -> usize {
+    let base = 1usize << bits;
+    let candidate = hash as usize & (base * 2 - 1);
+    if split && candidate < n { candidate } else { candidate & (base - 1) }
 }
 
 const MAX_CHAIN: u32 = 15;
@@ -37,14 +47,19 @@ fn zeroed<T: Default + Clone>(n: usize) -> Option<Vec<T>> {
 /// The producer iterates a BTreeMap, so keys are unique. Stable scatter
 /// also preserves lower_bound's first match for duplicate test inputs.
 pub fn pack(table: &[u64], offsets: &[u32]) -> Option<Packed> {
+    pack_with(table, offsets, false)
+}
+
+pub fn pack_with(table: &[u64], offsets: &[u32], split: bool) -> Option<Packed> {
     let n = offsets.len();
     if !(64..=0xff_ffff).contains(&n) || table.len() != 2 * n {
         return None;
     }
     let top = table[1] & TOP;
     let bits = n.ilog2();
-    let buckets = 1usize << bits;
-    let bucket = |k| hash(k) as usize & (buckets - 1);
+    let split = split && !n.is_power_of_two();
+    let buckets = if split { n } else { 1usize << bits };
+    let bucket = |k| slot(hash(k), bits, n, split);
     let mut directory = zeroed::<u32>(n)?;
     for (pair, &offset) in table.chunks_exact(2).zip(offsets) {
         if pair[1] & (TOP | 255) != top || (offset != u32::MAX && (offset & 15 != 0 || offset == 0xffff_fff0)) {
@@ -69,7 +84,7 @@ pub fn pack(table: &[u64], offsets: &[u32]) -> Option<Packed> {
         packed[at] = pair[0];
         packed[at + 1] = ((pair[1] >> 8) & 0xf_ffff_ffff) | (u64::from(offset & !15) << 32);
     }
-    Some(Packed { table: packed, directory, control: (top >> 32) as u32 | bits })
+    Some(Packed { table: packed, directory, control: (top >> 32) as u32 | bits | if split { SPLIT } else { 0 } })
 }
 
 /// Upload exactly once. A failed upload keeps the original CPU slices alive
@@ -80,7 +95,17 @@ pub fn upload<T>(
     offsets: &[u32],
     send: impl FnOnce(&[u64], &[u32]) -> Option<T>,
 ) -> (Option<T>, u32) {
-    if enabled && let Some(p) = pack(table, offsets) {
+    upload_with(enabled, false, table, offsets, send)
+}
+
+pub fn upload_with<T>(
+    enabled: bool,
+    split: bool,
+    table: &[u64],
+    offsets: &[u32],
+    send: impl FnOnce(&[u64], &[u32]) -> Option<T>,
+) -> (Option<T>, u32) {
+    if enabled && let Some(p) = pack_with(table, offsets, split) {
         return match send(&p.table, &p.directory) {
             Some(gpu) => (Some(gpu), p.control),
             None => (None, 0),
@@ -93,7 +118,7 @@ pub fn upload<T>(
 /// accesses. Only used by differential tests and the standalone benchmark.
 #[allow(dead_code)]
 pub fn probe(p: &Packed, key: u64) -> (Option<(u64, u32)>, usize) {
-    let d = p.directory[(hash(key) & ((1 << (p.control & 31)) - 1)) as usize];
+    let d = p.directory[slot(hash(key), p.control & 31, p.directory.len(), p.control & SPLIT != 0)];
     let start = (d & 0xff_ffff) as usize;
     let count = (d >> 24) as usize;
     for j in 0..count {
@@ -114,6 +139,29 @@ pub fn probe(p: &Packed, key: u64) -> (Option<(u64, u32)>, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn split_directory_preserves_duplicates_and_fallbacks() {
+        for n in [64, 65, 95, 127, 128, 129, 4095] {
+            let table: Vec<u64> = (0..n).flat_map(|i| [i as u64 / 2, (i as u64 + 1) << 8]).collect();
+            let offsets: Vec<u32> = (0..n).map(|i| i as u32 * 16).collect();
+            let original = pack(&table, &offsets).unwrap();
+            let split = pack_with(&table, &offsets, true).unwrap();
+            assert_eq!(split.directory.len(), n);
+            assert_eq!(split.control & SPLIT != 0, !n.is_power_of_two());
+            for key in 0..n as u64 {
+                let (old, reads) = probe(&original, key);
+                let (new, cost) = probe(&split, key);
+                assert_eq!(old, new);
+                assert!(cost <= reads);
+            }
+            assert_eq!(upload_with(true, true, &table, &offsets, |_, _| None::<()>), (None, 0));
+            let mut invalid = offsets;
+            invalid[0] = 3;
+            let (uploaded, control) = upload_with(true, true, &table, &invalid, |t, o| Some(t == table && o == invalid));
+            assert_eq!((uploaded, control), (Some(true), 0));
+        }
+    }
 
     #[test]
     fn failed_packed_upload_keeps_sorted_scratch_and_zero_control() {

@@ -96,6 +96,7 @@ pub(crate) fn on() -> bool {
 
 mod adapt;
 mod slow;
+mod submission;
 mod trace;
 use trace::RecordingTrace;
 
@@ -1549,7 +1550,10 @@ fn promote_pending(
     }
     if crate::genesis::iii::enabled(crate::genesis::iii::PARALLEL) {
         use crate::genesis::iii;
-        if iii::in_order(&ready.queue, pending, Arc::ptr_eq, |r| r.done()) {
+        if iii::in_order(&ready.queue, pending, Arc::ptr_eq, |r| r.done())
+            || (crate::genesis::iv::commands()
+                && submission::ordered_prefix(&mut ready.queue, pending, Arc::ptr_eq, |r| r.done()))
+        {
             return (ready.queue.pop_front(), (pending.len() - 1).min(ready.idle));
         }
         if iii::index_queue(&ready.queue, pending, Arc::ptr_eq) {
@@ -1669,6 +1673,21 @@ pub(crate) fn submitted(lists: &[This]) -> Vec<This> {
         // Drain all remaining incomplete recordings: prefer stealing any
         // queued item in this batch over sleeping on an in-flight item.
         let mut check_ready = true;
+        if crate::genesis::iv::commands() && prioritize && pending.len() >= 8 {
+            // All pending recordings were marked required before close. Once
+            // claimed they cannot be handed back, so scan each candidate once
+            // and defer compaction until only in-flight recordings remain.
+            let mut cursor = 0;
+            while cursor < pending.len() {
+                let claimed = {
+                    let mut ready = held(&READY);
+                    submission::claim_next(&mut ready.queue, &pending, &mut cursor, Arc::ptr_eq, |r| r.done())
+                };
+                let Some(rec) = claimed else { break };
+                run_inline(rec);
+            }
+            check_ready = false;
+        }
         loop {
             pending.retain(|r| !r.done());
             if pending.is_empty() {
