@@ -2,7 +2,13 @@
 
 Experimental RX 7800 XT overlay on the same Genesis IV installation used for Alpha 1. No hardware FPS gain has been verified. Keep the working launcher folder for rollback. Engine and GPU experiments default to off for the Genesis V layer. Genesis IV settings remain in effect.
 
-## Verified Alpha 2.2 package and source comparison
+## Windows control repair for Alpha 2.2
+
+The older Alpha 2.2 overlay can lose REZ_GENESIS_V in scripts/ENV_AMD.ps1 even while REZ_CARD_TIMES survives. Do not assume the mode worked from timing rows alone. For an existing installation, close ReZ and extract the two files from the Controls Repair artifact next to V_HOT.cmd in the copied version folder. Run REPAIR_V.cmd once. It appends only missing REZ_GENESIS_V and REZ_CARD_TIMES lines to scripts/engine-switches.txt in that copy. New packages run the same check automatically before each test.
+
+Launch V_BASELINE.cmd, choose Play, and exit both game and launcher before running V_HOT.cmd. Verify the Alpha 2.2 build in each runtime.log. Expect probe=false matrix=false on baseline, probe=true matrix=true on hot. On the recorded RX 7800 XT defaults, shader_opt changes from 277759 to 1850623. With custom options, the two values must differ only in bits 19 and 20 (both clear then both set). Warm each mode before measuring. The Windows CI probe uses the production startup filter, parser and shader selection with a stand-in launcher and simulated AMD device. It measures no FPS.
+
+## Original Alpha 2.2 package and source comparison
 
 [Windows build](https://github.com/NeNoModz/ReZ/actions/runs/50644771616) for `e2cc848ddebf686931dafeb5304a1d4371b2723bd9df65ae9f1e05d590d6c793` passed 324 selected Rust tests with six ignored and no failures. Both exhaustive checks passed. [Actions download](https://github.com/NeNoModz/ReZ/actions/runs/50644771616/artifacts/17373604592) expires January 3, 2027. Inner ZIP SHA-256 is `6e3aefece01123aa94613019a80c3eaa85b5afb502024e23865769651e0d862a`. No native FPS uplift has been measured.
 

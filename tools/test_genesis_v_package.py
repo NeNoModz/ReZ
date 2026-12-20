@@ -35,7 +35,13 @@ class Package(unittest.TestCase):
                     value = '' if mode == 'baseline' else mode
                     self.assertIn(f'set "REZ_GENESIS_V={value}"', cmd)
                     self.assertIn('set "REZ_CARD_TIMES=1"', cmd)
+                    self.assertLess(cmd.index('GENESIS_V_SETUP.ps1'), cmd.index('if errorlevel 1 goto failed'))
+                    self.assertLess(cmd.index('if errorlevel 1 goto failed'), cmd.index('start ""'))
                     self.assertIn('start "" "ReZ-Launcher.exe"', cmd)
+                self.assertIn('GENESIS_V_SETUP.ps1', archive.namelist())
+                self.assertIn('REPAIR_V.cmd', archive.namelist())
+                accepted = (Path(__file__).resolve().parents[1] / 'scripts/engine-switches.txt').read_text().splitlines()
+                self.assertTrue({'REZ_CARD_TIMES', 'REZ_GENESIS_V'} <= set(accepted))
                 self.assertNotIn('shader-replace-amd/' + shadow, archive.namelist())
                 self.assertIn('shader-replace-amd/genesis-v/' + shadow, archive.namelist())
                 self.assertIn('ShaderTools/EXPORT_HOT_SHADERS.cmd', archive.namelist())
