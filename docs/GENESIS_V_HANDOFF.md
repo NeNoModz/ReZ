@@ -41,15 +41,45 @@ Defer a full render graph, scheduler replacement, new compiler IR and Vulkan bac
 3. Mirror [IV CI](../.github/workflows/genesis-iv.yml) on the development branch. Run baseline checks, differential replay, shader compiler and validator checks, Windows WARP and package verification. Test each switch independently and in combination. Record failures and run links here.
 4. Reject gains within run-to-run noise. Isolate any regression by disabling one experiment at a time. Keep a separate IV folder and restore it through the existing launcher. IV's existing REZ_G4_DISABLE accepts shader, rt, commands or all. Restart after changes. Clear the variable for normal IV defaults. Genesis V switches have yet to be implemented.
 
-## Planning assumptions
+## Genesis V Alpha 1 · Same-day plan
 
-Allow roughly 2–5 days for a first experiment, 1–3 weeks for a playable alpha and 3–7 weeks for tuning with regular hardware feedback. These are provisional engineering estimates. The earlier 5–11 month estimate covered a separate full rewrite.
+**Planning update, December 20, 2026.** Aim for a downloadable experimental build in one active development session. Start from the pinned Genesis IV revision above on a separate branch. Keep IV available in its own folder. The first milestone is one reversible GPU optimization that passes comparison tests. A package can be ready for testing before anyone has confirmed playability or higher native FPS.
 
-Suggested staffing if available — Very High reasoning for architecture and integration, High for shader, ray-tracing, scheduling and independent review. Prioritize independent review of synchronization, reuse and memory lifetimes. Reasoning effort cannot guarantee correctness. Earlier bug percentages were subjective guesses with no measured basis. Use test evidence and hardware results for release decisions.
+### Seven concurrent agents, including the lead
 
-**Next checkpoint** — attach the IV baseline captures, identify the most expensive GPU pass and implement one reversible change with an equivalence test. Record its commit, switch, test results, timing spread and rollback instructions here.
+Start together on the GPU bottleneck. Each specialist examines a different part of the same scene or shader workload. After the first review, select one candidate by measured GPU cost, confidence in equivalent output and ease of rollback. Split implementation, independent review and packaging among the same seven agents. Leave the game's worker count unchanged.
 
-## Plan for 8 to 10 AI workers
+| Agent | Suggested effort | First assignment |
+| --- | --- | --- |
+| 1. Integration lead | Very High | Pin IV, define the comparison scenes, choose the candidate and own shared files, switches and integration. |
+| 2. Shader translator | High | Compare one lowering change with IV using exact output tests. |
+| 3. RDNA 3 specialist | High | Check wave execution, register pressure, spills and occupancy on the RX 7800 XT where measurements are available. |
+| 4. Ray tracing | High | Inspect expensive lookups and redundant work. Admit a change only if it preserves geometry, ray counts, distances and results. |
+| 5. GPU instruction reduction | High | Inspect compiled shaders for redundant operations and quantify the change against IV. Coordinate source edits with agent 2. |
+| 6. Independent validation | High | Reproduce comparisons, test each switch off and on, and flag image, pacing or stability regressions. |
+| 7. Build and compatibility | Medium | Prepare Windows CI, verify the archive and rollback path, and check the existing launcher, XeSS, FSR and frame generation. |
+
+### Time budget and decision points
+
+| Phase | Estimate | Exit condition |
+| --- | --- | --- |
+| Parallel investigation | 30–60 min | Rank candidates against the IV baseline. If captures are unavailable, label the selection provisional. |
+| Implementation | 1–2 hours | Isolate the strongest candidate behind a switch with an IV fallback. |
+| Validation | 30–60 min | Pass differential checks, DXIL validation and relevant replay and WARP tests. |
+| Windows build and packaging | 20–45 min | Verify the executable, shader set, hashes and side-by-side installation. |
+| Initial gameplay check | 30–60 min | Launch, load a save, test the heavy scene and driving route, and confirm rollback. Record hardware and settings. |
+
+Allow **roughly 3–6 hours** if work overlaps, CI is available and hardware testing can start immediately. The upper estimates total 6 hours 45 minutes if run sequentially. Build failures or missing captures can extend the schedule. If no candidate passes, retain IV and document the failed comparisons. If hardware is unavailable, label the artifact **untested in game**. Apply the acceptance criteria above before promoting any change.
+
+### Broader alpha and follow-up work
+
+The **3–5 day alternative** allows more time before the first playable alpha for broader translator and shader coverage, ray-tracing build planning, descriptor invalidation, parallel preparation, VRAM fragmentation, queue coordination and interaction testing. Under the same-day plan, keep IV's implementations in those areas unless selected for the first experiment. Move remaining candidates to Alpha 2 and Alpha 3 in measured priority order.
+
+Use seven concurrent agents for either plan. Rotate up to three additional specialists through available slots after the GPU investigation. The larger role map below describes responsibilities across phases. The estimates assume active development sessions and regular hardware feedback. Allow roughly 1–3 weeks for wider integration and 3–7 weeks for tuning, subject to profiling and regression results.
+
+**Next checkpoint** — record the IV baseline or mark it missing, identify the candidate and log its owner, commit, switch, test evidence, CI link, hardware status and rollback steps here.
+
+## Extended role map for 8 to 10 AI workers
 
 Count the integration lead as worker 1. These roles describe the development team. Leave the renderer's runtime thread count unchanged. Use Very High reasoning for the lead and High for specialists where available.
 
