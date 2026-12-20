@@ -2,6 +2,39 @@
 
 Experimental RX 7800 XT overlay on the same Genesis IV installation used for Alpha 1. No hardware FPS gain has been verified. Keep the working launcher folder for rollback. Engine and GPU experiments default to off for the Genesis V layer. Genesis IV settings remain in effect.
 
+## Alpha 3 handoff · December 20, 2026
+
+**Start here.** Alpha 2.2 is the last tested engine. Alpha 3 is proposed. Keep the normal launcher, native image quality, traffic and road streaming, RT, frame pacing, XeSS, FSR and frame generation intact. Focus on rendered FPS on the RX 7800 XT. Keep new work opt-in. No additional user capture is needed to begin.
+
+### What actually ran
+
+All three Series X runs used engine e2cc848d and exited with code 0. The [controls repair](https://github.com/NeNoModz/ReZ/actions/runs/50647807511/artifacts/17374158343) was tested on Windows at bb8e253f. All 13 modes passed the startup harness. The real logs confirm the settings below. Read the engine's requested flags and shader_opt even if launch.json says Experiment none.
+
+| Dec 20 log prefix | Mode | shader_opt | Startup shader hits / misses | Rendered FPS | Delta |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 092652 | V_BASELINE | 277759 | 24,132 / 0 | 28.65 | Reference |
+| 093021 | V_HOT | 1850623 | 0 / 24,096 | 29.02 | +1.3% |
+| 093607 | V_ALL | 1850623 | 24,096 / 0 | 30.16 | +5.3% |
+
+These are observations from different gameplay windows. The route and camera were not controlled. Do not claim a speedup. To reproduce, strip ANSI codes, select XeSS reports with pictures shown above 1.7 times presents per second, and average the final 12 qualifying present rates per log. First and last report times in UTC were 16:28:51–16:29:46, 16:34:25–16:35:20 and 16:38:26–16:39:21 respectively. Keep the private logs out of Git.
+
+**Shadow uncertainty.** The user reported replacing the top-level AMD shader directly before all three tests. V_ALL logged “Genesis V shadow unavailable” and fell back to the top-level file. That file may already have been experimental in every run. Its contents were never hashed. Treat the shadow contribution as unknown. Preserve the current file before changing anything. Compare both files against the original package SHA256SUMS.txt and restore this layout in the test copy.
+
+- Stock file at `shader-replace-amd/191ecaed66eea3b1.compute.dxil`
+- Trial file at `shader-replace-amd/genesis-v/191ecaed66eea3b1.compute.dxil`
+
+Require “Genesis V shadow variant loaded” for V_SHADOW or V_ALL. Compare V_BASELINE and V_SHADOW separately to isolate shadows. Fully exit both processes between modes, warm each cache, then alternate order on the same save, camera and driving route. Record parked and driving results separately. Do not clear the cache. Keep the original launcher folder for rollback.
+
+### Next work in priority order
+
+1. Correlate copy fence completion with graphics queue timestamps in host.rs, host/copy_progress.rs and cardzones.rs. Earlier IV copy and present gaps overlap. Measure actual blocked time before changing waits.
+2. In rt.rs distinguish repeated destination addresses from identical builds. Count candidates first. Reuse only with proven unchanged inputs, flags, resource lifetimes and ordering. Fall back to the original build on uncertainty.
+3. Profile Final Gather 2dc364df5d3278b8 in shaders/replace and check the active AMD path. It averaged about 0.705 ms across 44 earlier IV reports. Validate changes with DXV, visual comparisons and GPU timing.
+4. Measure register pressure and occupancy for probe and matrix. Smaller translated programs alone do not establish faster GPU execution.
+5. Investigate per-shader cache keys in shader_cache.rs and pipeline/manifest.rs. V_HOT incurred 24,096 misses. Prove unaffected shaders remain byte-identical and affected pipelines invalidate correctly before narrowing any key.
+
+Keep the older 27 CPU launcher switches separate. This branch lacks corresponding engine readers. For promotion require repeatable rendered FPS gains without regressions in lows, visuals, streaming or memory stability. The following sections retain previous build and planning history.
+
 ## Windows control repair for Alpha 2.2
 
 The older Alpha 2.2 overlay can lose REZ_GENESIS_V in scripts/ENV_AMD.ps1 even while REZ_CARD_TIMES survives. Do not assume the mode worked from timing rows alone. For an existing installation, close ReZ and extract the two files from the Controls Repair artifact next to V_HOT.cmd in the copied version folder. Run REPAIR_V.cmd once. It appends only missing REZ_GENESIS_V and REZ_CARD_TIMES lines to scripts/engine-switches.txt in that copy. New packages run the same check automatically before each test.
