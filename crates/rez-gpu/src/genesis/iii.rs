@@ -101,8 +101,46 @@ pub(crate) fn words(stream: &[u64]) -> impl Iterator<Item = (u64, &[u64])> {
     })
 }
 
-// Hashing loses to FIFO removal and small scans. A short matching prefix
-// is a conservative reason to stick with the reference path.
+// Reconstruct a short group array on the stack. The consumer must finish
+// using the group pointers before the backing storage goes out of scope.
+#[inline]
+pub(crate) fn with_groups<T: Copy, R>(
+    n: usize,
+    empty: T,
+    mut build: impl FnMut(usize) -> T,
+    consume: impl FnOnce(&[T]) -> R,
+) -> R {
+    const INLINE: usize = 4;
+    if n <= INLINE {
+        let mut groups = [empty; INLINE];
+        for (i, slot) in groups[..n].iter_mut().enumerate() {
+            *slot = build(i);
+        }
+        consume(&groups[..n])
+    } else {
+        let groups: Vec<_> = (0..n).map(build).collect();
+        consume(&groups)
+    }
+}
+
+// If every pending job is already in position, claiming the first is
+// sufficient. The remaining jobs need no movement or temporary storage.
+pub(crate) fn in_order<T>(
+    queue: &std::collections::VecDeque<T>,
+    pending: &[T],
+    same: impl Fn(&T, &T) -> bool,
+    done: impl Fn(&T) -> bool,
+) -> bool {
+    !pending.is_empty()
+        && pending.len() <= queue.len()
+        && queue
+            .iter()
+            .zip(pending)
+            .all(|(a, b)| same(a, b) && !done(b))
+}
+
+// Indexing loses to small scans. Keep the original scan when most of
+// the first eight jobs match, including a nearly FIFO queue.
 pub(crate) fn index_queue<T>(
     queue: &std::collections::VecDeque<T>,
     pending: &[T],
@@ -112,35 +150,58 @@ pub(crate) fn index_queue<T>(
         && pending.len() >= 256
         && queue.len() <= pending.len().saturating_mul(4)
         && pending.len() <= queue.len().saturating_mul(4)
-        && !queue.iter().zip(pending).take(8).all(|(a, b)| same(a, b))
+        && queue
+            .iter()
+            .zip(pending)
+            .take(8)
+            .filter(|(a, b)| same(a, b))
+            .count()
+            < 4
 }
 
-// Tokenize the pending workers once. Each queued recording can be taken
-// only once. Leave all unmatched work in its original order.
+// Use one bucket per pending recording (rounded up). Each bucket chains
+// pending indices in stable priority order. The high bits of the product
+// spread aligned Arc pointers. A bucket match alone never claims a job.
 pub(crate) fn promote<T>(
     queue: &mut std::collections::VecDeque<T>,
     pending: &[T],
     key: impl Fn(&T) -> usize,
     done: impl Fn(&T) -> bool,
-) -> Vec<T> {
-    use std::collections::HashMap;
-    let mut rank = HashMap::with_capacity(pending.len());
-    for (i, r) in pending.iter().enumerate() {
+) -> (Option<T>, usize) {
+    let buckets = pending.len().max(2).next_power_of_two();
+    let shift = u64::BITS - buckets.trailing_zeros();
+    let bucket = |k: usize| ((k as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> shift) as usize;
+    const END: usize = usize::MAX;
+    let mut heads = vec![END; buckets];
+    let mut slots: Vec<(usize, Option<T>)> = (0..pending.len()).map(|_| (END, None)).collect();
+    for (i, r) in pending.iter().enumerate().rev() {
         if !done(r) {
-            rank.entry(key(r)).or_insert(i);
+            slots[i].0 = std::mem::replace(&mut heads[bucket(key(r))], i);
         }
     }
-    let mut ordered: Vec<Option<T>> = (0..pending.len()).map(|_| None).collect();
-    let len = queue.len();
-    for _ in 0..len {
+    // Rotate unmatched jobs to the back once, in their original order.
+    'queue: for _ in 0..queue.len() {
         let item = queue.pop_front().unwrap();
-        if let Some(i) = rank.remove(&key(&item)) {
-            ordered[i] = Some(item)
-        } else {
-            queue.push_back(item)
+        let k = key(&item);
+        let mut i = heads[bucket(k)];
+        while i != END {
+            let (next, slot) = &mut slots[i];
+            if slot.is_none() && key(&pending[i]) == k {
+                *slot = Some(item);
+                continue 'queue;
+            }
+            i = *next;
         }
+        queue.push_back(item);
     }
-    ordered.into_iter().flatten().collect()
+    // Reinsert directly from ranked slots, without a second output vector.
+    let start = queue.len();
+    let mut ordered = slots.into_iter().filter_map(|(_, item)| item);
+    let first = ordered.next();
+    for item in ordered.rev() {
+        queue.push_front(item);
+    }
+    (first, queue.len() - start)
 }
 
 #[cfg(test)]
@@ -231,9 +292,34 @@ mod tests {
         }
     }
     #[test]
+    fn group_storage_preserves_order_and_length() {
+        for n in 0..=256 {
+            let mut built = 0;
+            let got = with_groups(
+                n,
+                0,
+                |i| {
+                    assert_eq!(built, i);
+                    built += 1;
+                    i + 1
+                },
+                |groups| groups.to_vec(),
+            );
+            assert_eq!(got, (1..=n).collect::<Vec<_>>());
+            assert_eq!(built, n);
+        }
+    }
+
+    #[test]
     fn queue_cutover() {
         let mut pending = (0..512).collect::<Vec<usize>>();
         let queue = pending.iter().copied().collect();
+        assert!(in_order(&queue, &pending[..256], usize::eq, |_| false));
+        assert!(!in_order(&queue, &pending, usize::eq, |v| *v == 12));
+        assert!(!in_order(&queue, &[], usize::eq, |_| false));
+        assert!(!index_queue(&queue, &pending, usize::eq));
+        pending.swap(0, 1);
+        assert!(!in_order(&queue, &pending, usize::eq, |_| false));
         assert!(!index_queue(&queue, &pending, usize::eq));
         pending.reverse();
         assert!(!index_queue(&queue, &pending[..255], usize::eq));
@@ -243,21 +329,32 @@ mod tests {
     #[test]
     fn promotions() {
         use std::collections::VecDeque;
-        for n in 1..96 {
-            let mut a: VecDeque<usize> = (0..n).collect();
+        for n in (0..96).chain([255, 256, 257, 511, 512, 1024]) {
+            // Wrapped queue, repeating keys and holes. Distinct serials
+            // make any reordering of duplicate or unrelated jobs visible.
+            let mut a: VecDeque<_> = (0..n).map(|i| ((i * 13 % (n / 2 + 1)) << 6, i)).collect();
             let mut b = a.clone();
+            a.rotate_left(n / 3);
+            b.rotate_left(n / 3);
             let pending = (0..n * 2)
-                .map(|i| (i * 17 + 5) % (n + 2))
+                .map(|i| (((i * 17 + 5) % (n + 2)) << 6, i))
                 .collect::<Vec<_>>();
             let mut expected = Vec::new();
-            for p in &pending {
-                if p % 7 != 0
-                    && let Some(i) = a.iter().position(|x| x == p)
+            for &(k, serial) in &pending {
+                if serial % 7 != 0
+                    && let Some(i) = a.iter().position(|x| x.0 == k)
                 {
                     expected.push(a.remove(i).unwrap());
                 }
             }
-            assert_eq!(promote(&mut b, &pending, |x| *x, |x| x % 7 == 0), expected);
+            let mut ordered = expected.into_iter();
+            let first = ordered.next();
+            let remaining = ordered.len();
+            for item in ordered.rev() {
+                a.push_front(item);
+            }
+            let result = promote(&mut b, &pending, |x| x.0, |x| x.1 % 7 == 0);
+            assert_eq!(result, (first, remaining));
             assert_eq!(a, b);
         }
     }

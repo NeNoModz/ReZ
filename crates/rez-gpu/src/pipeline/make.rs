@@ -2796,14 +2796,23 @@ impl Queue {
         while lane.front().is_some_and(|p| p.queue_state.load(Ordering::Relaxed) != QUEUED) {
             lane.pop_front();
         }
-        let at = if compiling.is_empty() {
+        let at = if compiling.is_empty() || (lane.len() <= 1 && crate::genesis::iii::enabled(crate::genesis::iii::CACHE)) {
             0
         } else {
+            let check_started = crate::genesis::iii::enabled(crate::genesis::iii::CACHE);
             lane.iter()
                 .take(GRAPHICS_SCAN)
                 .position(|p| {
                     p.queue_state.load(Ordering::Relaxed) == QUEUED
-                        && !p.stage_keys().any(|(k, _)| compiling.iter().any(|&(_, c)| c == k))
+                        && !p.stage_keys().any(|(key, started)| {
+                            // begin() sets this variant's bit under the same queue
+                            // lock before inserting the key. A clear bit proves
+                            // absence. A set bit still needs the exact check.
+                            if check_started && started.load(Ordering::Relaxed) & (1 << (key & 1)) == 0 {
+                                return false;
+                            }
+                            compiling.iter().any(|&(_, active)| active == key)
+                        })
                 })
                 .unwrap_or(0)
         };

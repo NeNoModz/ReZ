@@ -25,7 +25,7 @@ def main():
         names = [folder / (key + ".compute.hlsl") for key in SHADERS]
         print(digest({p: p.read_bytes() for p in names}))
         return
-    changes = {p: rewrite(text).encode("utf-8") for p, text in inputs(stage).items()}
+    changes = {p: rewrite(text, p.name.split(".")[0]).encode("utf-8") for p, text in inputs(stage).items()}
     if digest(changes) != args.validated:
         raise ValueError("Generated shaders differ from the validated set")
     for path, data in changes.items():

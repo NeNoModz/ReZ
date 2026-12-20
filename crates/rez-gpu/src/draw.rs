@@ -3026,6 +3026,9 @@ impl<T> Picks<T> {
 
 /// `ranges` in order, those that meet joined.
 fn joined(mut ranges: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
+    if crate::genesis::iii::enabled(crate::genesis::iii::DESCRIPTORS) {
+        return crate::genesis::planning::join(ranges);
+    }
     ranges.sort_unstable();
     let mut out: Vec<(u64, u64)> = Vec::with_capacity(ranges.len());
     for (start, end) in ranges {

@@ -16,6 +16,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn covered_prefix_never_needs_a_completion_read() {
+        for latest in 0..=16 {
+            for title in 0..=16 {
+                for waited in 0..=16 {
+                    for done in (0..=16).chain([u64::MAX]) {
+                        let skip = latest <= covered(title, 0, waited);
+                        let empty = latest <= covered(title, done, waited);
+                        assert!(!skip || empty);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn send_matches_forward_scan_with_missing_flights_and_intermediate_signals() {
         for mask in 0u32..64 {
             let fences = || (1u64..=6).filter(|&v| mask & (1u32 << (v - 1)) != 0);

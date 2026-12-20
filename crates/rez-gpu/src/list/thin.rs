@@ -1547,19 +1547,27 @@ fn promote_pending(
     if ready.queue.is_empty() {
         return (None, 0);
     }
-    if crate::genesis::iii::enabled(crate::genesis::iii::PARALLEL)
-        && crate::genesis::iii::index_queue(&ready.queue, pending, Arc::ptr_eq)
-    {
-        // Preserve the caller's stable largest-first ranking and queue order.
-        promoted.extend(crate::genesis::iii::promote(&mut ready.queue, pending, |r| Arc::as_ptr(r) as usize, |r| r.done()));
-    } else {
-        for rec in pending {
-            if !rec.done()
-                && let Some(pos) = ready.queue.iter().position(|r| Arc::ptr_eq(r, rec))
-                && let Some(r) = ready.queue.remove(pos)
-            {
-                promoted.push(r);
-            }
+    if crate::genesis::iii::enabled(crate::genesis::iii::PARALLEL) {
+        use crate::genesis::iii;
+        if iii::in_order(&ready.queue, pending, Arc::ptr_eq, |r| r.done()) {
+            return (ready.queue.pop_front(), (pending.len() - 1).min(ready.idle));
+        }
+        if iii::index_queue(&ready.queue, pending, Arc::ptr_eq) {
+            let (first, remaining) = iii::promote(
+                &mut ready.queue,
+                pending,
+                |r| Arc::as_ptr(r) as usize,
+                |r| r.done(),
+            );
+            return (first, remaining.min(ready.idle));
+        }
+    }
+    for rec in pending {
+        if !rec.done()
+            && let Some(pos) = ready.queue.iter().position(|r| Arc::ptr_eq(r, rec))
+            && let Some(r) = ready.queue.remove(pos)
+        {
+            promoted.push(r);
         }
     }
     let mut ordered = promoted.into_iter();
@@ -2447,6 +2455,31 @@ fn commands(mut stream: &[u64]) -> impl Iterator<Item = (u64, &[u64])> {
     })
 }
 
+/// Group records point into the immutable command payload. Only the
+/// temporary array of headers is needed for the duration of the call.
+#[inline]
+fn decoded_groups(w: &[u64], n: usize, fast: bool, consume: impl FnOnce(&[Group])) {
+    let mut from = 2 + n;
+    let mut build = |k: usize| {
+        let head = w[2 + k];
+        let (kind, count) = (head as u32, (head >> 32) as u32);
+        let bytes = group_record_size(kind).unwrap_or(0) * count as usize;
+        let records = at(w, from, bytes);
+        from += bytes.div_ceil(8);
+        Group { kind, count, records }
+    };
+    if fast {
+        let empty = Group { kind: 0, count: 0, records: std::ptr::null() };
+        crate::genesis::iii::with_groups(n, empty, build, consume);
+    } else {
+        let mut groups = Vec::with_capacity(n);
+        for k in 0..n {
+            groups.push(build(k));
+        }
+        consume(&groups);
+    }
+}
+
 /// Makes the calls of a stream on `list`: how many, and whether the last
 /// one closed it. A recording let go of passes its calls over (all but
 /// its reset and close, and the upload blocks it took).
@@ -2498,16 +2531,9 @@ fn translate(list: This, stream: &[u64], abandoned: &AtomicBool) -> (u64, bool) 
                     super::barrier_groups(list, n as u32, std::ptr::null());
                     continue;
                 }
-                let mut groups: Vec<Group> = Vec::with_capacity(n);
-                let mut from = 2 + n;
-                for k in 0..n {
-                    let head = w[2 + k];
-                    let (kind, count) = (head as u32, (head >> 32) as u32);
-                    let bytes = group_record_size(kind).unwrap_or(0) * count as usize;
-                    groups.push(Group { kind, count, records: at(w, from, bytes) });
-                    from += bytes.div_ceil(8);
-                }
-                super::barrier_groups(list, n as u32, groups.as_ptr().cast());
+                decoded_groups(w, n, fast, |groups| {
+                    super::barrier_groups(list, n as u32, groups.as_ptr().cast());
+                });
             }
             VIEWPORTS => state::viewports(list, n as u32, at(w, 1, n)),
             SCISSORS => state::scissors(list, n as u32, at(w, 1, n)),
@@ -2751,6 +2777,55 @@ mod scheduler_tests {
             [direct_ptr, back_ptr, std::ptr::null(), back_ptr]
         );
         assert!(submitted(&[gap]).is_empty());
+    }
+
+    #[test]
+    fn inline_group_headers_preserve_payload_addresses_and_null_records() {
+        for n in [1usize, 2, 3, 4, 5, 16, MOST_GROUPS as usize] {
+            let mut words = vec![n as u64, 1];
+            let mut expected = Vec::new();
+            let mut offset = 2 + n;
+            for i in 0..n {
+                let kind = (i % 3) as u32;
+                let count = ((i + 1) % 4) as u32;
+                words.push(u64::from(kind) | u64::from(count) << 32);
+                expected.push((kind, count, (count != 0).then_some(offset)));
+                offset += [2, 8, 5][kind as usize] * count as usize;
+            }
+            words.resize(offset, UPLOAD);
+            for fast in [false, true] {
+                decoded_groups(&words, n, fast, |groups| {
+                    assert_eq!(groups.len(), n);
+                    for (group, &(kind, count, offset)) in groups.iter().zip(&expected) {
+                        let records = offset.map_or(std::ptr::null(), |i| words[i..].as_ptr().cast());
+                        assert_eq!((group.kind, group.count, group.records), (kind, count, records));
+                    }
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn large_promotions_cap_wakes_and_preserve_unrelated_jobs() {
+        let jobs: Vec<_> = (0..260).map(|_| job(false)).collect();
+        for reverse in [false, true] {
+            let mut pending = jobs[..256].to_vec();
+            if reverse {
+                pending.reverse();
+            }
+            let queue = Mutex::new(ReadyQueue {
+                queue: jobs.iter().cloned().collect(),
+                idle: 3,
+            });
+            let (first, wake) = promote_pending(&mut pending, &queue, false);
+            assert_eq!(wake, 3);
+            assert!(Arc::ptr_eq(&first.unwrap(), &pending[0]));
+            let ready = held(&queue);
+            assert_eq!(ready.queue.len(), jobs.len() - 1);
+            for (got, expected) in ready.queue.iter().zip(pending[1..].iter().chain(&jobs[256..])) {
+                assert!(Arc::ptr_eq(got, expected));
+            }
+        }
     }
 
     #[test]

@@ -4515,21 +4515,24 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
     unsafe {
         // (the post-build buffer's GPU address: a live buffer)
         let post_gpu = post.as_ref().map_or(0, |p| p.resource.GetGPUVirtualAddress());
-        let mut batch = (descs.len() > 1).then(BuildBatch::default);
+        let short = (2..=8).contains(&descs.len())
+            && crate::genesis::iii::enabled(crate::genesis::iii::BATCH);
+        let mut inline = short.then(crate::genesis::planning::ShortBuildBatch::default);
+        let mut batch = (descs.len() > 1 && !short).then(BuildBatch::default);
         for ((desc, k, slot), (at, scratch_size, result_size)) in descs.iter_mut().zip(build_memory) {
             desc.ScratchAccelerationStructureData = match at {
                 Ok(title) => title,
                 Err(offset) => base + offset,
             };
-            if batch.as_mut().is_some_and(|batch| {
-                batch.push(
-                    jobs[*k].top,
-                    desc.DestAccelerationStructureData,
-                    result_size,
-                    desc.ScratchAccelerationStructureData,
-                    scratch_size,
-                )
-            }) {
+            let top = jobs[*k].top;
+            let dest = desc.DestAccelerationStructureData;
+            let scratch_address = desc.ScratchAccelerationStructureData;
+            let needs_barrier = if let Some(small) = inline.as_mut() {
+                small.push(top, dest, result_size, scratch_address, scratch_size)
+            } else {
+                batch.as_mut().is_some_and(|batch| batch.push(top, dest, result_size, scratch_address, scratch_size))
+            };
+            if needs_barrier {
                 l4.ResourceBarrier(&build_barriers(&build_resources, scratch.as_ref(), title_scratch));
             }
             let info = slot.map(|s| D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_DESC {

@@ -5,6 +5,7 @@ pub(crate) mod iii;
 pub(crate) mod gpu;
 pub(crate) mod memory;
 pub(crate) mod pacing;
+pub(crate) mod planning;
 
 #[inline(always)]
 pub(crate) const fn enabled() -> bool {

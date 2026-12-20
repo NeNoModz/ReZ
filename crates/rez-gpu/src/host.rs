@@ -10898,6 +10898,12 @@ impl Host {
     fn flights<R>(&self, of: usize, floor: u64, f: impl FnOnce(&[(u64, Option<&Touch>)], u64) -> R) -> Option<R> {
         let latest = self.signalled[of].load(Ordering::Acquire);
         let waited = self.waited.lock().unwrap_or_else(|e| e.into_inner())[crate::queues::other(of)];
+        // A covered prefix cannot contribute any flights even if the device
+        // has made no progress. Diagnostics still inspect host-ordered work.
+        #[cfg(all(feature = "genesis-iii", not(feature = "diagnostics")))]
+        if crate::genesis::iii::enabled(crate::genesis::iii::SYNC) && latest <= flight_window::covered(floor, 0, waited) {
+            return None;
+        }
         // SAFETY: a plain query.
         let done = unsafe { self.fences[of].GetCompletedValue() };
         // A host wait covers a prefix of the other queue. Keep the

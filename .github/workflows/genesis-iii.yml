@@ -60,7 +60,7 @@ jobs:
           ./replay_tests.exe
           rustc --edition 2024 -O tools/genesis_iii_promotion.rs -o promotion.exe
           ./promotion.exe
-          cargo test --locked -p rez-gpu --features genesis-iii,command-trace --lib -- genesis::iii barriers:: list::thin:: descriptor:: texheap::
+          cargo test --locked -p rez-gpu --features genesis-iii,command-trace --lib -- genesis::iii genesis::planning barriers:: list::thin:: descriptor:: texheap:: mips::maintenance:: queue_tracks_each_shared_shader builds_share_an_end_barrier flight_window:: changed_watches_match spatial_watches_cover glass_prepass_defaults
       - name: Generate isolated shader sources
         env:
           VALIDATED: ${{ needs.shaders.outputs.digest }}
@@ -81,7 +81,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Half rounding test build failed' }
           ./genesis-half-test.exe
           if ($LASTEXITCODE) { throw 'Half rounding equivalence failed' }
-          cargo test --locked -p rez-shader --lib -- bitcode::opt bitcode::tails
+          cargo test --locked -p rez-shader --lib -- bitcode::opt bitcode::tails rdna2 nonuniform::
           if ($LASTEXITCODE) { throw 'Translator tests failed' }
           ./scripts/BUILD_AMD.ps1 -GenesisIII -CpuTarget x86-64-v3
           if ($LASTEXITCODE) { throw 'Engine build failed' }

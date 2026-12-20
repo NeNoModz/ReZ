@@ -12,7 +12,7 @@ Use full Git history for Alpha 2 shader generation. The local snapshot has synth
 
 ## Current work
 
-The eight requested areas have experimental changes. The follow-up adds boxed texture-layout lookup optimization, removes redundant fence watermark writes on cache hits, and extends the existing Wave32 trial across five of the ten pinned shaders. The [previous Windows run](https://github.com/NeNoModz/ReZ/actions/runs/50582495135) covers `301a83dd` only. Check the Windows Actions result for the precise revision before using an artifact.
+This pass starts from [69ad48a](https://github.com/NeNoModz/ReZ/commit/69ad48a2f9f8d364f0cbc66bb2547c84dec6474713515bbf4426cfa3f0ca4094). Its [Windows artifact](https://github.com/NeNoModz/ReZ/actions/runs/50590012888) is the previous checkpoint. Use the Actions run matching the new source commit for testing. All changes are experimental.
 
 ## Experimental scope and switches
 
@@ -20,17 +20,17 @@ Only the `genesis-iii` Cargo feature enables the combined CPU path. The existing
 
 | Name | Change and boundaries |
 | --- | --- |
-| descriptors | Per-thread last immutable shape match before hashing, power-of-two heap indexing and early rejection of disjoint resource watches. No mutable descriptor reuse. |
-| decode | Checked command word splitting and exact-arity typed decoding. Retains original handling of truncated arguments and the original abandoned-stream cleanup. |
-| parallel | Index only when both lists have at least 256 entries, their lengths are within 4× and the first eight entries differ somewhere. Otherwise use the original scan. Preserve stable priority, duplicate handling and submission slots. Uses the existing parallel translator and worker count. |
-| sync | Cache completed host fence values per destination queue under the original wait lock. A hit skips the D3D12 query and atomic write. Incomplete dependencies still enqueue GPU waits. The device removal sentinel is never cached. |
-| batch | Group up to 16 consecutive eligible global-only calls on folded direct-list preludes. Keep group order. Texture, FULL, NO_ACCESS, split and compute paths keep their original calls. |
+| descriptors | Per-thread last immutable shape match before hashing, power-of-two heap indexing and early rejection of disjoint resource watches. Merge sorted resource watches in their input allocation. No mutable descriptor reuse. |
+| decode | Checked command word splitting and exact-arity typed decoding. Store up to four barrier group headers inline. Retains original handling of truncated arguments and the original abandoned-stream cleanup. |
+| parallel | Claim the first job directly for an exact unfinished FIFO prefix. Index only when both lists have at least 256 entries, their lengths are within 4× and fewer than four of the first eight positions match. Otherwise use the original scan. Preserve stable priority, duplicate handling and submission slots. Uses the existing parallel translator and worker count. |
+| sync | Cache completed host fence values per destination queue under the original wait lock. A hit skips the D3D12 query and atomic write. Outside diagnostics, skip a flight completion query when the floor or queue wait already covers the latest signal. Incomplete dependencies still enqueue GPU waits. The device removal sentinel is never cached. |
+| batch | Group up to 16 consecutive eligible global-only calls on folded direct-list preludes. Keep group order. For 2–8 acceleration structure builds, scan inline result and scratch intervals to decide the same UAV barriers as the tree planner. Texture, FULL, NO_ACCESS, split and compute paths keep their original calls. |
 | barriers | Inherited small-batch in-place global planner from the replay branch. |
 | layout | Reverse search for covering transitions. Lists with boxed ranges are marked using the existing dirty flags and reuse mip, slice and plane coordinates once the search reaches its first box. Flat-only histories use the original reverse scan. Lists with one entry or fewer use the forward scan. |
-| memory | Cap the initial texture pool block by budget headroom, retaining an explicit REZ_TEX_BLOCK_MB override. The existing eviction, compaction and fence rules stay in force. |
-| cache | Split the shader container lookup into 16 independently locked shards keyed by the full hash. Keep translation identity and the existing compilation queue. |
+| memory | Cap the initial texture pool block by budget headroom, retaining an explicit REZ_TEX_BLOCK_MB override. Index sparse heap pages of 16–64 IDs by original rank before taking the handles lock. The existing eviction, compaction and fence rules stay in force. |
+| cache | Split the shader container lookup into 16 independently locked shards keyed by the full hash. Skip conflict scans for unstarted shader variants under the compilation queue lock. Keep full key comparisons for previously started variants. |
 
-The GPU experiment is separate. Ten pinned Wave32 compute shaders replace 78 explicit first-active-lane reads. The follow-up covers 48 single-use ballots in straight-line traversal blocks across five shaders. Each active compute lane contributes to the ballot, so the lowest set bit identifies the same lane as `WaveReadLaneFirst`, including in partial waves. Linux DXC and DXV check both versions before a Windows stage can accept the changed source digest. A separate Alpha 2 shader directory is needed for a shader A/B. Do not mix individual files across unknown revisions.
+The GPU experiment uses the AMD replacement directory shared by RDNA 2 and 3. Twenty pinned Wave32 compute shaders use direct wave counts at 50 sites. Seventeen use paired 32-bit shifts for 180 packed addresses. Three keep original address math because DXC added branches. The RX 6000 decal and indirect lighting descriptor policies still apply. Ten tiled Wave32 compute shaders replace 78 explicit first-active-lane reads. The follow-up covers 48 single-use ballots in straight-line traversal blocks across five shaders. Each active compute lane contributes to the ballot, so the lowest set bit identifies the same lane as `WaveReadLaneFirst`, including in partial waves. Linux DXC and DXV check both versions before a Windows stage can accept the changed source digest. A separate Alpha 2 shader directory is needed for a shader A/B. Do not mix individual files across unknown revisions.
 
 ## Reproduce
 
@@ -50,12 +50,12 @@ The Actions archive contains an engine and AMD shader overlay only. Extract the 
 
 ## Verification limits
 
-Local Windows-target Rust type checks use a scratch manifest without the native C++ build. The Linux shader trial used a disposable stage matching the pinned Alpha 2 shader inputs. All ten pairs passed local DXC/DXV with 58 fewer ballots, 58 fewer first-bit searches and 174 fewer SSA definitions than Alpha 2. Confirm the full-history workflow at the commit being tested. No result here proves GPU time, rendered equivalence, reduced memory use or FPS. The replay covers barrier decisions and layout queries, with draw and queue requests as inputs. It cannot prove the new submission grouping or worker timing. Validate those with real hardware before promotion.
+Local Windows-target Rust type checks use a scratch manifest without the native C++ build. The Linux shader trial used a disposable stage matching the pinned Alpha 2 shader inputs. The 20-pair DXC/DXV gate expects 108 fewer ballots, 58 fewer first-bit searches and 994 fewer SSA definitions than Alpha 2. Confirm the full-history workflow at the commit being tested. No result here proves GPU time, rendered equivalence, reduced memory use or FPS. The replay covers barrier decisions and layout queries, with draw and queue requests as inputs. It cannot prove the new submission grouping or worker timing. Validate those with real hardware before promotion.
 
 
 ## Worker selection benchmark
 
-Run `rustc --edition 2024 -O tools/genesis_iii_promotion.rs` and launch the resulting executable. This synthetic test times Arc queue selection and verifies ordering. It omits live worker contention. A local comparison at 16 shuffled jobs measured 190 ns for the original scan and 539 ns for the index. At 512 shuffled jobs it measured 33.7 versus 16.0 microseconds. FIFO favored scanning even at 2,048 jobs. The threshold is conservative and needs Windows game traces. The earlier 16-entry threshold in commit 7b60ea9f is superseded.
+Run `rustc --edition 2024 -O tools/genesis_iii_promotion.rs` and launch the resulting executable. This synthetic test times Arc queue selection and verifies ordering. It omits live worker contention. A local comparison at 16 shuffled jobs measured 190 ns for the original scan and 539 ns for the index. At 512 shuffled jobs it measured 33.7 versus 16.0 microseconds. FIFO favored scanning even at 2,048 jobs. The threshold is conservative and needs Windows game traces. The earlier 16-entry threshold in commit 7b60ea9f is superseded. With the new adaptive implementation, a local 512-job run measured 33.4 to 5.4 microseconds shuffled and 7.5 to 3.3 microseconds FIFO. Nearly ordered jobs showed a small regression in one run, from 7.98 to 8.18 microseconds. Check representative queue mixes before promotion.
 
 ## Boxed layout benchmark
 
