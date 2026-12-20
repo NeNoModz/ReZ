@@ -48,3 +48,30 @@ Allow roughly 2–5 days for a first experiment, 1–3 weeks for a playable alph
 Suggested staffing if available — Very High reasoning for architecture and integration, High for shader, ray-tracing, scheduling and independent review. Prioritize independent review of synchronization, reuse and memory lifetimes. Reasoning effort cannot guarantee correctness. Earlier bug percentages were subjective guesses with no measured basis. Use test evidence and hardware results for release decisions.
 
 **Next checkpoint** — attach the IV baseline captures, identify the most expensive GPU pass and implement one reversible change with an equivalence test. Record its commit, switch, test results, timing spread and rollback instructions here.
+
+## Plan for 8 to 10 AI workers
+
+Count the integration lead as worker 1. These roles describe the development team. Leave the renderer's runtime thread count unchanged. Use Very High reasoning for the lead and High for specialists where available.
+
+| Worker | Responsibility | First deliverable |
+| --- | --- | --- |
+| 1 | Architecture and integration | Pin IV, assign files, define switches and own shared manifests, CI and the integration branch. |
+| 2 | Shader compiler and RDNA | Select a hot shader from captures and compare one lowering change against IV with exact output tests. |
+| 3 | Ray tracing | Count acceleration structure rebuilds and test invalidation for moving geometry and reused addresses. |
+| 4 | Resource tracking and caches | Replay descriptor mutations, aliasing and cache invalidation before introducing reuse. |
+| 5 | Parallel command preparation | Reproduce the IV queue regressions and verify ordering, duplicate handling and timeout behavior. |
+| 6 | VRAM and streaming | Measure residency, eviction and transfer spikes on the driving route. Test safe lifetime boundaries. |
+| 7 | Synchronization and scheduling | Map queue dependencies and replay barrier and fence sequences before changing overlap. |
+| 8 | Independent review and validation | Maintain the IV comparison harness, reproduce failures and assess visual, performance and compatibility results. Keep production changes with their authors. |
+| 9 | Optional performance specialist | Take profiling and benchmark analysis from 8. Rank GPU passes, report run-to-run variance and separate native frames from generated frames. |
+| 10 | Optional compatibility specialist | Take RDNA 2, XeSS, FSR, frame generation and paired image checks from 8. Report unavailable hardware as untested. |
+
+**With eight**, worker 8 covers the full test matrix and the lead schedules one candidate at a time. **With nine**, worker 9 runs comparisons while 8 reviews correctness. **With ten**, worker 10 also checks compatibility while 8 concentrates on independent replay and failure analysis.
+
+### Execution order
+
+1. **Establish the baseline.** Worker 1 creates a branch per experiment from the same pinned IV revision. Workers 2–7 prepare isolated tests and counters while the validation team collects baseline results. Assign one editor per shared file. Route interface changes through 1.
+2. **Select the first alpha.** Rank opportunities by measured frame cost. Start with one reversible change. Other workers can continue testing on their branches. Without hardware captures, label results provisional and limit claims to the measured workload.
+3. **Review dependencies.** Workers 3 and 6 check memory lifetimes together. Workers 5 and 7 verify submission order and waits. Workers 2 and 4 verify shader cache keys. Worker 8 independently reviews each candidate before integration.
+4. **Integrate serially.** Worker 1 tests each switch off and on against IV, then tests interacting pairs and the combined build. Isolate any regression by reverting the last addition and repeating the failing case. Keep risky reuse and async scheduling disabled until independently validated.
+5. **Hand off evidence.** For every candidate record owner, commit, switch, test commands, CI link, hardware, captures, timing range, failures and rollback. Apply the acceptance criteria above. Extra workers can expand test coverage but cannot replace hardware runs.
