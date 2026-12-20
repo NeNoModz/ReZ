@@ -38,7 +38,7 @@ windows = { workspace = true, features = [
 cc = "1"
 
 [features]
-genesis-v = ["genesis-iv"]
+genesis-v = ["genesis-iv", "rez-shader/genesis-v"]
 genesis-iv = ["genesis-iii", "rez-shader/genesis-iv"]
 genesis-iii = ["genesis", "cpu-plan"]
 # Standalone Genesis renderer. Ordinary builds retain the original engine.

@@ -1,17 +1,29 @@
-# REZ Genesis V Alpha 2
+# REZ Genesis V Alpha 2.1
 
 Experimental RX 7800 XT overlay on the same Genesis IV installation used for Alpha 1. No hardware FPS gain has been verified. Keep the working launcher folder for rollback. Engine and GPU experiments default to off for the Genesis V layer. Genesis IV settings remain in effect.
+
+## Screen-probe trial
+
+The five exported containers matched their manifest hashes. The formerly anonymous compute pass is CS_ScreenProbes_ActivateRays_d60186e6_Wrapped (39f0e9aeb156a61c). It averaged 1.365 ms per frame in the profiled Genesis IV scene. No game shaders are checked into this branch.
+
+Run V_BASELINE.cmd and V_PROBE.cmd in separate launcher sessions, warming the same save and route each time. Use the same stock shadow file in both. V_PROBE enables only the probe option, V_NEW remains the two Alpha 2 experiments, and V_ALL includes probe. Keep REZ_SHADER_OPT unset. An existing replacement for 39f0e9aeb156a61c.compute.dxil would override the translator. Check that the probe run logged probe=true and compare the compute timing, native frame time, lighting in motion and frame spikes. V_BASELINE or a normal launch disables this trial.
+
+At translation time, identical 32-bit integer products in at least three places move to a shared dominating block. The pass is gated by program hash, Genesis V feature, Radeon path excluding RDNA 2 and RX 9000, reuse optimization and requested switch. The effective optimization mask is part of both translation and pipeline cache identities. Switching can require fresh warmup. The other four exported shaders were unchanged byte for byte.
+
+Offline Radeon translation used wave maximum 64, view limit 999999 and title limit 606782. Both versions of all five shaders passed DXV. The target remained Wave32 with 32 threads per group. DXIL changed from 104996 to 101976 bytes, SSA definitions from 10368 to 9803, and integer multiplies from 903 to 338. Use tools/genesis_v_probe_compare.py with two DXC dumpbin listings to compare expanded product expressions and control flow after contracting forwarding blocks. All 12705 normalized rows matched. The register-only subset changed from 866 to 301. Actual executed work may differ with branches, driver scheduling and register pressure. No hardware speedup is established.
+
+Other identified programs are shadow-mask generation (5cf00dc39042edaf), aligned matrix multiplication (f8425d3c03df62a0), a standard PBR pixel program (48e74d16cbfa45e3) and textured eight (b37565055f2f7d3b). Preserve their existing paths pending evidence.
 
 ## Quick test
 
 1. Close the game and launcher. Copy the working Genesis IV or Alpha 1 launcher folder. No game data needs copying.
-2. Extract the inner REZ-Genesis-V-Alpha-2.zip into the copy at versions/v2.4.0-complete.1 beside rez-engine.exe. Merge shader-replace-amd and retain its existing files. Confirm ReZ-Launcher.exe is two folders above the scripts.
+2. Extract the inner REZ-Genesis-V-Alpha-2.1.zip into the copy at versions/v2.4.0-complete.1 beside rez-engine.exe. Merge shader-replace-amd and retain its existing files. Confirm ReZ-Launcher.exe is two folders above the scripts.
 3. Run V_BASELINE.cmd and choose Play. Warm the same save and route. Record at least 90 seconds parked and 90 driving. Close the game and launcher. Repeat with V_NEW.cmd, then reverse order. These two runs isolate the Alpha 2 changes from the older shader, VRAM and build-flag trials. The scripts turn on REZ_CARD_TIMES and use the normal launcher.
-4. Check rez-genesis-v-alpha-2 and Genesis V alpha 2 requested in the log. Match graphics, resolution, XeSS or FSR settings, FG and route. Compare rendered FPS, long frames, structure timings, copy gaps, shadows, reflections, roads and memory use. Repeat without timing overhead before promoting. To roll back, close both and open your untouched launcher.
+4. Check rez-genesis-v-alpha-2.1 and Genesis V alpha 2 requested in the log. Match graphics, resolution, XeSS or FSR settings, FG and route. Compare rendered FPS, long frames, structure timings, copy gaps, shadows, reflections, roads and memory use. Repeat without timing overhead before promoting. To roll back, close both and open your untouched launcher.
 
 ## What changed
 
-REZ_GENESIS_V accepts comma-separated names. The script name after V_ corresponds to the lowercase option. V_BASELINE clears the variable. V_ALPHA1 runs the four earlier options in this engine. V_ALL includes all six. Existing environment overrides still apply.
+REZ_GENESIS_V accepts comma-separated names. The script name after V_ corresponds to the lowercase option. V_BASELINE clears the variable. V_ALPHA1 runs the four earlier options in this engine. V_ALL includes all seven. Existing environment overrides still apply.
 
 | Script | Scope | How to read the result |
 | --- | --- | --- |
@@ -23,7 +35,7 @@ REZ_GENESIS_V accepts comma-separated names. The script name after V_ correspond
 
 Close the game. Run ShaderTools/EXPORT_HOT_SHADERS.cmd from an extracted writable folder. It checks the launcher's saved cache, the default local cache and a sibling rez-cache. If needed, drag the correct rez-cache folder onto that CMD. It must contain pipelines/created-shaders.bin. The local ZIP contains up to five selected shaders and a manifest. Look for 39f0e9aeb156a61c.dxbc. Missing shader metadata is tolerated. No automatic upload occurs.
 
-The profiled engine logs the target's resource usage, memory access, stores, LDS meetings, replacement state and dispatch information when seen. The shader body is still needed to validate a source rewrite. The exporter only reads existing journals.
+The profiled engine logs the target's resource usage, memory access, stores, LDS meetings, replacement state and dispatch information when seen. The exporter only reads existing journals.
 
 ## Inherited Alpha 1 trials
 

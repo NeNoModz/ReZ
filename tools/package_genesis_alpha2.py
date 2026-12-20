@@ -42,7 +42,7 @@ def package(artifact, expected, output, genesis_v=None):
             raise ValueError("Invalid exporter")
         for name in ("EXPORT_HOT_SHADERS.cmd", "EXPORT_HOT_SHADERS.ps1", "README.txt"):
             files["ShaderTools/" + name] = (Path(__file__).parent / "hot-shader-export" / name).read_bytes()
-        for mode in ("baseline", "all", "copy", "cache", "shadow", "rt", "alpha1", "new", "copy2", "rt2"):
+        for mode in ("baseline", "all", "copy", "cache", "shadow", "rt", "alpha1", "new", "copy2", "rt2", "probe"):
             setting = "" if mode == "baseline" else mode
             lines = ["@echo off", "setlocal EnableExtensions DisableDelayedExpansion",
                      'cd /d "%~dp0" || exit /b 1',

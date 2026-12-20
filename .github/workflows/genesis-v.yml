@@ -1,4 +1,4 @@
-name: Genesis V Alpha 2 experimental
+name: Genesis V Alpha 2.1 experimental
 on:
   push:
     branches: [experimental/genesis-v-alpha-2]
@@ -93,12 +93,12 @@ jobs:
         shell: pwsh
         run: |
           Set-Location "$env:RUNNER_TEMP/alpha2"
-          $env:REZ_BUILD_ID = "rez-genesis-v-alpha-2-$env:GITHUB_SHA"
+          $env:REZ_BUILD_ID = "rez-genesis-v-alpha-2.1-$env:GITHUB_SHA"
           cl.exe /nologo /std:c++17 /EHsc /O2 tools/genesis_half_test.cpp /Fe:genesis-half-test.exe
           if ($LASTEXITCODE) { throw 'Half rounding test build failed' }
           ./genesis-half-test.exe
           if ($LASTEXITCODE) { throw 'Half rounding equivalence failed' }
-          cargo test --locked -p rez-shader --features genesis-iv --lib -- genesis_iv bitcode::opt bitcode::tails rdna2 nonuniform::
+          cargo test --locked -p rez-shader --features genesis-v --lib -- genesis_iv bitcode::opt bitcode::tails rdna2 nonuniform::
           if ($LASTEXITCODE) { throw 'Translator tests failed' }
           ./scripts/BUILD_AMD.ps1 -GenesisV -CpuTarget x86-64-v3
           if ($LASTEXITCODE) { throw 'Engine build failed' }
@@ -141,13 +141,13 @@ jobs:
             if ($file.Length -lt 32) { throw "Invalid shader $name" }
           }
           Write-Output "Verified engine SHA-256 and 76 shader paths"
-          python tools/package_genesis_alpha2.py --genesis-v genesis-v "$out" alpha2-expected.txt "$env:RUNNER_TEMP/REZ-Genesis-V-Alpha-2.zip"
+          python tools/package_genesis_alpha2.py --genesis-v genesis-v "$out" alpha2-expected.txt "$env:RUNNER_TEMP/REZ-Genesis-V-Alpha-2.1.zip"
           if ($LASTEXITCODE) { throw 'Test archive verification failed' }
       - name: Upload side-by-side test archive
         uses: actions/upload-artifact@v4
         with:
-          name: REZ-Genesis-V-Alpha-2
-          path: ${{ runner.temp }}/REZ-Genesis-V-Alpha-2.zip
+          name: REZ-Genesis-V-Alpha-2.1
+          path: ${{ runner.temp }}/REZ-Genesis-V-Alpha-2.1.zip
           if-no-files-found: error
           retention-days: 14
           compression-level: 0

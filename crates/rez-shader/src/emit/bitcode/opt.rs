@@ -764,6 +764,54 @@ impl Module {
             crate::emit::by_hash::current_hash(),
         );
         self.optimise_with_branches(passes, branches);
+        #[cfg(feature = "genesis-v")]
+        if crate::emit::by_hash::current_hash() == 0x39f0_e9ae_b156_a61c
+            && crate::emit::host_is_amd()
+            && crate::emit::shader_opt() & crate::emit::PROBE_BIT != 0
+        {
+            for _ in 0..3 {
+                if !self.share_probe_products() { break; }
+            }
+        }
+    }
+
+    // Screen-probe address generation repeats identical wrapping 32-bit
+    // products across branches. Only share pure integer multiplies. Both
+    // SSA operands dominate all occurrences and therefore their common
+    // dominator. Append after its definitions, before the terminator.
+    #[cfg(feature = "genesis-v")]
+    fn share_probe_products(&mut self) -> bool {
+        if self.blocks.is_empty() { return false; }
+        let tree = self.dominator_tree();
+        let int = self.int(32);
+        let mut groups = BTreeMap::<(V, V), Vec<(usize, u32)>>::new();
+        for &b in &tree.order {
+            for &id in &self.blocks[b].body {
+                let inst = &self.insts[id as usize];
+                if inst.ty == int && let Op::Bin(Bin::Mul, a @ V::Inst(_), bval @ V::Inst(_)) = inst.op {
+                    groups.entry((a.min(bval),a.max(bval))).or_default().push((b,id));
+                }
+            }
+        }
+        let mut repl = vec![None; self.insts.len()];
+        let mut moved = vec![false; self.insts.len()];
+        let mut place = Vec::new();
+        for (_, uses) in groups {
+            if uses.len() < 3 { continue; }
+            let (first, keep) = uses[0];
+            let dest = uses.iter().fold(first, |at,&(b,_)| tree.common(at,b));
+            if uses.iter().any(|&(b,_)| b == dest) { continue; }
+            for &(_,id) in &uses {
+                moved[id as usize] = true;
+                if id != keep { repl[id as usize] = Some(V::Inst(keep)); }
+            }
+            place.push((dest,keep));
+        }
+        if place.is_empty() { return false; }
+        for block in &mut self.blocks { block.body.retain(|&i| !moved[i as usize]); }
+        for (b,id) in place { self.blocks[b].body.push(id); }
+        self.rewrite_values(&repl);
+        true
     }
 
     // Each population count is in 0..=32. Their sum cannot wrap and is
@@ -8578,6 +8626,42 @@ impl Module {
 mod tests {
     use super::*;
     use crate::emit::shader::Shader;
+
+    #[cfg(feature = "genesis-v")]
+    #[test]
+    fn screen_probe_shares_only_equal_integer_products() {
+        let mut m = Module::default();
+        let entry = m.new_block();
+        let other = m.new_block();
+        let paths = [m.new_block(), m.new_block(), m.new_block()];
+        let ty = m.int(32);
+        let ptr = m.global("input", ty, 3);
+        let x = m.load(entry, ptr);
+        let one = m.i32(1);
+        let y = m.bin(entry, Bin::Add, x, one);
+        let z = m.bin(entry, Bin::Sub, x, one);
+        let first = m.cmp(entry, pred::NE, x, one);
+        let second = m.cmp(entry, pred::NE, y, one);
+        m.terminate(entry, Term::CondBr(first, paths[0], other));
+        m.terminate(other, Term::CondBr(second, paths[1], paths[2]));
+        let mut sums = Vec::new();
+        for (i, b) in paths.into_iter().enumerate() {
+            let (a, d) = if i == 1 { (y,x) } else { (x,y) };
+            let product = m.bin(b, Bin::Mul, a, d);
+            let distinct = m.bin(b, Bin::Mul, x, if i == 0 { x } else { z });
+            sums.push(m.bin(b, Bin::Add, product, distinct));
+            m.terminate(b, Term::Ret);
+        }
+        let cases = [0, 1, 7, 65535, 65536, 0x80000000, u32::MAX];
+        let before = sums.iter().map(|&s| cases.map(|v| eval_integer(&m, s, v))).collect::<Vec<_>>();
+        assert!(m.share_probe_products());
+        assert!(!m.share_probe_products());
+        assert_eq!(m.blocks[entry].body.iter().filter(|&&i| matches!(m.insts[i as usize].op, Op::Bin(Bin::Mul, ..))).count(), 1);
+        for (i, b) in paths.into_iter().enumerate() {
+            assert_eq!(m.blocks[b].body.len(), 2);
+            assert_eq!(before[i], cases.map(|v| eval_integer(&m, sums[i], v)));
+        }
+    }
 
     fn instruction(m: &Module, v: V) -> &Op {
         let V::Inst(i) = v else {
