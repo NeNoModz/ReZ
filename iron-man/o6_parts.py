@@ -76,8 +76,31 @@ def stage(glb, template, output):
     return report
 
 
+def link_materials(geometry, textures):
+    """Match by source identity AND index. Never guess native shader assignments."""
+    require(geometry['source_glb_sha256'] == textures['source_glb_sha256'], 'Different source assets')
+    materials = textures['materials']
+    by_index = {m['index']: m for m in materials}
+    require(len(by_index) == len(materials) == len(geometry['parts']) > 0, 'Bad material table')
+    links = []
+    for part in geometry['parts']:
+        m = by_index.pop(part['index'], None)
+        require(m is not None and m['name'] == part['material'], 'Wrong material identity')
+        links.append(dict(index=part['index'], name=m['name'], albedo=m['roles']['albedo']['file'],
+                          geometry_count=len(part['geometries']), triangles=part['triangles']))
+    return dict(installable=False, source_glb_sha256=geometry['source_glb_sha256'], bindings=links)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('glb', 'template', 'output'):
         parser.add_argument(name, type=Path)
-    stage(**vars(parser.parse_args()))
+    parser.add_argument('--textures', type=Path, help='Directory from o6_textures.py')
+    args = parser.parse_args()
+    geometry = stage(args.glb, args.template, args.output)
+    if args.textures:
+        from o6_textures import validate
+        textures = json.loads((args.textures/'texture-manifest.json').read_text(encoding='utf8'))
+        links = link_materials(geometry, textures)
+        validate(args.textures, textures)
+        (args.output/'bindings.json').write_text(json.dumps(links, indent=2), encoding='utf8')
