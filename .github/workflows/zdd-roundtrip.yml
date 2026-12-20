@@ -40,7 +40,7 @@ jobs:
           RS
           sed -i '/^mod tests {$/r test.txt' core/src/write.rs
           cargo test --locked -p vicerpf-core rez85_split_roundtrip
-          find target/debug/deps -type f -name 'vicerpf_core-*' -executable -exec cp {} roundtrip \;
+          find target/debug -type f -name 'vicerpf_core-*' -executable -exec cp {} roundtrip \;
           ./roundtrip --list | grep rez85_private_fixture
       - uses: actions/upload-artifact@v4
         with:
