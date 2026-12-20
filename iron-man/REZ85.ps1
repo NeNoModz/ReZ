@@ -20,6 +20,11 @@ Expand-Archive -LiteralPath $archive -DestinationPath $cache
 $tools = @(Get-ChildItem -LiteralPath $cache -Recurse -File -Filter vicerpf.exe)
 if ($tools.Count -ne 1) { throw 'Pinned archive does not contain one vicerpf.exe.' }
 $tool = $tools[0].FullName
+$writer = Join-Path $PSScriptRoot 'REZ-ZDD-Writer.exe'
+if(!(Test-Path -LiteralPath $writer -PathType Leaf)){throw 'Missing REZ-ZDD-Writer.exe. Extract the complete fix over Alpha 2.'}
+if((Get-FileHash -LiteralPath $writer -Algorithm SHA256).Hash -ne 'a3cf7d886b9361bb376e843fd910398e471a54500c2184c975f29f86a24a801f'){throw 'Writer hash mismatch.'}
+Write-Host 'ReZ Mark 85 Alpha 2.1 | explicit RSC8 virtual and physical sizes'
+
 
 function Prepare-Names {
     $packed = Join-Path $PSScriptRoot 'vicerpf-names-v0.6.0.tsv.gz'
@@ -143,7 +148,9 @@ function Get-SuitTargets {
     }
 }
 function Run-Rpf {
-    & $tool mod @args
+    $program = $tool
+    if($args[0] -in @('check','install','uninstall')){ $program = $writer }
+    & $program mod @args
     if ($LASTEXITCODE) {throw "vicerpf failed during $($args[0]). See output above."}
 }
 $src=Join-Path $PSScriptRoot 'Suit'
@@ -180,6 +187,9 @@ try {
         Write-Host 'Mark 85 disabled. Backup retained.'
         return
     }
+    if(!(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'payload.sha256')) -or !(Test-Path -LiteralPath $src)){
+        throw 'Extract the fix inside the original Alpha 2 folder beside Suit, not in a subfolder.'
+    }
     foreach($line in Get-Content (Join-Path $PSScriptRoot 'payload.sha256')){
         $hash,$rel=$line -split '  ',2
         if((Digest (Join-Path $PSScriptRoot $rel)) -ne $hash){throw "Changed file $rel"}
@@ -206,6 +216,7 @@ try {
         }
         if(!$ok){throw "No verified original for $($t.Name). No mod installed."}
     }
+    Write-Host 'Checking all 22 wrapped dictionaries with the ReZ writer. The game is unchanged.'
     Run-Rpf check $GameDirectory $stage
     Write-Host 'Archive check passed. This does not prove the outfit appears.'
     if($Mode -eq 'Check'){return}
@@ -234,6 +245,14 @@ try {
     Digest (Join-Path $mods 'vicerpf_mods.dll') | Set-Content (Join-Path $backup 'loader.sha')
     Run-Rpf install $GameDirectory $stage --mods $mods
     Set-Content (Join-Path $backup 'installed') 'REZ85'
+    # Verify the actual rebuilt archive before making the gameplay menu active.
+    $rebuilt=Join-Path (Join-Path $mods 'rpf') $relative
+    foreach($part in Get-ChildItem -LiteralPath $targetDir -Filter '*.zdd' -File){
+        $out=Join-Path $cache ('readback-'+$part.Name)
+        Read-Resource (Join-Path $rebuilt $part.Name) $out
+        if((Digest $part.FullName) -ne (Digest $out)){throw "Rebuilt file differs for $($part.Name). Use Disable."}
+    }
+    Write-Host 'Rebuilt archive readback passed for all 22 parts.'
     [IO.File]::Copy($patch,$store,$true)
     [IO.File]::Copy($patch,$live,$true)
     Write-Host 'Installed. Keep ReZ Menu selected. Press F2 in free roam.'
