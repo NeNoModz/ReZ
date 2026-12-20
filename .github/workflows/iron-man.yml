@@ -20,7 +20,7 @@ jobs:
           SOURCE_TOKEN: ${{ github.token }}
         run: |
           import os, pathlib, urllib.request
-          files=['iron-man/mk46_core.h','iron-man/check_core.cpp','iron-man/inspect_suit.py','iron-man/test_inspect_suit.py','iron-man/game_rig.py','iron-man/test_game_rig.py','iron-man/check_prepared.py','iron-man/check_blender_asset.py','iron-man/prepare_mk85.py','iron-man/bind_mk85.py','iron-man/check_native_fit.py','iron-man/EXPORT_GAME_REFERENCES.ps1','iron-man/EXPORT_GAME_REFERENCES.cmd','iron-man/REFERENCE_EXPORT_README.txt','iron-man/OPENSIX_FORMAT_REFERENCE_LICENSE.txt','iron-man/verify_native_upstream.py','iron-man/native_donor_vertices.py','iron-man/test_native_donor_vertices.py','iron-man/native_skin_palette.py','iron-man/test_native_skin_palette.py','iron-man/test_native_packed.py','iron-man/stage_native_materials.py','iron-man/test_stage_native_materials.py','iron-man/native_import.py','iron-man/native_mesh.py','iron-man/native_readback.py','iron-man/native_resource.py','iron-man/native_vertices.py','iron-man/test_native_import.py','iron-man/test_native_mesh.py','iron-man/test_native_readback.py','iron-man/test_native_resource.py','iron-man/test_native_vertices.py','iron-man/upstream-reader/Cargo.toml','iron-man/upstream-reader/main.rs','iron-man/upstream-reader/prepare_source.py','iron-man/upstream-reader/UPSTREAM_LICENSE.txt']
+          files=['iron-man/EXPORT_SUIT_PARTS.cmd','iron-man/SUIT_PARTS.txt','iron-man/UPSTREAM_NAMES_LICENSE.txt','iron-man/o6_parts.py','iron-man/o6_textures.py','iron-man/test_o6_textures.py','iron-man/mk46_core.h','iron-man/check_core.cpp','iron-man/inspect_suit.py','iron-man/test_inspect_suit.py','iron-man/game_rig.py','iron-man/test_game_rig.py','iron-man/check_prepared.py','iron-man/check_blender_asset.py','iron-man/prepare_mk85.py','iron-man/bind_mk85.py','iron-man/check_native_fit.py','iron-man/EXPORT_GAME_REFERENCES.ps1','iron-man/EXPORT_GAME_REFERENCES.cmd','iron-man/REFERENCE_EXPORT_README.txt','iron-man/OPENSIX_FORMAT_REFERENCE_LICENSE.txt','iron-man/verify_native_upstream.py','iron-man/native_donor_vertices.py','iron-man/test_native_donor_vertices.py','iron-man/native_skin_palette.py','iron-man/test_native_skin_palette.py','iron-man/test_native_packed.py','iron-man/stage_native_materials.py','iron-man/test_stage_native_materials.py','iron-man/native_import.py','iron-man/native_mesh.py','iron-man/native_readback.py','iron-man/native_resource.py','iron-man/native_vertices.py','iron-man/test_native_import.py','iron-man/test_native_mesh.py','iron-man/test_native_readback.py','iron-man/test_native_resource.py','iron-man/test_native_vertices.py','iron-man/upstream-reader/Cargo.toml','iron-man/upstream-reader/main.rs','iron-man/upstream-reader/prepare_source.py','iron-man/upstream-reader/UPSTREAM_LICENSE.txt']
           for name in files:
               path=pathlib.Path(name)
               path.parent.mkdir(parents=True, exist_ok=True)
@@ -29,6 +29,7 @@ jobs:
               path.write_bytes(urllib.request.urlopen(request,timeout=30).read())
       - name: Check model intake and native skeleton validation
         run: |
+          python -m pip install numpy pillow
           python -m unittest discover -s iron-man -p "test_*.py" -v
           python -m py_compile iron-man/native_import.py iron-man/verify_native_upstream.py iron-man/game_rig.py iron-man/prepare_mk85.py iron-man/check_prepared.py iron-man/check_blender_asset.py iron-man/bind_mk85.py iron-man/check_native_fit.py
       - name: Check Windows PowerShell 5 reference reader bootstrap
@@ -53,6 +54,16 @@ jobs:
           if(!(Get-Content (Join-Path $dir 'bad-archive.txt') -Raw).Contains('checksum mismatch')){throw 'Wrong corrupt-archive error'}
           Write-Output 'CORRUPTED_REFERENCE_ARCHIVE_REJECTED'
           $global:LASTEXITCODE=0
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: REZ-Mark85-Part-Exporter
+          if-no-files-found: error
+          path: |
+            iron-man/EXPORT_GAME_REFERENCES.ps1
+            iron-man/EXPORT_SUIT_PARTS.cmd
+            iron-man/SUIT_PARTS.txt
+            iron-man/UPSTREAM_NAMES_LICENSE.txt
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
         with:
