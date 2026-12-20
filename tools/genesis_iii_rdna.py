@@ -27,10 +27,26 @@ LEADER = re.compile(
     r"    uint (_\d+) = firstbitlow\(\1\.x\);\n"
     r"(?=    uint _\d+ = WaveReadLaneAt\(_\d+, \2\);)", re.M)
 
+# Additional one-use leader ballots in traversal. Only allow the reviewed
+# integer address calculations between the ballot and the same-block read.
+TRAVERSAL_READS = {
+    "1250dc0656b3c091": 12, "693d1d787d4a22eb": 6, "7ec122fc9eedf367": 6,
+    "fb515ca95d694c18": 12, "ffd9788ba9fec033": 12,
+}
+TRAVERSAL = re.compile(
+    r"^( +)uint4 (?P<mask>_\d+) = WaveActiveBallot\(true\);\n"
+    r"(?P<keep>(?:\1uint _\d+ = 516u \| _\d+;\n"
+    r"(?:\1uint _\d+ = _\d+ & 65535u;\n"
+    r"\1uint64_t _\d+ = \(uint64_t\(_\d+\) \| \(uint64_t\(_\d+\) << 32ull\)\) >> 8ull;\n"
+    r"\1uint _\d+ = uint\(_\d+\);\n"
+    r"\1uint _\d+ = uint\(_\d+ >> 32ull\);\n)?)?"
+    r"\1uint _\d+ = )WaveReadLaneAt\((?P<value>_\d+), firstbitlow\((?P=mask)\.x\)\);$", re.M)
+
 
 def rewrite(source):
-    # In Wave32, ballot(true).x contains every active lane. Its least set
-    # bit names the same lane as ReadLaneFirst, including in a partial wave.
+    # These are Wave32 compute shaders without pixel helper lanes. Every
+    # executing lane contributes its own bit to ballot(true).x, so firstbitlow
+    # never sees zero and selects ReadLaneFirst's lane even in partial waves.
     # The three reads precede the next branch and share the same active set.
     match = LEADER.search(source)
     if not match or source.count("[WaveSize(32)]") != 1 or "AMD_VARIANT" in source:
@@ -41,7 +57,10 @@ def rewrite(source):
     reads = rf"WaveReadLaneAt\((_[0-9]+), {index}\)"
     updated, count = re.subn(reads, r"WaveReadLaneFirst(\1)", block)
     result = source[:match.start()] + updated + source[end:]
-    if count != 3 or re.search(rf"\b({ballot}|{index})\b", result):
+    masks = [m["mask"] for m in TRAVERSAL.finditer(result)]
+    result = TRAVERSAL.sub(r"\g<keep>WaveReadLaneFirst(\g<value>);", result)
+    removed = "|".join([ballot, index, *masks])
+    if count != 3 or "WaveActiveBallot(true)" in result or re.search(rf"\b({removed})\b", result):
         raise ValueError("Unexpected first-lane uses")
     return result
 
@@ -84,6 +103,17 @@ def measure(args, directory, path, source):
     return ops, len(re.findall(r"^  %\d+ = ", ir, re.M))
 
 
+def check_delta(path, before, after, old, new):
+    extra = TRAVERSAL_READS.get(path.name.split(".")[0], 0)
+    ballots, reads = 1 + extra, 3 + extra
+    delta = {key: before[key] - after[key] for key in before.keys() | after.keys()
+             if before[key] != after[key]}
+    # Each removed ballot also eliminates its .x extraction and firstbitlow.
+    if delta != {"waveActiveBallot": ballots, "firstbitlow": ballots, "unaryBits.i32": ballots,
+                 "waveReadLaneAt.i32": reads, "waveReadLaneFirst.i32": -reads} or old - new != 3 * ballots:
+        raise ValueError(f"Unexpected DXIL change in {path.name}: {delta}, SSA {old} -> {new}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("stage", type=Path)
@@ -100,11 +130,7 @@ def main():
             updates[path] = rewrite(source)
             before, old = measure(args, Path(tmp), path, source)
             after, new = measure(args, Path(tmp), path, updates[path])
-            before.subtract(after)
-            delta = {key: n for key, n in before.items() if n}
-            if delta != {"waveActiveBallot": 1, "firstbitlow": 1, "unaryBits.i32": 1,
-                         "waveReadLaneAt.i32": 3, "waveReadLaneFirst.i32": -3} or new >= old:
-                raise ValueError(f"Unexpected DXIL change in {path.name}: {delta}, SSA {old} -> {new}")
+            check_delta(path, before, after, old, new)
             total += old - new
             print(f"{path.name} SSA {old} -> {new}")
     if args.apply:

@@ -20,6 +20,8 @@ jobs:
           git checkout --detach "$GITHUB_SHA"
           python3 tools/check_baseline.py
           python3 tools/genesis_alpha2.py prepare "$RUNNER_TEMP/trial"
+      - name: Test the Wave32 rewrite guards
+        run: python3 -B -m unittest discover -s tools -p test_genesis_iii_rdna.py
       - name: Compile and validate both sides with pinned DXC and DXV
         id: validate
         run: |

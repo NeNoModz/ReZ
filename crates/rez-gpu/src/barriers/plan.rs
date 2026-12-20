@@ -46,9 +46,14 @@ pub(crate) fn subresource_in_range(shape: [u32; 3], sub: [u32; 6], subresource: 
     if sub[1] == 0 {
         return sub[0] == u32::MAX || sub[0] == subresource;
     }
-    let mip = subresource % mips;
-    let slice = (subresource / mips) % slices;
-    let plane = subresource / (mips * slices);
+    box_contains(sub, subresource_coords(mips, slices, subresource))
+}
+
+fn subresource_coords(mips: u32, slices: u32, subresource: u32) -> [u32; 3] {
+    [subresource % mips, (subresource / mips) % slices, subresource / (mips * slices)]
+}
+
+fn box_contains(sub: [u32; 6], [mip, slice, plane]: [u32; 3]) -> bool {
     mip >= sub[0]
         && mip < sub[0].saturating_add(sub[1])
         && slice >= sub[2]
@@ -393,4 +398,45 @@ pub(crate) fn newest_layout(
             })
             .unwrap_or(initial),
     )
+}
+
+#[allow(dead_code)]
+pub(crate) fn newest_boxed_layout(
+    shape: [u32; 3],
+    initial: u32,
+    entries: impl DoubleEndedIterator<Item = ([u32; 6], u32)>,
+    subresource: u32,
+) -> Option<u32> {
+    let [mips, slices, planes] = shape;
+    let total = mips.checked_mul(slices)?.checked_mul(planes)?;
+    if subresource >= total {
+        return None;
+    }
+    let mut entries = entries.rev();
+    // The initial scan needs only flattened indices. Once it reaches a box,
+    // use the same coordinates for all remaining boxes.
+    for (range, layout) in entries.by_ref() {
+        if range[1] != 0 {
+            let coords = subresource_coords(mips, slices, subresource);
+            if box_contains(range, coords) {
+                return Some(layout);
+            }
+            return Some(
+                entries
+                    .find_map(|(range, layout)| {
+                        let covered = if range[1] == 0 {
+                            range[0] == u32::MAX || range[0] == subresource
+                        } else {
+                            box_contains(range, coords)
+                        };
+                        covered.then_some(layout)
+                    })
+                    .unwrap_or(initial),
+            );
+        }
+        if range[0] == u32::MAX || range[0] == subresource {
+            return Some(layout);
+        }
+    }
+    Some(initial)
 }

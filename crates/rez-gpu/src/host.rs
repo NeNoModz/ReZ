@@ -2680,6 +2680,8 @@ const DIRTY_SCRATCH: u16 = 1 << 10;
 const DIRTY_CARD_FILLS: u16 = 1 << 11;
 const DIRTY_CARD_DECLARED: u16 = 1 << 12;
 const DIRTY_CARD_CLOSED: u16 = 1 << 13;
+#[cfg(feature = "genesis-iii")]
+const DIRTY_BOXED_ENTRIES: u16 = 1 << 14;
 
 /// A mask can add a second field to one already marked by this recording.
 /// Only skip the atomic update when *all* the requested fields are dirty.
@@ -10720,11 +10722,12 @@ impl Host {
         #[cfg(feature = "genesis-iii")]
         let done = if crate::genesis::iii::enabled(crate::genesis::iii::SYNC) {
             let cell = &self.observed_other[queue];
-            let mut known = cell.load(Ordering::Relaxed);
-            let done = crate::genesis::iii::completed(&mut known, value, read);
-            if known >= value { cell.store(known, Ordering::Relaxed); }
-            done
-        } else { read() >= value };
+            crate::genesis::iii::completed(cell.load(Ordering::Relaxed), value, read, |v| {
+                cell.store(v, Ordering::Relaxed)
+            })
+        } else {
+            read() >= value
+        };
         #[cfg(not(feature = "genesis-iii"))]
         let done = read() >= value;
         if done { return false; }
@@ -13082,7 +13085,10 @@ impl HostList {
     /// texture for the order between the host queues ([`Touch`]), as
     /// written where the entry says so.
     pub(crate) fn stated(&self, copy: &std::sync::Arc<crate::resource::HostTexture>, sub: [u32; 6], layout: u32, written: bool) {
-        self.mark_dirty(DIRTY_NAMED | DIRTY_ENTRIES);
+        let dirty = DIRTY_NAMED | DIRTY_ENTRIES;
+        #[cfg(feature = "genesis-iii")]
+        let dirty = if sub[1] != 0 { dirty | DIRTY_BOXED_ENTRIES } else { dirty };
+        self.mark_dirty(dirty);
         {
             let mut named = self.named.lock().unwrap_or_else(|e| e.into_inner());
             named.entry(std::sync::Arc::as_ptr(copy) as usize).or_insert_with(|| Named::of(copy)).write |= written;
@@ -13146,9 +13152,15 @@ impl HostList {
         let relevant = entries.iter().filter_map(|(held, sub, stated)| {
             std::sync::Arc::ptr_eq(held, copy).then_some((*sub, *stated))
         });
+        #[cfg(all(feature = "cpu-layout", feature = "genesis-iii"))]
+        let boxed = self.has_dirty(DIRTY_BOXED_ENTRIES);
+        #[cfg(all(feature = "cpu-layout", not(feature = "genesis-iii")))]
+        let boxed = false;
         #[cfg(feature = "cpu-layout")]
         let result = if cfg!(feature = "genesis-iii") && (!crate::genesis::iii::enabled(crate::genesis::iii::LAYOUT) || entries.len() <= 1) {
             crate::barriers::resolve_subresource_layout(shape, initial, relevant, subresource)
+        } else if boxed {
+            crate::barriers::newest_boxed_layout(shape, initial, relevant, subresource)
         } else {
             crate::barriers::newest_layout(shape, initial, relevant, subresource)
         };

@@ -55,6 +55,8 @@ The four columns show Alpha 2, `cpu-barriers`, `cpu-layout` and `cpu-plan` (both
 
 Use `--stress` to check one-transition lists, newest and oldest hits, full misses and duplicate pairs with merging off and on. The one-transition case has shown slowdowns in local runs. Treat tiny timing differences cautiously. Keep layout lookup independently selectable and check real history lengths before promotion.
 
+On the Genesis III branch, the replay follows the runtime cutoff that keeps one-entry histories on the forward scan. It exercises both the original flat-history reverse scan and the range-aware scan. The extra `--stress` cases cover an oldest hit and a miss with boxed ranges. See [Genesis III handoff](GENESIS_III_HANDOFF.md) for results.
+
 ## Promotion criteria
 
 Keep the candidate opt-in pending representative driving and stationary traces. Check trace coverage and exact results before comparing costs. For a hardware A/B, build both engines from the same Alpha 2 tree with the same AMD compiler settings, enabling only `rez-gpu/genesis` for the reference and adding `cpu-barriers`, `cpu-layout` or `cpu-plan` for each candidate. Omit `command-trace` from both. Compare warmed native frame times, slow frames, streaming, shadows and image quality on the same route with the same XeSS or FSR settings. Keep Alpha 2 as the fallback if the gain is absent or any regression appears.

@@ -55,15 +55,22 @@ pub(crate) fn index(offset: u64, step: u32, count: u32) -> Option<u32> {
     (n < u64::from(count)).then_some(n as u32)
 }
 
-// Avoid issuing a second completion query for an already observed value.
-// D3D12 reports MAX on removal. Never turn it into a permanent watermark.
-pub(crate) fn completed(known: &mut u64, wanted: u64, read: impl FnOnce() -> u64) -> bool {
-    if *known >= wanted {
+// A hit needs neither a fence query nor a write to the shared watermark.
+// The caller serializes publication with the destination queue's wait lock.
+#[inline]
+pub(crate) fn completed(
+    known: u64,
+    wanted: u64,
+    read: impl FnOnce() -> u64,
+    publish: impl FnOnce(u64),
+) -> bool {
+    if known >= wanted {
         return true;
     }
     let value = read();
-    if value != u64::MAX {
-        *known = (*known).max(value);
+    // Only publish a completed dependency. D3D12 reports MAX on removal.
+    if value >= wanted && value != u64::MAX {
+        publish(value);
     }
     value >= wanted
 }
@@ -173,10 +180,24 @@ mod tests {
     #[test]
     fn fence_progress() {
         let mut seen = 0;
-        assert!(completed(&mut seen, 2, || 5));
-        assert!(completed(&mut seen, 4, || panic!()));
-        assert!(!completed(&mut seen, 7, || 6));
-        assert!(completed(&mut seen, 8, || u64::MAX));
+        assert!(completed(seen, 2, || 5, |v| seen = v));
+        assert_eq!(seen, 5);
+        for wanted in [4, 5] {
+            assert!(completed(
+                seen,
+                wanted,
+                || panic!("read on hit"),
+                |_| panic!("store on hit")
+            ));
+        }
+        assert!(!completed(seen, 7, || 6, |_| panic!("incomplete")));
+        assert!(completed(
+            seen,
+            8,
+            || u64::MAX,
+            |_| panic!("device removed")
+        ));
+        assert!(completed(seen, 6, || 6, |v| seen = v));
         assert_eq!(seen, 6);
     }
     #[test]

@@ -141,32 +141,41 @@ fn parse(text: &str) -> Result<Vec<Event>, String> {
 
 type Entry = (u64, [u32; 6], u32);
 #[derive(Default)]
+struct History {
+    entries: Vec<Entry>,
+    boxed: bool,
+}
+#[derive(Default)]
 struct Scratch {
-    history: HashMap<u64, Vec<Entry>>,
+    history: HashMap<u64, History>,
     kept: Vec<Global>,
 }
 // No sorting by list or resource. A lookup may see only the recording prefix.
 // Keep unrelated resources in each history to exercise the actual filtering.
 fn run<const MODE: u8, const CHECK: bool>(events: &[Event], s: &mut Scratch) -> Result<(), String> {
-    for entries in s.history.values_mut() {
-        entries.clear();
+    for history in s.history.values_mut() {
+        history.entries.clear();
+        history.boxed = false;
     }
     for (i, event) in events.iter().enumerate() {
         match event {
             &Transition(l, r, range, layout, _) => {
-                s.history.entry(l).or_default().push((r, range, layout))
+                let history = s.history.entry(l).or_default();
+                history.entries.push((r, range, layout));
+                history.boxed |= range[1] != 0;
             }
             &Lookup(l, r, shape, initial, index, want) => {
-                let entries = s
-                    .history
-                    .get(&l)
-                    .map_or(&[][..], Vec::as_slice)
+                let history = s.history.get(&l);
+                let all = history.map_or(&[][..], |h| h.entries.as_slice());
+                let entries = all
                     .iter()
                     .filter_map(|&(key, range, state)| (key == r).then_some((range, state)));
-                let out = if MODE & 2 != 0 {
-                    newest_layout(shape, initial, entries, index)
-                } else {
+                let out = if MODE & 2 == 0 || all.len() <= 1 {
                     resolve_subresource_layout(shape, initial, entries, index)
+                } else if history.is_some_and(|h| h.boxed) {
+                    newest_boxed_layout(shape, initial, entries, index)
+                } else {
+                    newest_layout(shape, initial, entries, index)
                 };
                 if CHECK && out != want {
                     return Err(format!(
@@ -334,6 +343,21 @@ fn stress() -> Result<(), String> {
                 ));
             }
             events.push(Execute(1, vec![list]));
+        }
+        println!("synthetic layout: {name}");
+        verify(&events)?;
+        bench(&events);
+    }
+    for (name, index, expected) in [("oldest boxed hit", 0, 0), ("boxed miss", 384, 256)] {
+        let mut events = Vec::new();
+        for list in 1..=64 {
+            for j in 0..128 {
+                let range = [j % 8, 1, j / 8, 1, 0, 2];
+                events.push(Transition(list, 1, range, j, true));
+            }
+            for _ in 0..128 {
+                events.push(Lookup(list, 1, [8, 32, 2], 256, index, Some(expected)));
+            }
         }
         println!("synthetic layout: {name}");
         verify(&events)?;
@@ -512,7 +536,26 @@ mod tests {
                 let index = next(total + 1);
                 assert_eq!(
                     resolve_subresource_layout(shape, 17, history.iter().copied(), index),
-                    newest_layout(shape, 17, history.iter().copied(), index)
+                    newest_boxed_layout(shape, 17, history.iter().copied(), index)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn newest_layout_reuses_coordinates_across_boxed_ranges() {
+        let history = [
+            ([u32::MAX, 0, 0, 0, 0, 0], 1),
+            ([0, u32::MAX, 0, u32::MAX, 0, u32::MAX], 2),
+            ([2, 1, 1, u32::MAX, 1, u32::MAX], 3),
+            ([7, 0, 0, 0, 0, 0], 4),
+            ([0, 1, 0, 0, 0, 1], 5),
+        ];
+        for shape in [[3, 2, 2], [0, 2, 2], [1, 0, 2], [1, 2, 0], [u32::MAX, 2, 1]] {
+            for index in 0..=12 {
+                assert_eq!(
+                    newest_boxed_layout(shape, 0, history.into_iter(), index),
+                    resolve_subresource_layout(shape, 0, history, index),
                 );
             }
         }
