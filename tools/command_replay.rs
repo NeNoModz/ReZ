@@ -1,0 +1,506 @@
+//! Compile directly with rustc --edition 2024 -O. No D3D12 or game required.
+#[allow(dead_code)]
+#[path = "../crates/rez-gpu/src/barriers/plan.rs"]
+mod barriers;
+use barriers::*;
+use std::{
+    collections::HashMap,
+    hint::black_box,
+    io::Read,
+    sync::atomic::{AtomicUsize, Ordering::Relaxed},
+    time::Instant,
+};
+
+static ALLOCS: AtomicUsize = AtomicUsize::new(0);
+#[cfg(count_allocations)]
+mod counter {
+    use super::*;
+    use std::alloc::{GlobalAlloc, Layout, System};
+    struct Count;
+
+    // SAFETY: identical layouts and pointers are forwarded to the system allocator.
+    unsafe impl GlobalAlloc for Count {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            ALLOCS.fetch_add(1, Relaxed);
+            unsafe { System.alloc(layout) }
+        }
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            unsafe { System.dealloc(ptr, layout) }
+        }
+        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, n: usize) -> *mut u8 {
+            ALLOCS.fetch_add(1, Relaxed);
+            unsafe { System.realloc(ptr, layout, n) }
+        }
+    }
+    #[global_allocator]
+    static HEAP: Count = Count;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Event {
+    Draw(u64, [u32; 4]),
+    Indexed(u64, [u32; 3], i32, u32),
+    Compute(u64, bool, [u32; 3], [u32; 3], [u32; 3]),
+    Transition(u64, u64, [u32; 6], u32, bool),
+    Lookup(u64, u64, [u32; 3], u32, u32, Option<u32>),
+    Batch(u64, bool, Vec<Global>, Vec<Global>),
+    Execute(u64, Vec<u64>),
+    Signal(u64, u64, u64),
+    Wait(u64, u64, u64),
+}
+use Event::*;
+
+struct Fields<'a>(std::str::SplitAsciiWhitespace<'a>);
+impl Fields<'_> {
+    fn num<T: std::str::FromStr>(&mut self) -> Option<T> {
+        self.0.next()?.parse().ok()
+    }
+    fn flag(&mut self) -> Option<bool> {
+        match self.0.next()? {
+            "0" => Some(false),
+            "1" => Some(true),
+            _ => None,
+        }
+    }
+    fn arr<const N: usize>(&mut self) -> Option<[u32; N]> {
+        let mut a = [0; N];
+        for x in &mut a {
+            *x = self.num()?
+        }
+        Some(a)
+    }
+    fn batch(&mut self, n: usize) -> Option<Vec<Global>> {
+        if n > 262144 {
+            return None;
+        }
+        (0..n)
+            .map(|_| {
+                Some(Global {
+                    sync: self.arr()?,
+                    access: self.arr()?,
+                })
+            })
+            .collect()
+    }
+}
+fn decode(line: &str) -> Option<Event> {
+    let mut f = Fields(line.split_ascii_whitespace());
+    let op = f.0.next()?;
+    let id = f.num()?;
+    let event = match op {
+        "D" => Draw(id, f.arr()?),
+        "I" => Indexed(id, f.arr()?, f.num::<u32>()? as i32, f.num()?),
+        "C" => Compute(id, f.flag()?, f.arr()?, f.arr()?, f.arr()?),
+        "T" => Transition(id, f.num()?, f.arr()?, f.num()?, f.flag()?),
+        "L" => {
+            let (r, shape, initial, index) = (f.num()?, f.arr()?, f.num()?, f.num()?);
+            let result = match f.num::<u64>()? {
+                u64::MAX => None,
+                n => Some(u32::try_from(n).ok()?),
+            };
+            Lookup(id, r, shape, initial, index, result)
+        }
+        "B" => {
+            let (on, n, m) = (f.flag()?, f.num()?, f.num()?);
+            if m > n {
+                return None;
+            }
+            Batch(id, on, f.batch(n)?, f.batch(m)?)
+        }
+        "E" => {
+            let n = f.num::<usize>()?;
+            if n > 1048576 {
+                return None;
+            }
+            Execute(id, (0..n).map(|_| f.num()).collect::<Option<_>>()?)
+        }
+        "S" => Signal(id, f.num()?, f.num()?),
+        "W" => Wait(id, f.num()?, f.num()?),
+        _ => return None,
+    };
+    f.0.next().is_none().then_some(event)
+}
+fn parse(text: &str) -> Result<Vec<Event>, String> {
+    let mut lines = text.lines();
+    if lines.next() != Some("REZCPU1") {
+        return Err("bad trace header".into());
+    }
+    let footer = lines.next_back().ok_or("missing footer")?;
+    let mut events = Vec::new();
+    for (i, line) in lines.enumerate() {
+        if i >= 131072 {
+            return Err("too many events".into());
+        }
+        events.push(decode(line).ok_or_else(|| format!("invalid event on line {}", i + 2))?);
+    }
+    if events.is_empty() || footer != format!("END {}", events.len()) {
+        return Err("empty or incomplete trace".into());
+    }
+    Ok(events)
+}
+
+type Entry = (u64, [u32; 6], u32);
+#[derive(Default)]
+struct Scratch {
+    history: HashMap<u64, Vec<Entry>>,
+    kept: Vec<Global>,
+    merged: Vec<Global>,
+}
+// No sorting by list or resource. A lookup may see only the recording prefix.
+// Keep unrelated resources in each history to exercise the actual filtering.
+fn run<const FAST: bool, const CHECK: bool>(
+    events: &[Event],
+    s: &mut Scratch,
+) -> Result<(), String> {
+    for entries in s.history.values_mut() {
+        entries.clear();
+    }
+    for (i, event) in events.iter().enumerate() {
+        match event {
+            &Transition(l, r, range, layout, _) => {
+                s.history.entry(l).or_default().push((r, range, layout))
+            }
+            &Lookup(l, r, shape, initial, index, want) => {
+                let entries = s
+                    .history
+                    .get(&l)
+                    .map_or(&[][..], Vec::as_slice)
+                    .iter()
+                    .filter_map(|&(key, range, state)| (key == r).then_some((range, state)));
+                let out = if FAST {
+                    newest_layout(shape, initial, entries, index)
+                } else {
+                    resolve_subresource_layout(shape, initial, entries, index)
+                };
+                if CHECK && out != want {
+                    return Err(format!(
+                        "event {i} list {l} layout {out:?}, expected {want:?}"
+                    ));
+                }
+                black_box(out);
+            }
+            Batch(l, on, before, want) => {
+                s.kept.clear();
+                s.kept.extend_from_slice(before);
+                if FAST {
+                    dedup_globals_scratch(&mut s.kept, *on, &mut s.merged)
+                } else {
+                    dedup_globals_with(&mut s.kept, *on)
+                }
+                if CHECK && s.kept != *want {
+                    return Err(format!("event {i} list {l} ordered barrier mismatch"));
+                }
+                black_box(&s.kept);
+            }
+            &Compute(l, threads, asked, group, want) => {
+                let out = if threads && !group.contains(&0) {
+                    std::array::from_fn(|j| asked[j].div_ceil(group[j]))
+                } else {
+                    asked
+                };
+                if CHECK && out != want {
+                    return Err(format!(
+                        "event {i} list {l} dispatch {out:?}, expected {want:?}"
+                    ));
+                }
+                black_box(out);
+            }
+            // Immutable inputs for this experiment. Compare independently
+            // captured order and arguments with the optional second file.
+            other => {
+                black_box(other);
+            }
+        }
+    }
+    Ok(())
+}
+fn verify(events: &[Event]) -> Result<(), String> {
+    run::<false, true>(events, &mut Scratch::default()).map_err(|e| format!("Alpha 2 {e}"))?;
+    run::<true, true>(events, &mut Scratch::default()).map_err(|e| format!("candidate {e}"))
+}
+fn compare(a: &[Event], b: &[Event]) -> Result<(), String> {
+    if let Some(i) = a.iter().zip(b).position(|(x, y)| x != y) {
+        return Err(format!("first trace difference at event {i}"));
+    }
+    if a.len() != b.len() {
+        return Err("trace lengths differ".into());
+    }
+    Ok(())
+}
+fn bench(events: &[Event]) {
+    let mut s = Scratch::default();
+    let mut samples = [vec![], vec![]];
+    let mut counts = [0; 2];
+    let loops = (100000 / events.len()).clamp(1, 1000);
+    for round in 0..10 {
+        for side in 0..2 {
+            let k = (side + round) % 2;
+            let start = Instant::now();
+            let alloc = ALLOCS.load(Relaxed);
+            for _ in 0..loops {
+                if k == 0 {
+                    run::<false, false>(black_box(events), &mut s).unwrap()
+                } else {
+                    run::<true, false>(black_box(events), &mut s).unwrap()
+                }
+            }
+            counts[k] = (ALLOCS.load(Relaxed) - alloc) / loops;
+            if round > 0 {
+                samples[k].push(start.elapsed().as_nanos() / loops as u128)
+            }
+        }
+    }
+    for times in &mut samples {
+        times.sort_unstable()
+    }
+    if cfg!(count_allocations) {
+        println!("warm allocations/trace {} -> {}", counts[0], counts[1]);
+    } else {
+        println!("median ns/trace {} -> {}", samples[0][4], samples[1][4]);
+    }
+}
+
+fn synthetic() -> Vec<Event> {
+    let mut v = Vec::new();
+    for l in 1..=64 {
+        for j in 0..128u32 {
+            let r = u64::from(j % 7);
+            v.push(Transition(l, r, [j % 8, 0, 0, 0, 0, 0], j % 11, true));
+            if j % 2 == 0 {
+                let miss = j % 10 == 0;
+                v.push(Lookup(
+                    l,
+                    r,
+                    [8, 2, 1],
+                    0,
+                    if miss { 12 } else { j % 8 },
+                    Some(if miss { 0 } else { j % 11 }),
+                ));
+            }
+            if j % 4 == 0 {
+                let before = (0..(2 + j / 4 % 12))
+                    .map(|k| Global {
+                        sync: [1 << (k % 8), 128],
+                        access: [128, 128],
+                    })
+                    .collect::<Vec<_>>();
+                let mut after = before.clone();
+                dedup_globals_with(&mut after, true);
+                v.push(Batch(l, true, before, after));
+            }
+        }
+        v.push(Execute(1, vec![l]));
+    }
+    v
+}
+fn read(path: &str) -> Result<Vec<Event>, String> {
+    const LIMIT: u64 = 32 * 1024 * 1024;
+    let mut text = String::new();
+    std::fs::File::open(path)
+        .and_then(|f| f.take(LIMIT + 1).read_to_string(&mut text))
+        .map_err(|e| e.to_string())?;
+    if text.len() as u64 > LIMIT {
+        return Err("oversized trace".into());
+    }
+    parse(&text)
+}
+fn main() -> Result<(), String> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let events = match args.as_slice() {
+        [] => {
+            println!("synthetic workload");
+            synthetic()
+        }
+        [file] => read(file)?,
+        [file, other] => {
+            let a = read(file)?;
+            compare(&a, &read(other)?)?;
+            println!("exact event order and arguments match");
+            a
+        }
+        _ => return Err("usage: command_replay [trace.rzc [comparison.rzc]]".into()),
+    };
+    verify(&events)?;
+    let count = |predicate: fn(&Event) -> bool| events.iter().filter(|e| predicate(e)).count();
+    println!(
+        "verified {} events, {} barrier batches, {} layout lookups, {} dispatches, {} queue requests",
+        events.len(),
+        count(|e| matches!(e, Batch(..))),
+        count(|e| matches!(e, Lookup(..))),
+        count(|e| matches!(e, Compute(..))),
+        count(|e| matches!(e, Execute(..) | Signal(..) | Wait(..)))
+    );
+    bench(&events);
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "../crates/rez-gpu/src/command_capture.rs"]
+mod command_capture;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn live_writer_round_trip() {
+        // A separate process owns the recorder's OnceLock and environment.
+        let path = std::env::temp_dir().join(format!("rez-roundtrip-{}.rzc", std::process::id()));
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .env("REZ_COMMAND_TRACE", &path)
+            .env("REZ_COMMAND_EVENTS", "10")
+            .args(["--ignored", "--exact", "tests::writer_child"])
+            .output()
+            .unwrap();
+        assert!(child.status.success());
+        let a = read(path.to_str().unwrap()).unwrap();
+        std::fs::remove_file(path).unwrap();
+        verify(&a).unwrap();
+        assert_eq!(a[1], Indexed(2, [10, 1, 5], -4, 3));
+        assert_eq!(a[6], Execute(2, vec![1, 2, 1]));
+        assert_eq!(a[7], Signal(2, 3, u64::MAX));
+        assert_eq!(a[8], Wait(4, 3, u64::MAX));
+        assert_eq!(a[9], Execute(4, vec![1]));
+        for i in [2, 4, 5] {
+            let mut b = a.clone();
+            match &mut b[i] {
+                Compute(_, _, _, _, out) => out[1] += 1,
+                Lookup(_, _, _, _, _, result) => *result = Some(0),
+                Batch(_, _, _, out) => out.clear(),
+                _ => unreachable!(),
+            }
+            assert!(verify(&b).is_err());
+        }
+        for i in [0, 1, 3, 6, 7, 8] {
+            let mut b = a.clone();
+            b.swap(i, i + 1);
+            assert!(compare(&a, &b).is_err());
+        }
+    }
+    #[test]
+    #[ignore]
+    fn writer_child() {
+        use command_capture as cap;
+        cap::draw(1, &[6, 1, 1, 0]);
+        cap::draw(2, &[10, 1, 5, (-4i32) as u32, 3]);
+        cap::dispatch(2, true, [17, 16, 1], [8, 8, 1], [3, 2, 1]);
+        cap::transition(1, 0x1000, [u32::MAX, 0, 0, 0, 0, 0], 6, true);
+        cap::lookup(1, 0x1000, [4, 1, 1], 2, 2, Some(6));
+        cap::barriers(2, true, &[FULL, FULL], &[FULL]);
+        cap::execute(0x111, &[1, 2, 1]);
+        cap::fence('S', 0x111, 0x333, u64::MAX);
+        cap::fence('W', 0x222, 0x333, u64::MAX);
+        cap::execute(0x222, &[1]);
+        assert!(!cap::enabled());
+    }
+    #[test]
+    fn scope_and_ranges() {
+        let mut a = vec![
+            Transition(1, 1, [u32::MAX, 0, 0, 0, 0, 0], 5, true),
+            Transition(2, 1, [0; 6], 3, true),
+            Transition(1, 2, [0; 6], 4, true),
+            Lookup(1, 1, [4, 2, 2], 9, 0, Some(5)),
+            Transition(1, 1, [1, 2, 1, 1, 1, 1], 7, false),
+            Lookup(1, 1, [4, 2, 2], 9, 13, Some(7)),
+            Lookup(1, 1, [4, 2, 2], 9, 15, Some(5)),
+            Lookup(1, 1, [u32::MAX, 2, 1], 9, 0, None),
+            Lookup(1, 1, [0, 1, 1], 9, 0, None),
+            Lookup(1, 1, [4, 2, 2], 9, 16, None),
+            Lookup(3, 1, [4, 2, 2], 9, 0, Some(9)),
+            Compute(1, true, [9, 2, 3], [0, 1, 1], [9, 2, 3]),
+        ];
+        verify(&a).unwrap();
+        a.swap(0, 3);
+        assert!(verify(&a).is_err());
+    }
+    #[test]
+    fn invalid_traces() {
+        for line in [
+            "",
+            "X 1",
+            "D 1 1 1 2",
+            "I 1 1 1 1 4294967296 0",
+            "L 1 1 1 1 1 1 1 4294967296",
+            "W 1 2 3 4",
+            "B 1 2 1 0",
+            "B 1 1 999999999 2",
+            "E 1 2 1",
+        ] {
+            assert!(parse(&format!("REZCPU1\n{line}\nEND 1\n")).is_err());
+        }
+        assert!(parse("REZCPU1\nS 1 2 3\n").is_err());
+        assert!(parse("REZCPU1\nS 1 2 3\nEND 2").is_err());
+    }
+    #[test]
+    fn layout_differential() {
+        let mut seed = 923872u64;
+        let mut next = |n: u32| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (seed >> 32) as u32 % n
+        };
+        let mut history = vec![];
+        for _ in 0..1000 {
+            history.clear();
+            let shape = [1 + next(12), 1 + next(6), 1 + next(3)];
+            let total = shape.iter().product::<u32>();
+            for _ in 0..64 {
+                let sub = match next(20) {
+                    0 => [u32::MAX, 0, 0, 0, 0, 0],
+                    1..=8 => [next(total), 0, 0, 0, 0, 0],
+                    _ => [next(12), 1 + next(6), next(6), next(4), next(3), next(3)],
+                };
+                history.push((sub, next(32)));
+                let index = next(total + 1);
+                assert_eq!(
+                    resolve_subresource_layout(shape, 17, history.iter().copied(), index),
+                    newest_layout(shape, 17, history.iter().copied(), index)
+                );
+            }
+        }
+    }
+    #[test]
+    fn ordered_barriers() {
+        let mut seed = 537u64;
+        let mut next = |n: usize| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (seed >> 32) as usize % n
+        };
+        let mut scratch = Vec::new();
+
+        for n in [0, 1, 2, 3, 4, 8, 16, 32, 65] {
+            for _ in 0..3000 {
+                let mut v = vec![];
+                for i in 0..n {
+                    let mut pair =
+                        || [1, 2, 4, 8, 16, 32, 64, 128, 512, 4096, 0, 0x80000000][next(12)];
+                    let g = Global {
+                        sync: [pair(), pair()],
+                        access: [pair(), pair()],
+                    };
+                    v.push(match next(50) {
+                        0 => FULL,
+                        1..=10 if i > 0 => v[next(i)],
+                        _ => g,
+                    });
+                }
+                for on in [false, true] {
+                    let mut a = v.clone();
+                    let mut b = v.clone();
+                    dedup_globals_with(&mut a, on);
+                    dedup_globals_scratch(&mut b, on, &mut scratch);
+                    assert_eq!(a, b);
+                }
+            }
+        }
+        let split = Global {
+            sync: [SYNC_SPLIT, 1],
+            access: [0, 0],
+        };
+        for n in [1024, 1025] {
+            let mut v = vec![FULL; n];
+            v[7] = split;
+            v[n - 2] = split;
+            dedup_globals_scratch(&mut v, true, &mut scratch);
+            assert_eq!(v, vec![FULL, split, split]);
+        }
+    }
+}

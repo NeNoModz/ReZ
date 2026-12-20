@@ -41,3 +41,4 @@ node_modules/
 __pycache__/
 *.pyc
 /iron-man/upstream-reader/target/
+*.rzc

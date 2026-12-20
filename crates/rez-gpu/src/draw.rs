@@ -5700,6 +5700,11 @@ impl State {
         self.observe_rr_dispatch(p);
         let asked = [x, y, z];
         let [x, y, z] = if threads { groups_of(p, asked) } else { asked };
+        #[cfg(feature = "command-trace")]
+        if crate::command_capture::enabled() {
+            let group = p.stages.first().and_then(|s| s.translated().threads).unwrap_or([0; 3]);
+            crate::command_capture::dispatch(list.id(), threads, asked, group, [x, y, z]);
+        }
         #[cfg(feature = "diagnostics")]
         if threads {
             let all = |n: [u32; 3]| n.iter().map(|n| u64::from(*n)).product();
@@ -8448,6 +8453,8 @@ impl State {
         first: u32,
         first_instance: u32,
     ) {
+        #[cfg(feature = "command-trace")]
+        crate::command_capture::draw(list.id(), &[vertices, instances, first, first_instance]);
         if self.masked_out() {
             return;
         }
@@ -8643,6 +8650,8 @@ impl State {
         base: i32,
         first_instance: u32,
     ) {
+        #[cfg(feature = "command-trace")]
+        crate::command_capture::draw(list.id(), &[indices, instances, first, base as u32, first_instance]);
         if self.masked_out() {
             return;
         }

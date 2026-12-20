@@ -13069,6 +13069,8 @@ impl HostList {
             named.entry(std::sync::Arc::as_ptr(copy) as usize).or_insert_with(|| Named::of(copy)).write |= written;
         }
         self.entries.lock().unwrap_or_else(|e| e.into_inner()).push((copy.clone(), sub, layout));
+        #[cfg(feature = "command-trace")]
+        crate::command_capture::transition(self.id(), std::sync::Arc::as_ptr(copy) as usize, sub, layout, written);
     }
 
     /// The list is submitted, in the title's order: its textures are in
@@ -13125,7 +13127,13 @@ impl HostList {
         let relevant = entries.iter().filter_map(|(held, sub, stated)| {
             std::sync::Arc::ptr_eq(held, copy).then_some((*sub, *stated))
         });
-        crate::barriers::resolve_subresource_layout(shape, initial, relevant, subresource)
+        #[cfg(feature = "cpu-plan")]
+        let result = crate::barriers::newest_layout(shape, initial, relevant, subresource);
+        #[cfg(not(feature = "cpu-plan"))]
+        let result = crate::barriers::resolve_subresource_layout(shape, initial, relevant, subresource);
+        #[cfg(feature = "command-trace")]
+        crate::command_capture::lookup(self.id(), std::sync::Arc::as_ptr(copy) as usize, shape, initial, subresource, result);
+        result
     }
 
     /// A texture of the layer's own (`crate::resource::HostTexture::rest`)

@@ -806,6 +806,11 @@ extern "system" fn execute(this: This, count: u32, lists: *const This) {
         } else {
             lists
         };
+        #[cfg(feature = "command-trace")]
+        if crate::command_capture::enabled() {
+            let ids = lists.iter().flat_map(|&l| crate::list::host_lists_of(l)).map(|l| l.id()).collect::<Vec<_>>();
+            crate::command_capture::execute(this as usize, &ids);
+        }
         rez_tracy::title_thread_name("title: submits");
         let _zones = crate::submitzones::enter(crate::submitzones::Place::Queue);
         #[cfg(feature = "diagnostics")]
@@ -897,6 +902,8 @@ extern "system" fn signal(this: This, fence: This, value: u64) -> HRESULT {
     if fence.is_null() {
         return E_INVALIDARG;
     }
+    #[cfg(feature = "command-trace")]
+    crate::command_capture::fence('S', this as usize, fence as usize, value);
     let _zones = crate::submitzones::enter(crate::submitzones::Place::Signal);
     let _timed = crate::framewaits::call(crate::framewaits::Call::Signal);
     crate::framewaits::signalled(fence as usize, value);
@@ -934,6 +941,8 @@ extern "system" fn wait(this: This, fence: This, value: u64) -> HRESULT {
     if fence.is_null() {
         return E_INVALIDARG;
     }
+    #[cfg(feature = "command-trace")]
+    crate::command_capture::fence('W', this as usize, fence as usize, value);
     let _zones = crate::submitzones::enter(crate::submitzones::Place::Wait);
     let _timed = crate::framewaits::call(crate::framewaits::Call::Wait);
     if !this.is_null() && crate::submitahead::busy() {
