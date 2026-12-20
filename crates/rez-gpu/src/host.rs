@@ -24,6 +24,8 @@ use crate::askwhy::{Ask, Who};
 use crate::hostmem::Pool;
 
 mod cardwait;
+#[cfg(feature = "genesis-v")]
+pub(crate) mod copy_progress;
 mod genesis_queue;
 #[cfg(any(not(feature = "diagnostics"), test))]
 mod flight_window;
@@ -8690,7 +8692,11 @@ impl Host {
     /// CPU submission preparation. Called under the submission lock, as
     /// [`Host::copy_send`] is.
     fn signal_copies(&self) {
-        if COPIES_UNSIGNALLED.swap(false, Ordering::Relaxed) {
+        #[cfg(feature = "genesis-v")]
+        let pending = copy_progress::take_pending(&COPIES_UNSIGNALLED, crate::genesis_v::enabled(crate::genesis_v::COPY2));
+        #[cfg(not(feature = "genesis-v"))]
+        let pending = COPIES_UNSIGNALLED.swap(false, Ordering::Relaxed);
+        if pending {
             let value = self.copy_sent.load(Ordering::Acquire) + 1;
             // SAFETY: our queue and its fence.
             if let Err(e) = unsafe { self.copy_queue.Signal(&self.copy_fence, value) } {
@@ -8720,7 +8726,7 @@ impl Host {
         // Only publish a dependency once completed or successfully enqueued.
         // A stale observation falls back to the original locked path.
         #[cfg(feature = "genesis-v")]
-        let publish = crate::genesis_v::enabled(crate::genesis_v::COPY);
+        let publish = crate::genesis_v::enabled(crate::genesis_v::COPY | crate::genesis_v::COPY2);
         #[cfg(feature = "genesis-v")]
         if publish && value <= self.copy_covered[queue].load(Ordering::Acquire) {
             crate::genesis_v::note(crate::genesis_v::COVERED);
@@ -8749,7 +8755,7 @@ impl Host {
             fail(format_args!("a host queue could not be told to wait for the copy queue ({e})"));
         }
         COPY_WAITS[1].fetch_add(1, Ordering::Relaxed);
-        crate::cardzones::behind(queue, crate::cardzones::WAIT_COPY);
+        crate::cardzones::behind_copy(queue, value);
         #[cfg(feature = "genesis-v")]
         {
             crate::genesis_v::note(crate::genesis_v::QUEUED);
@@ -10776,6 +10782,13 @@ impl Host {
             clock.waits[queue].notify_one();
         }
         true
+    }
+
+    /// Profiling sample only. Never promote this to queued wait coverage.
+    #[cfg(feature = "genesis-v")]
+    pub(crate) fn copy_progress(&self) -> u64 {
+        // SAFETY: a nonblocking query of our live copy fence.
+        unsafe { self.copy_fence.GetCompletedValue() }
     }
 
     /// What host queue `queue`'s clock reads now, the clock its lists'
@@ -16375,7 +16388,7 @@ impl Host {
             let list = &copy.list;
             // Its card time under its own name; it goes with the
             // submission made of it below (`crate::cardzones::layer`).
-            crate::cardzones::layer(list, false, "layer: the present's copy");
+            crate::cardzones::layer(list, false, crate::cardzones::PRESENT_COPY);
             // An exposure offset (`REZ_EXPOSURE`) draws the first plane
             // through `planes` instead of copying it; never with frame
             // warp or XeSS frame generation, which copy from it.

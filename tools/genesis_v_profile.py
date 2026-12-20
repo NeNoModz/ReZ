@@ -23,12 +23,13 @@ LABELS = {
 
 def summarize(lines, start=None, end=None):
     weight, total, counters = Counter(), Counter(), Counter()
+    copy_total, copy_frames = Counter(), Counter()
     fps, host = [], []
     modes = set()
     for raw in lines:
         line = ANSI.sub('', raw)
-        if 'Genesis V alpha 1 requested ' in line:
-            modes.add(line.partition('Genesis V alpha 1 requested ')[2].strip())
+        if mode := re.search(r'Genesis V alpha ([12]) requested (.+)', line):
+            modes.add(f'alpha {mode[1]} {mode[2].strip()}')
         if not re.match(r'^\d{4}-\d\d-\d\dT', line):
             continue
         stamp = datetime.datetime.fromisoformat(line[:19])
@@ -40,6 +41,13 @@ def summarize(lines, start=None, end=None):
             host.append(float(match[1]))
         if 'Genesis V 150 frames ' in line:
             counters.update({k: int(v) for k, v in re.findall(r'(\w+)=(\d+)', line)})
+        if copy := re.search(r'Genesis V copy2 queue=(\d+) frames=(\d+) gaps=(\d+) (.+)', line):
+            queue, frames = copy[1], int(copy[2])
+            if frames:
+                for key, ms in re.findall(r'(\w+_ms)=([\d.]+)', copy[4]):
+                    field = f'queue_{queue}_{key}'
+                    copy_total[field] += frames * float(ms)
+                    copy_frames[field] += frames
         if match := GPU.search(line):
             n = int(match[1])
             if not n:
@@ -60,6 +68,9 @@ def summarize(lines, start=None, end=None):
                source='XeSS presents' if fps else 'host', counters=dict(counters),
                rendered_fps=round(mean(x[0] for x in fps) if fps else mean(host), 4),
                gpu_ms={k: round(total[k]/weight[k], 4) for k in weight}, sampled_frames=dict(weight))
+    if copy_frames:
+        out['copy_ms_per_frame'] = {k: round(copy_total[k]/copy_frames[k], 4) for k in copy_frames}
+        out['copy_sampled_frames'] = dict(copy_frames)
     if fps:
         out.update(shown_fps=round(mean(x[1] for x in fps), 4),
                    over_50_ms=int(sum(x[2] for x in fps)), over_100_ms=int(sum(x[3] for x in fps)))

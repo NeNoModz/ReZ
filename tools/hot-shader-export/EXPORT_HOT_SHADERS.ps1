@@ -3,19 +3,33 @@ param([string]$CacheDirectory)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 if(Get-Process rez-engine,game_scarlett_master -ErrorAction SilentlyContinue){throw 'Close the game before exporting its shader cache.'}
+$relative='pipelines/created-shaders.bin'
 if(!$CacheDirectory){
     $private=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ReZ'
-    $CacheDirectory=Join-Path $private 'rez-cache'
     $note=Join-Path $private 'launcher-cache-dir.txt'
-    if(Test-Path -LiteralPath $note -PathType Leaf){
-        $chosen=(Get-Content -LiteralPath $note -Raw).Trim()
-        if($chosen){$CacheDirectory=$chosen}
+    $choices=@(
+        if(Test-Path -LiteralPath $note -PathType Leaf){
+            $chosen=([string](Get-Content -LiteralPath $note -Raw)).Trim()
+            if($chosen -and (Split-Path $chosen -Leaf) -eq 'rez-cache'){ $chosen }
+        }
+        Join-Path $private 'rez-cache'
+        Join-Path (Split-Path $PSScriptRoot -Parent) 'rez-cache'
+    )
+    foreach($folder in $choices){
+        if(Test-Path -LiteralPath (Join-Path $folder $relative) -PathType Leaf){
+            $CacheDirectory=$folder
+            break
+        }
     }
 }
-$journal=Join-Path $CacheDirectory 'pipelines/created-shaders.bin'
-if(!(Test-Path -LiteralPath $journal -PathType Leaf)){
-    throw "Shader cache not found at $journal. Run this script with -CacheDirectory followed by your renderer's rez-cache folder."
+if(!$CacheDirectory){
+    throw 'Cache not found. Drag the rez-cache folder onto EXPORT_HOT_SHADERS.cmd.'
 }
+$journal=Join-Path $CacheDirectory $relative
+if(!(Test-Path -LiteralPath $journal -PathType Leaf)){
+    throw "Missing $journal. Drag the rez-cache folder onto EXPORT_HOT_SHADERS.cmd."
+}
+Write-Host "Reading $journal"
 $name='REZ-Hot-Shaders-'+[guid]::NewGuid().ToString('N')
 $out=Join-Path $PSScriptRoot $name
 $zip=$out+'.zip'

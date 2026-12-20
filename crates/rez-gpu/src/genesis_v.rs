@@ -8,6 +8,11 @@ pub const SHADOW: u8 = 2;
 pub const CACHE: u8 = 4;
 pub const RT: u8 = 8;
 
+pub const COPY2: u8 = 16;
+pub const RT2: u8 = 32;
+const ALPHA1: u8 = COPY | SHADOW | CACHE | RT;
+const NEW: u8 = COPY2 | RT2;
+
 fn parse(value: &str) -> u8 {
     value.split(',').fold(0, |mask, item| {
         mask | match item.trim() {
@@ -15,7 +20,11 @@ fn parse(value: &str) -> u8 {
             "shadow" => SHADOW,
             "cache" => CACHE,
             "rt" => RT,
-            "all" => COPY | SHADOW | CACHE | RT,
+            "copy2" => COPY2,
+            "rt2" => RT2,
+            "alpha1" => ALPHA1,
+            "new" => NEW,
+            "all" => ALPHA1 | NEW,
             _ => 0,
         }
     })
@@ -25,11 +34,13 @@ pub fn enabled(bit: u8) -> bool {
     *MASK.get_or_init(|| {
         let mask = parse(&std::env::var("REZ_GENESIS_V").unwrap_or_default());
         tracing::info!(
-            "Genesis V alpha 1 requested copy={} shadow={} cache={} rt={}",
+            "Genesis V alpha 2 requested copy={} shadow={} cache={} rt={} copy2={} rt2={}",
             mask & COPY != 0,
             mask & SHADOW != 0,
             mask & CACHE != 0,
-            mask & RT != 0
+            mask & RT != 0,
+            mask & COPY2 != 0,
+            mask & RT2 != 0
         );
         mask
     }) & bit
@@ -52,11 +63,12 @@ pub fn ceiling(limit: u64, used: u64, budget: u64, floor: u64, enter: u64) -> u6
     floor + (u128::from(limit - floor) * ratio / 65536) as u64
 }
 
-static COUNTS: [AtomicU64; 10] = [const { AtomicU64::new(0) }; 10];
+static COUNTS: [AtomicU64; 11] = [const { AtomicU64::new(0) }; 11];
 pub const COVERED: usize = 0;
 pub const COMPLETE: usize = 1;
 pub const QUEUED: usize = 2;
 pub const TAPER: usize = 3;
+pub const RT_DECODE_REUSE: usize = 10;
 pub fn note(index: usize) {
     if crate::cardzones::times() {
         COUNTS[index].fetch_add(1, Relaxed);
@@ -86,10 +98,32 @@ pub fn dispatch(p: &crate::pipeline::host::HostPipeline, groups: Option<[u32; 3]
     static LOGGED: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
     let count = LOGGED[index - 8].fetch_add(1, Relaxed);
     if count < 4 || count.is_power_of_two() {
+        let t = s.translated();
+        if count == 0 {
+            tracing::info!(
+                "Genesis V compute signature 39f0e9aeb156a61c stage={} replaced={} fallback={} resources={} root_cbvs={} root_srvs={} root_uavs={} memory={} structures={} walks={} heap_structures={} stores={} stores_images={} stores_by_address={} half_accesses={} lds_meetings={:?}",
+                s.shader.stage,
+                t.replaced,
+                s.fallback,
+                t.used.len(),
+                s.root_cbvs.len(),
+                s.root_srvs.len(),
+                s.root_uavs.len(),
+                s.plan.memory,
+                s.plan.structures,
+                s.walks_listed,
+                s.heap_structures,
+                t.stores,
+                t.stores_images,
+                t.stores_by_address,
+                t.host.half_accesses,
+                t.host.lds_meetings
+            );
+        }
         tracing::info!(
             "Genesis V 39f0e9aeb156a61c pipeline={} threads={:?} groups={groups:?} indirect={}",
             p.name,
-            s.translated().threads,
+            t.threads,
             groups.is_none()
         );
     }
@@ -111,9 +145,10 @@ pub fn frame() {
         repeats,
         direct,
         indirect,
+        decoded_reuse,
     ] = COUNTS.each_ref().map(|c| c.swap(0, Relaxed));
     tracing::info!(
-        "Genesis V 150 frames copy_fast={covered} copy_complete={complete} copy_waits={queued} taper_calls={taper} TLAS={top} BLAS={bottom} updates={updates} adjacent_same_destination={repeats} 39f0_direct={direct} 39f0_indirect={indirect}"
+        "Genesis V 150 frames copy_fast={covered} copy_complete={complete} copy_waits={queued} taper_calls={taper} TLAS={top} BLAS={bottom} updates={updates} adjacent_same_destination={repeats} 39f0_direct={direct} 39f0_indirect={indirect} rt_decode_reuse={decoded_reuse}"
     );
 }
 
@@ -124,7 +159,10 @@ mod tests {
     fn switches() {
         assert_eq!(parse(""), 0);
         assert_eq!(parse("copy, cache,copy"), 5);
-        assert_eq!(parse("all"), 15);
+        assert_eq!(parse("alpha1"), 15);
+        assert_eq!(parse("new"), parse("copy2,rt2"));
+        assert_eq!(parse("new") & parse("alpha1"), 0);
+        assert_eq!(parse("all"), 63);
         assert_eq!(parse("unknown"), 0);
     }
     #[test]

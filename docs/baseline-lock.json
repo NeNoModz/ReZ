@@ -17,7 +17,7 @@
     "crates/rez-gpu/src/capture.rs": "24adac845be0122f8078971ba3ae36fd7887677986785954594bc58febbcedfa",
     "crates/rez-gpu/src/cardmem.rs": "97bd98f3efc2ec1df172550f2483165c8f17b0d5918dec60863b20270a2c4b99",
     "crates/rez-gpu/src/cardmem/placeline.rs": "7b023b80fc817f0b86fbadc41bfc158ebc43d2986a13f0a4e7809ca7e412548e",
-    "crates/rez-gpu/src/cardzones.rs": "b50cb4e37b8c89d2b54697588362fc54e3b295dabc4806bc1b3420e2aabeefc5",
+    "crates/rez-gpu/src/cardzones.rs": "f1f70428644ea8eb1b9801025a217c11e3c050e79fce4a5bf03aaa7ac9700681",
     "crates/rez-gpu/src/console.rs": "d2d0a008d0e26112b481b90272058cb07f6a83b8f654673aab160d6f77294a0f",
     "crates/rez-gpu/src/constcheck.rs": "5b418a842e58a93e5a986e2fd48b5bbc40eb63f014130eed7d97342c4b4f0e8f",
     "crates/rez-gpu/src/copyback.rs": "a21345db4138f7fd28a50884007bdf1e4e6a772792041a9038a40c418ae90735",
@@ -68,7 +68,7 @@
     "crates/rez-gpu/src/heapfeed.rs": "e62e69eaddfd98ddf26a2e654870c0195bf413392591d4c4418f317d4e5b4213",
     "crates/rez-gpu/src/heapfeed/direct.rs": "7383a6b29c762f04407d200f808de23fa584ca1eb13752ef89e6dda2c1770898",
     "crates/rez-gpu/src/heaps.rs": "c646740575ca09e43567b5cdb38e3f3e2592eceed86567d93d56aa80d6becb86",
-    "crates/rez-gpu/src/host.rs": "19e9d40e626d7ae28fa3e0d81321bbb3f819dcad68afb18ac1c4039773a0e346",
+    "crates/rez-gpu/src/host.rs": "272b528f1ce0d73b8fc064d56093496144510933cc4e0c6387ee53f4ea4e1aa6",
     "crates/rez-gpu/src/host/amd_upload.rs": "19136693fc41ecc743002161c9a8df679e1406aaa2e3b3186a364f34177cf80e",
     "crates/rez-gpu/src/host/card_compare_tests.rs": "b962ee32ec7918673e0ab83e410dd1faf4600144c60d7b82e3a36047fef19bc4",
     "crates/rez-gpu/src/host/cardwait.rs": "08aa16ef7a2c6aad8bcbc61d46a0a7abdc21dee773781fad16849289984d15de",
@@ -146,7 +146,7 @@
     "crates/rez-gpu/src/rr.rs": "6cc32ccf6bfc27f33cec8e01e7c0d412e40072cce04b5ef85ecd78f323cdca85",
     "crates/rez-gpu/src/rr/convert.rs": "500a706f4f9f2cc8356f83e7273d89a09f2a02e10114934576166e491ae049c7",
     "crates/rez-gpu/src/rr/gbuffer.rs": "88e5dfecced4b14521f509ebd44fd43761a7963acb7680c8f7e55c520c04b4c8",
-    "crates/rez-gpu/src/rt.rs": "7ed25aea4a99185937cc9e4c5b30167d4921f81a86519ed65ccb21d1a6c7fa3e",
+    "crates/rez-gpu/src/rt.rs": "13505e230c450ca62b073e0af774179cce0e170629721eff0a27c6063e0a4773",
     "crates/rez-gpu/src/safecopy.rs": "0fe9fca209f1b029354b2f5aefb1941e36afc5ff3f612755872d2f070850a051",
     "crates/rez-gpu/src/sampler.rs": "cd4833613a2af365c8e84940016ec5677d4f0f3539e11b9aa8a78e80003ef1c4",
     "crates/rez-gpu/src/shader_cache.rs": "7d5a606ef7e52df0575eec5688150e8e60b8ee46841701fc43bf564b2ee3ffc6",
@@ -557,7 +557,8 @@
     "crates/rez-gpu/src/list/thin/submission.rs": "3660e9a0ce6ddc10547c2632a8f2090e9669f139ed07d435fb3a53dd640a4018",
     "crates/rez-gpu/src/rt/instance_lookup.rs": "fde4bb6005ac671fb46095dab7956fbed92388089608d9f63e279f0c41989ed6",
     "crates/rez-gpu/src/rt/instance_warp.rs": "3f1f6bbed4832d13d706e88c86cff6437bd0728ac622d8928a05ccbc4af5dcf9",
-    "crates/rez-gpu/src/genesis_v.rs": "48bc23c14ef8511fa7ff0822cd9865a1aa31dccaf25877812eacbac461988caf"
+    "crates/rez-gpu/src/genesis_v.rs": "094cec1df9fb6b768e5fee095d79677a7918721de79f9fb150575506430b1398",
+    "crates/rez-gpu/src/host/copy_progress.rs": "53c8797d3c4cfbaf3256d484df30a05369911d79233f528aeb16ee1493da138f"
   },
   "reviewed_changes": {
     "crates/rez-shader/src/lib.rs": "Genesis II. Fingerprint the loop-tail source when caching shader translations.",
@@ -573,7 +574,7 @@
     "crates/rez-core/src/i18n.rs": "English-only ReZ interface and legacy language preference normalization; no renderer change.",
     "crates/rez-game/src/settings.rs": "English-only ReZ interface and legacy language preference normalization; no renderer change.",
     "crates/rez-hle/src/settings.rs": "English-only ReZ interface and legacy language preference normalization; no renderer change.",
-    "crates/rez-gpu/src/host.rs": "User-authorized native-FPS audits: retain queue and opt-in fused card-memory work; coalesce initial mode-zero 64KiB hash coverage after exact uploads, preserving skipped pieces, skew and original hash math. See docs/WIDE_SOURCE_AUDIT.md and prior audit docs. Hardware FPS pending. Genesis: graphics and compute scheduler dispatch. CPU replay. Opt-in newest covering transition and layout trace. Genesis III experimental. Fence completion observations and folded global group recording. Boxed layout lookup selection and read-only fence cache hits. Skip completion reads for fully ordered flight prefixes. Genesis V experimental. Publish covered copy dependencies.",
+    "crates/rez-gpu/src/host.rs": "User-authorized native-FPS audits: retain queue and opt-in fused card-memory work; coalesce initial mode-zero 64KiB hash coverage after exact uploads, preserving skipped pieces, skew and original hash math. See docs/WIDE_SOURCE_AUDIT.md and prior audit docs. Hardware FPS pending. Genesis: graphics and compute scheduler dispatch. CPU replay. Opt-in newest covering transition and layout trace. Genesis III experimental. Fence completion observations and folded global group recording. Boxed layout lookup selection and read-only fence cache hits. Skip completion reads for fully ordered flight prefixes. Genesis V experimental. Publish covered copy dependencies. Genesis V Alpha 2 experimental. Avoid empty copy exchanges under the submission lock and sample progress.",
     "crates/rez-gpu/src/pieces.rs": "User-authorized native-FPS audit: preserve rendering semantics; queue dependency/allocation optimization. See docs/NATIVE_FPS_AUDIT.md; hardware FPS and image parity pending.",
     "shaders/replace-amd/02737aba304c298a.compute.hlsl": "User-authorized native-FPS audit: opt-in AMD triangle-only query specialization; optional diagnostic counter guard where present. Default traversal/image math retained. See docs/NATIVE_FPS_AUDIT.md.",
     "shaders/replace-amd/0873f80dd84a3c5c.compute.hlsl": "User-authorized native-FPS audit: opt-in AMD triangle-only query specialization; optional diagnostic counter guard where present. Default traversal/image math retained. See docs/NATIVE_FPS_AUDIT.md.",
@@ -623,7 +624,7 @@
     "shaders/replace-amd/fb515ca95d694c18.compute.hlsl": "User-authorized native-FPS audit: opt-in AMD triangle-only query specialization; optional diagnostic counter guard where present. Default traversal/image math retained. See docs/NATIVE_FPS_AUDIT.md.",
     "shaders/replace-amd/ffd9788ba9fec033.compute.hlsl": "User-authorized native-FPS audit: opt-in AMD triangle-only query specialization; optional diagnostic counter guard where present. Default traversal/image math retained. See docs/NATIVE_FPS_AUDIT.md.",
     "crates/rez-gpu/src/pipeline/manifest.rs": "Exclude independent host instance-translation lookup and fused card-memory synchronization switches from translated title pipeline identity, with runtime-knob regression coverage. See docs/DEEP_NATIVE_FPS_AUDIT.md and docs/RENDERER_WORK_AUDIT.md.",
-    "crates/rez-gpu/src/rt.rs": "User-authorized deeper native-FPS audit: opt-in exact packed BLAS instance lookup with sorted fallback and separate opt-in GPU timestamps; see docs/DEEP_NATIVE_FPS_AUDIT.md. No geometry, pacing or upscaler change. Hardware FPS pending. Use inline overlap tracking for two to eight builds. Genesis IV experimental. Adaptive packed BLAS lookup and split GPU buckets. Genesis V experimental. Measure builds and test guest flags.",
+    "crates/rez-gpu/src/rt.rs": "User-authorized deeper native-FPS audit: opt-in exact packed BLAS instance lookup with sorted fallback and separate opt-in GPU timestamps; see docs/DEEP_NATIVE_FPS_AUDIT.md. No geometry, pacing or upscaler change. Hardware FPS pending. Use inline overlap tracking for two to eight builds. Genesis IV experimental. Adaptive packed BLAS lookup and split GPU buckets. Genesis V experimental. Measure builds and test guest flags. Genesis V Alpha 2 experimental. Reuse exact in-pass decoder outputs and borrow unchanged descriptors.",
     "crates/rez-gpu/src/host/genesis_queue.rs": "Genesis: newest-first cross-queue dependency resolution.",
     "crates/rez-gpu/src/lib.rs": "Genesis: build wiring. CPU replay. Register the optional CPU trace recorder. Genesis V experimental. Gate Genesis V.",
     "crates/rez-gpu/src/frame.rs": "Genesis: blocking frame-event deadlines.",
@@ -655,9 +656,10 @@
     "crates/rez-gpu/src/list/thin/submission.rs": "Genesis IV experimental. Stable adjacent repairs and required recording cursor.",
     "crates/rez-gpu/src/rt/instance_lookup.rs": "Genesis IV experimental. Split directory packing with sorted fallback.",
     "crates/rez-gpu/src/rt/instance_warp.rs": "Genesis IV experimental. Software dispatch comparisons for split buckets and fallback.",
-    "crates/rez-gpu/src/genesis_v.rs": "Genesis V experimental. Feature controls, counters and pressure tests.",
-    "crates/rez-gpu/src/cardzones.rs": "Genesis V experimental. Report counters every 150 frames.",
+    "crates/rez-gpu/src/genesis_v.rs": "Genesis V experimental. Feature controls, counters and pressure tests. Genesis V Alpha 2 experimental. Separate Alpha 2 controls, reuse metrics and targeted shader signature.",
+    "crates/rez-gpu/src/cardzones.rs": "Genesis V experimental. Report counters every 150 frames. Genesis V Alpha 2 experimental. Bound time after observed copy completion.",
     "crates/rez-gpu/src/mips.rs": "Genesis V experimental. Taper retained cache.",
-    "crates/rez-gpu/src/shader_replace.rs": "Genesis V experimental. Load isolated shadow candidate."
+    "crates/rez-gpu/src/shader_replace.rs": "Genesis V experimental. Load isolated shadow candidate.",
+    "crates/rez-gpu/src/host/copy_progress.rs": "Genesis V Alpha 2 experimental. Tested clean-pending check and conservative copy timeline lookup."
   }
 }

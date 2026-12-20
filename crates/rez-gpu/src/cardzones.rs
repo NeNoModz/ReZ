@@ -102,6 +102,8 @@ use windows::core::Interface;
 /// its first draw or dispatch there (clears, copies, barriers).
 pub(crate) const START: &str = "list start, before a draw or dispatch";
 
+pub(crate) const PRESENT_COPY: &str = "layer: the present's copy";
+
 /// Whether the card's time is summed by what ran (`REZ_CARD_TIMES`
 /// set and not 0).
 #[inline(always)]
@@ -464,6 +466,19 @@ pub(crate) const WAIT_FETCH: u8 = 4;
 /// lists were last sent to it.
 static WAITS: [AtomicU8; 2] = [const { AtomicU8::new(0) }; 2];
 
+// Copy waits and sends are serialized by the submission lock. Of multiple
+// waits before a send, the latest target covers all preceding copy values.
+#[cfg(feature = "genesis-v")]
+static COPY_TARGET: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+
+pub(crate) fn behind_copy(queue: usize, _target: u64) {
+    #[cfg(feature = "genesis-v")]
+    if times() && crate::genesis_v::enabled(crate::genesis_v::COPY2) {
+        COPY_TARGET[queue].store(_target, Ordering::Relaxed);
+    }
+    behind(queue, WAIT_COPY);
+}
+
 /// Host queue `queue` was told to make the wait `what` (a `WAIT_`): the
 /// next submission sent to it stands behind it. With the sums on only.
 pub(crate) fn behind(queue: usize, what: u8) {
@@ -493,13 +508,29 @@ pub(crate) struct Sending {
     submission: u64,
     clock: u64,
     behind: u8,
+    #[cfg(feature = "genesis-v")]
+    copy_target: u64,
+    #[cfg(feature = "genesis-v")]
+    copy_done: u64,
 }
 
 impl Sending {
     /// A submission about to go to host queue `queue`.
     fn now(host: &crate::host::Host, queue: usize) -> Self {
         static SUBMISSIONS: AtomicU64 = AtomicU64::new(0);
+        // Read before queue_clock so the calibrated tick is an upper
+        // bound on completion. This never changes a submission dependency.
+        #[cfg(feature = "genesis-v")]
+        let (copy_target, copy_done) = if crate::genesis_v::enabled(crate::genesis_v::COPY2) {
+            (COPY_TARGET[queue].swap(0, Ordering::Relaxed), host.copy_progress())
+        } else {
+            (0, 0)
+        };
         Sending {
+            #[cfg(feature = "genesis-v")]
+            copy_target,
+            #[cfg(feature = "genesis-v")]
+            copy_done,
             submission: SUBMISSIONS.fetch_add(1, Ordering::Relaxed) + 1,
             clock: host.queue_clock(queue).map_or(0, |(now, _)| now),
             behind: WAITS[queue].swap(0, Ordering::Relaxed),
@@ -510,7 +541,13 @@ impl Sending {
 thread_local! {
     /// How the submission this thread prepares was sent, from its first
     /// lists' send on.
-    static SENT: Cell<Sending> = const { Cell::new(Sending { submission: 0, clock: 0, behind: 0 }) };
+    static SENT: Cell<Sending> = const { Cell::new(Sending {
+        submission: 0, clock: 0, behind: 0,
+        #[cfg(feature = "genesis-v")]
+        copy_target: 0,
+        #[cfg(feature = "genesis-v")]
+        copy_done: 0,
+    }) };
 }
 
 /// Before lists of the submission this thread prepares go to host queue
@@ -526,6 +563,10 @@ pub(crate) fn sending(host: &crate::host::Host, queue: usize) {
         // A wait put between a submission's sends holds lists inside it,
         // not the next submission.
         WAITS[queue].store(0, Ordering::Relaxed);
+        #[cfg(feature = "genesis-v")]
+        if crate::genesis_v::enabled(crate::genesis_v::COPY2) {
+            COPY_TARGET[queue].store(0, Ordering::Relaxed);
+        }
     }
 }
 
@@ -783,6 +824,12 @@ struct Gaps {
     /// waits put on the queue ahead of the submission (`WAIT_` bits).
     sent: Sum,
     sent_behind: [Sum; 8],
+    #[cfg(feature = "genesis-v")]
+    copy_cleared: Sum,
+    #[cfg(feature = "genesis-v")]
+    copy_after_present: Sum,
+    #[cfg(feature = "genesis-v")]
+    copy_cleared_after_present: Sum,
     /// Of `sent_behind`, the stretches before a submission sent less than
     /// [`SENT_LATE_MS`] before the list ahead of it ended, or after: what
     /// the queue was told to wait for may still have been running.
@@ -823,6 +870,10 @@ fn between(queue: usize, late: u64) -> Gaps {
     let mut landed = std::mem::take(&mut spans.spans);
     landed.sort_unstable_by_key(|s| s.start);
     let mut gaps = Gaps::default();
+    #[cfg(feature = "genesis-v")]
+    let samples = crate::genesis_v::enabled(crate::genesis_v::COPY2).then(|| {
+        crate::host::copy_progress::Observations::new(landed.iter().map(|s| (s.sent.copy_done, s.sent.clock)))
+    });
     for s in landed {
         if spans.reach != 0 && s.start > spans.reach {
             let gap = s.start - spans.reach;
@@ -839,6 +890,15 @@ fn between(queue: usize, late: u64) -> Gaps {
                 gaps.sent.add(s.start - cut);
                 let behind = usize::from(s.sent.behind & 7);
                 gaps.sent_behind[behind].add(s.start - cut);
+                #[cfg(feature = "genesis-v")]
+                if s.sent.behind == WAIT_COPY && let Some(samples) = &samples {
+                    let cleared = samples.after(s.sent.copy_target, cut, s.start);
+                    gaps.copy_cleared.add(cleared);
+                    if spans.last == PRESENT_COPY {
+                        gaps.copy_after_present.add(s.start - cut);
+                        gaps.copy_cleared_after_present.add(cleared);
+                    }
+                }
                 let lead = spans.reach.saturating_sub(s.sent.clock);
                 gaps.sent_lead[behind].add(lead);
                 if lead < late {
@@ -895,6 +955,20 @@ pub(crate) fn report() {
         let ms = |ticks: u64| ticks as f64 * 1e3 / hz as f64;
         queues[queue] = (sums.values().map(|s| ms(s.ticks)).sum::<f64>() / frames, sums.len());
         let tag = ["", " (compute queue)"][queue];
+        #[cfg(feature = "genesis-v")]
+        if crate::genesis_v::enabled(crate::genesis_v::COPY2) {
+            let tagged = gaps.sent_behind[usize::from(WAIT_COPY)];
+            let per_frame = |ticks| ms(ticks) / frames;
+            tracing::info!(
+                "Genesis V copy2 queue={queue} frames={frames:.0} gaps={} tagged_ms={:.4} cleared_ms={:.4} unresolved_ms={:.4} after_present_ms={:.4} cleared_after_present_ms={:.4}",
+                tagged.stretches,
+                per_frame(tagged.ticks),
+                per_frame(gaps.copy_cleared.ticks),
+                per_frame(tagged.ticks - gaps.copy_cleared.ticks),
+                per_frame(gaps.copy_after_present.ticks),
+                per_frame(gaps.copy_cleared_after_present.ticks),
+            );
+        }
         for (name, s) in &sums {
             #[cfg(feature = "replay")]
             if matches!(name.as_str(), "aa-A" | "aa-B" | "ab-A" | "ab-B") {

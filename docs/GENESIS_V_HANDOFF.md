@@ -1,18 +1,32 @@
-# REZ Genesis V Alpha 1
+# REZ Genesis V Alpha 2
 
-Experimental RX 7800 XT overlay for Genesis IV commit 1db5e9f9e780323c04d7063618d378ea607e9ed398d8e28d67ccbdca9f7147a1. Keep IV for comparison. This build has no verified native FPS increase.
+Experimental RX 7800 XT overlay on the same Genesis IV installation used for Alpha 1. No hardware FPS gain has been verified. Keep the working launcher folder for rollback. Engine and GPU experiments default to off for the Genesis V layer. Genesis IV settings remain in effect.
 
 ## Quick test
 
-1. Close ReZ completely. Copy your working Genesis IV launcher folder. Leave your game data alone.
-2. Extract the inner REZ-Genesis-V-Alpha-1.zip into the copy under versions/v2.4.0-complete.1 beside rez-engine.exe. Merge folders and overwrite files in the copy only. Preserve the rest of shader-replace-amd.
-3. Run V_BASELINE.cmd and choose Play on the same version. Warm the same save and route, then record at least 90 seconds parked and 90 driving. Close both game and launcher. Repeat with V_ALL.cmd, then reverse order. Both scripts enable REZ_CARD_TIMES. No PowerShell installation is required.
-4. Verify the log shows rez-genesis-v-alpha-1, the requested flags, the shadow variant loaded on shadow runs and the actual replacement path. Compare rendered FPS, long frames, graphics time, copy gaps, shadows in motion, roads, reflections and VRAM. Check individual scripts if results differ. Retest without timing overhead before promoting.
-5. Roll back by closing both and opening your untouched launcher. V_BASELINE disables V options inside the test engine. It retains Genesis IV features. Existing environment overrides still apply.
+1. Close the game and launcher. Copy the working Genesis IV or Alpha 1 launcher folder. No game data needs copying.
+2. Extract the inner REZ-Genesis-V-Alpha-2.zip into the copy at versions/v2.4.0-complete.1 beside rez-engine.exe. Merge shader-replace-amd and retain its existing files. Confirm ReZ-Launcher.exe is two folders above the scripts.
+3. Run V_BASELINE.cmd and choose Play. Warm the same save and route. Record at least 90 seconds parked and 90 driving. Close the game and launcher. Repeat with V_NEW.cmd, then reverse order. These two runs isolate the Alpha 2 changes from the older shader, VRAM and build-flag trials. The scripts turn on REZ_CARD_TIMES and use the normal launcher.
+4. Check rez-genesis-v-alpha-2 and Genesis V alpha 2 requested in the log. Match graphics, resolution, XeSS or FSR settings, FG and route. Compare rendered FPS, long frames, structure timings, copy gaps, shadows, reflections, roads and memory use. Repeat without timing overhead before promoting. To roll back, close both and open your untouched launcher.
 
-## Scope and interpretation
+## What changed
 
-REZ_GENESIS_V accepts comma-separated names or all. The ordinary launch leaves every V experiment off. The launcher, frame pacing, resolution, FSR and XeSS settings are unchanged.
+REZ_GENESIS_V accepts comma-separated names. The script name after V_ corresponds to the lowercase option. V_BASELINE clears the variable. V_ALPHA1 runs the four earlier options in this engine. V_ALL includes all six. Existing environment overrides still apply.
+
+| Script | Scope | How to read the result |
+| --- | --- | --- |
+| V_COPY2 | Includes the earlier covered-fence check and avoids atomic exchanges when no copy signal is pending under the submission lock. Every required queue dependency remains. | During profiling, the host samples the copy fence before the queue clock. cleared_ms is a lower bound on copy-tagged gap time after observed completion. unresolved_ms also includes missing samples. It cannot prove stall duration. after_present_ms overlaps tagged_ms. |
+| V_RT2 | Each decoder retains up to eight source-address and full-constant matches within one private output pass. Prebuild sizing borrows geometry until it needs a placeholder. | rt_decode_reuse counts additional decoder dispatches avoided. Builds, refits, output offsets and barriers remain. Matching destination addresses across builds are insufficient evidence of unchanged inputs. |
+| V_NEW | Enables copy2 and rt2 together. | Split into individual tests if either frame times or visual results change. |
+
+## Shader investigation
+
+Close the game. Run ShaderTools/EXPORT_HOT_SHADERS.cmd from an extracted writable folder. It checks the launcher's saved cache, the default local cache and a sibling rez-cache. If needed, drag the correct rez-cache folder onto that CMD. It must contain pipelines/created-shaders.bin. The local ZIP contains up to five selected shaders and a manifest. Look for 39f0e9aeb156a61c.dxbc. Missing shader metadata is tolerated. No automatic upload occurs.
+
+The profiled engine logs the target's resource usage, memory access, stores, LDS meetings, replacement state and dispatch information when seen. The shader body is still needed to validate a source rewrite. The exporter only reads existing journals.
+
+## Inherited Alpha 1 trials
+
 
 | Script | Experiment | What to verify |
 | --- | --- | --- |
@@ -29,7 +43,7 @@ Genesis IV at 2560x1440 XeSS Native AA with 2x FG averaged 30.40 rendered and 60
 
 Local verification includes Windows-target Rust type checking with a build-script-free harness, DXC and DXV for the candidate and 1,024 simulated exchange layouts. DXIL grew from 173,548 to 173,788 bytes. Measure on hardware. See the Genesis V workflow for native Windows tests and packaging.
 
-## Verified Windows package
+## Previous Alpha 1 Windows package
 
 [Build and tests](https://github.com/NeNoModz/ReZ/actions/runs/50635434544) at `f86cbc7ecda25a587e6d0be6b6b333689309a85afd1900bfa54c0452fe8bb190` passed the selected Windows suites with 309 passed, six ignored and zero failures. Linux validated the shader. The [Actions download](https://github.com/NeNoModz/ReZ/actions/runs/50635434544/artifacts/17370805303) expires January 3, 2027. The inner REZ-Genesis-V-Alpha-1.zip has SHA-256 `9a1b12b39b70b0d4a0ac5d8c158ad8a02bd577149b001cea4807f4b47e1a424e`. The 76 inherited shader paths and engine hash were checked before packaging. The archive also includes the optional shadow variant. Hardware testing remains open.
 

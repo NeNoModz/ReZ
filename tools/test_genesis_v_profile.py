@@ -31,3 +31,20 @@ class Profiles(unittest.TestCase):
         for lines in ([HOST], [sample(1, 30)], [HOST, sample(3, 30, 9)]):
             with self.assertRaises(ValueError):
                 summarize(lines)
+
+    def test_alpha2_switches_and_counters(self):
+        line = 'Genesis V alpha 2 requested copy=false rt2=true'
+        counters = '2026-12-20T13:42:05Z Genesis V 150 frames rt_decode_reuse=3'
+        r = summarize([line, HOST, sample(3, 30), counters, counters])
+        self.assertEqual(r['requested'], 'alpha 2 copy=false rt2=true')
+        self.assertEqual(r['counters']['rt_decode_reuse'], 6)
+        with self.assertRaises(ValueError):
+            summarize([line, line.replace('alpha 2', 'alpha 1'), HOST, sample(3, 30)])
+
+    def test_copy_metrics_separate_per_queue(self):
+        line = '2026-12-20T13:42:05Z Genesis V copy2 queue=0 frames=100 gaps=300 tagged_ms=3.0 cleared_ms=2.0'
+        other = line.replace('queue=0', 'queue=1').replace('3.0', '1.0')
+        r = summarize([HOST, sample(100, 30), line, other, line.replace('100', '300').replace('tagged_ms=3.0', 'tagged_ms=1.0')])
+        self.assertEqual(r['copy_ms_per_frame']['queue_0_tagged_ms'], 1.5)
+        self.assertEqual(r['copy_ms_per_frame']['queue_1_tagged_ms'], 1.0)
+        self.assertEqual(r['copy_sampled_frames']['queue_0_cleared_ms'], 400)

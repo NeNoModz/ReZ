@@ -904,7 +904,7 @@ const C_DECODED: usize = 12;
 /// Geometries of vertex format 16 decoded, and their vertices.
 const C_POSITIONS: usize = 13;
 const C_POSITION_VERTICES: usize = 14;
-/// Decoder dispatches saved by sharing the preceding result in the same call.
+/// Decoder dispatches saved by sharing earlier results in the same call.
 #[cfg(feature = "diagnostics")]
 static DECODES_REUSED: AtomicU64 = AtomicU64::new(0);
 /// The title's build, rehydrate and copy calls.
@@ -3215,20 +3215,33 @@ fn job(dest: u64, inputs: u64) -> Option<Job> {
     Some(job)
 }
 
+fn rt2_enabled() -> bool {
+    #[cfg(feature = "genesis-v")]
+    return crate::genesis_v::enabled(crate::genesis_v::RT2);
+    #[cfg(not(feature = "genesis-v"))]
+    false
+}
+
 /// The host's sizes of `job` built in full (an update's scratch beside them), into
 /// [`Job::info`]: the prebuild of the inputs the build will take, with the addresses the
 /// build sets later (transforms, decoded indices and positions, the instances) present.
 fn size_job(ready: &Ready, job: &mut Job) {
     let stand_in = ready.empty_gpu;
-    let mut geometries = job.geometries.clone();
+    // Direct geometry already has the final input addresses. Clone only when
+    // sizing has to substitute a placeholder, never altering the recorded job.
+    let mut geometries = if rt2_enabled() {
+        std::borrow::Cow::Borrowed(job.geometries.as_slice())
+    } else {
+        std::borrow::Cow::Owned(job.geometries.clone())
+    };
     for g in job.transforms.iter().map(|t| t.0) {
-        geometries[g].Anonymous.Triangles.Transform3x4 = stand_in;
+        geometries.to_mut()[g].Anonymous.Triangles.Transform3x4 = stand_in;
     }
     for g in job.decodes.iter().map(|d| d.0) {
-        geometries[g].Anonymous.Triangles.IndexBuffer = stand_in;
+        geometries.to_mut()[g].Anonymous.Triangles.IndexBuffer = stand_in;
     }
     for g in job.positions.iter().map(|p| p.0) {
-        geometries[g].Anonymous.Triangles.VertexBuffer.StartAddress = stand_in;
+        geometries.to_mut()[g].Anonymous.Triangles.VertexBuffer.StartAddress = stand_in;
     }
     let instances = if job.top && job.count > 0 { stand_in } else { 0 };
     // Recording fills in GPU addresses but preserves the presence of each
@@ -3966,18 +3979,35 @@ mod indexed_table_tests {
     }
 }
 
-/// The last output of one decoder in one recording call. All source refreshes
+/// Outputs of one decoder in one recording call. All source refreshes
 /// precede this pass and only its private output buffer is written. Equal SRV
 /// addresses and *all* root constants therefore produce identical bytes. The
 /// result is read-only after the UAV transition, through the list's own hold.
 /// Never carry this across calls: even an in-place refit can change the bytes
 /// behind the same address, and other lists may run in a different order.
 #[derive(Default)]
-struct LastDecode<const N: usize>(Option<(u64, [u32; N], u64)>);
+struct LastDecode<const N: usize> {
+    last: Option<(u64, [u32; N], u64)>,
+    // Seven older entries plus the adjacent fast path. No heap or global state.
+    #[cfg(feature = "genesis-v")]
+    older: Option<[Option<(u64, [u32; N], u64)>; 7]>,
+    #[cfg(feature = "genesis-v")]
+    cursor: usize,
+}
 
 impl<const N: usize> LastDecode<N> {
+    fn new(extended: bool) -> Self {
+        #[cfg(not(feature = "genesis-v"))]
+        let _ = extended;
+        Self {
+            #[cfg(feature = "genesis-v")]
+            older: extended.then_some([None; 7]),
+            ..Self::default()
+        }
+    }
+
     fn output(&mut self, source: u64, constants: [u32; N], next: u64, dispatch: impl FnOnce()) -> u64 {
-        if let Some((old, params, output)) = self.0
+        if let Some((old, params, output)) = self.last
             && old == source
             && params == constants
         {
@@ -3985,8 +4015,28 @@ impl<const N: usize> LastDecode<N> {
             DECODES_REUSED.fetch_add(1, Ordering::Relaxed);
             return output;
         }
+        #[cfg(feature = "genesis-v")]
+        if let Some(older) = &mut self.older {
+            for entry in older.iter_mut() {
+                if let Some((old, params, output)) = *entry
+                    && old == source
+                    && params == constants
+                {
+                    // Keep adjacent hits on the fast path even after promotion.
+                    std::mem::swap(&mut self.last, entry);
+                    crate::genesis_v::note(crate::genesis_v::RT_DECODE_REUSE);
+                    #[cfg(feature = "diagnostics")]
+                    DECODES_REUSED.fetch_add(1, Ordering::Relaxed);
+                    return output;
+                }
+            }
+            if let Some(previous) = self.last {
+                older[self.cursor] = Some(previous);
+                self.cursor = (self.cursor + 1) % older.len();
+            }
+        }
         dispatch();
-        self.0 = Some((source, constants, next));
+        self.last = Some((source, constants, next));
         next
     }
 }
@@ -4023,10 +4073,11 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
             l.list.ResourceBarrier(&[uav_barrier()]);
             out.GetGPUVirtualAddress()
         };
-        // Preserve the original allocation and offsets even on a hit. No
-        // lookup table or separate sizing pass for unrelated geometries.
+        // Preserve the original allocation and offsets even on a hit. The two
+        // decoders have distinct shaders and never share a result cache.
         let mut at = 0u64;
-        let mut indices = LastDecode::default();
+        let extended = rt2_enabled();
+        let mut indices = LastDecode::new(extended);
         if jobs.iter().any(|j| !j.decodes.is_empty()) {
             ready.decode.bind(l);
         }
@@ -4052,7 +4103,7 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
         if jobs.iter().any(|j| !j.positions.is_empty()) {
             ready.positions.bind(l);
         }
-        let mut positions = LastDecode::default();
+        let mut positions = LastDecode::new(extended);
         for job in &mut jobs {
             for &(g, (source, bias), vertices, stride) in &job.positions {
                 let constants = [vertices, stride, bias as u32, 0];
@@ -4719,6 +4770,54 @@ mod build_batch_tests {
         let mut refit = LastDecode::default();
         assert_eq!(refit.output(0x1000, params, 0xa000, || calls += 1), 0xa000);
         assert_eq!(calls, 3);
+    }
+
+    #[cfg(feature = "genesis-v")]
+    #[test]
+    fn rt2_reuses_interleaved_decodes_only_for_exact_inputs_in_one_pass() {
+        fn check<const N: usize>(params: [u32; N]) {
+            for extended in [false, true] {
+                let mut pass = LastDecode::new(extended);
+                let mut calls = 0;
+                let mut decode = |source, constants, next| {
+                    pass.output(source, constants, next, || calls += 1)
+                };
+                assert_eq!(decode(0x1000, params, 0x8000), 0x8000);
+                assert_eq!(decode(0x1_0000_1000, params, 0x8100), 0x8100);
+                let expected = if extended { 0x8000 } else { 0x8200 };
+                assert_eq!(decode(0x1000, params, 0x8200), expected);
+                assert_eq!(decode(0x1000, params, 0x8300), expected);
+                for i in 0..N {
+                    let mut changed = params;
+                    changed[i] ^= 1;
+                    let next = 0x8400 + i as u64 * 512;
+                    assert_eq!(decode(0x1000, changed, next), next);
+                    let expected = if extended { 0x8000 } else { next + 256 };
+                    assert_eq!(decode(0x1000, params, next + 256), expected);
+                }
+                assert_eq!(calls, if extended { 2 + N } else { 3 + 2 * N });
+                // A different recording may see new contents at the same address.
+                let mut refit = LastDecode::new(extended);
+                assert_eq!(refit.output(0x1000, params, 0xf000, || calls += 1), 0xf000);
+            }
+        }
+        check([77, 1, 4, 512, 4096]);
+        check([512, 12, 8, 0]);
+    }
+
+    #[cfg(feature = "genesis-v")]
+    #[test]
+    fn rt2_eviction_redecodes_and_never_aliases_other_inputs() {
+        let params = [512, 12, 8, 0];
+        let mut pass = LastDecode::new(true);
+        let mut calls = 0;
+        for i in 0..9 {
+            let next = 0x8000 + i * 256;
+            assert_eq!(pass.output(0x1000 + i * 16, params, next, || calls += 1), next);
+        }
+        assert_eq!(pass.output(0x1000, params, 0x9000, || calls += 1), 0x9000);
+        assert_eq!(pass.output(0x1080, params, 0x9100, || panic!("lost result")), 0x8800);
+        assert_eq!(calls, 10);
     }
 
     #[test]
