@@ -2,6 +2,12 @@
 
 Experimental RX 7800 XT overlay on the same Genesis IV installation used for Alpha 1. No hardware FPS gain has been verified. Keep the working launcher folder for rollback. Engine and GPU experiments default to off for the Genesis V layer. Genesis IV settings remain in effect.
 
+## Verified Alpha 2.2 package and source comparison
+
+[Windows build](https://github.com/NeNoModz/ReZ/actions/runs/50644771616) for `e2cc848ddebf686931dafeb5304a1d4371b2723bd9df65ae9f1e05d590d6c793` passed 324 selected Rust tests with six ignored and no failures. Both exhaustive checks passed. [Actions download](https://github.com/NeNoModz/ReZ/actions/runs/50644771616/artifacts/17373604592) expires January 3, 2027. Inner ZIP SHA-256 is `6e3aefece01123aa94613019a80c3eaa85b5afb502024e23865769651e0d862a`. No native FPS uplift has been measured.
+
+Against first ReZ import c54ddac (Bogdy 2.4.0 with early ReZ changes), Git counts 35 modified original files and 24 new files under crates/*/src and apps/rez/src for Rust. 7141 additions / 385339 current lines = 1.85%. 600 removed / 378798 original lines = 0.16%. The renderer and translator together account for 7069 additions / 277808 current lines (2.54%). This includes inline tests and comments and excludes launcher, generated shader variants, SDKs and build tooling. It measures source differences, not original authorship or GPU time. Genesis alone since the pre-Genesis 5b952a3 snapshot accounts for 5547 additions and 509 deletions. These are targeted changes to the existing engine.
+
 ## Start here for the two shader trials
 
 Use the quick installation steps below, then V_BASELINE.cmd and V_HOT.cmd. V_HOT enables only the two runtime translator experiments (probe and matrix). Fully exit both processes before switching. Record the same route with identical warmup. For attribution run V_PROBE.cmd and V_MATRIX.cmd separately. No exported files or manual shader replacements are required. Restore any manually replaced stock shadow from backup before comparing against the original renderer. Keep all other launcher settings fixed, especially the upscaler and FG. First launches can rebuild caches. Check the build ID and requested switches in runtime.log.
@@ -18,7 +24,7 @@ Run V_BASELINE.cmd and V_PROBE.cmd in separate launcher sessions, warming the sa
 
 At translation time, identical 32-bit integer products in at least three places move to a shared dominating block. The pass is gated by program hash, Genesis V feature, Radeon path excluding RDNA 2 and RX 9000, reuse optimization and requested switch. The effective optimization mask is part of both translation and pipeline cache identities. Switching can require fresh warmup. With just probe enabled the other four exported shaders were unchanged byte for byte.
 
-Offline Radeon translation used wave maximum 64, view limit 999999 and title limit 606782. Both versions of all five shaders passed DXV. The target remained Wave32 with 32 threads per group. DXIL changed from 104996 to 101976 bytes, SSA definitions from 10368 to 9803, and integer multiplies from 903 to 338. Use tools/genesis_v_probe_compare.py with two DXC dumpbin listings to compare expanded product expressions and control flow after contracting forwarding blocks. All 12705 normalized rows matched. The register-only subset changed from 866 to 301. Actual executed work may differ with branches, driver scheduling and register pressure. No hardware speedup is established.
+Offline Radeon translation used wave maximum 64, view limit 999999 and title limit 606782. Both versions of all five shaders passed DXV. The target remained Wave32 with 32 threads per group. DXIL changed from 104996 to 101976 bytes, SSA definitions from 10368 to 9803, and 32-bit integer multiplies from 903 to 338. Use tools/genesis_v_probe_compare.py with two DXC dumpbin listings to compare expanded product expressions and control flow after contracting forwarding blocks. All 12705 normalized rows matched. The register-only subset changed from 866 to 301. Actual executed work may differ with branches, driver scheduling and register pressure. No hardware speedup is established.
 
 Other programs retained are shadow-mask generation (5cf00dc39042edaf), a standard PBR pixel program (48e74d16cbfa45e3) and textured eight (b37565055f2f7d3b). Preserve their existing paths pending evidence.
 
