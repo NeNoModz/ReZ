@@ -1,0 +1,37 @@
+name: Mark85 installer checks
+on:
+  push:
+    branches: ['feat/rez-iron-man-mk46']
+    paths: ['iron-man/REZ85.ps1','.github/workflows/test85.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    steps:
+      - shell: powershell
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          $url="https://api.github.com/repos/$env:GITHUB_REPOSITORY/contents/iron-man/REZ85.ps1?ref=$env:GITHUB_SHA"
+          Invoke-WebRequest -UseBasicParsing -Uri $url -Headers @{Authorization="Bearer $env:TOKEN";Accept='application/vnd.github.raw+json'} -OutFile REZ85.ps1
+          $s=Get-Content REZ85.ps1 -Raw
+          $ast=[scriptblock]::Create($s).Ast
+          $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Digest','Restore-Menu'},$true) | ForEach-Object {Set-Content -Path ($_.Name+".ps1") -Value $_.Extent.Text}
+          . .\Digest.ps1
+          . .\Restore-Menu.ps1
+          $store='shared.asi';$live='version.asi';$patch='patch.asi';$backup='back up'
+          New-Item -Type Directory $backup
+          Set-Content $store 'shared'
+          Set-Content $live 'version'
+          Set-Content $patch 'new'
+          $start=$s.IndexOf('Copy-Item $store')
+          $end=$s.IndexOf('    @{game=')
+          . ([scriptblock]::Create($s.Substring($start,$end-$start)))
+          Copy-Item $patch $store -Force
+          Copy-Item $patch $live -Force
+          Restore-Menu
+          if((Get-Content $store) -ne 'shared' -or (Get-Content $live) -ne 'version'){throw 'restore failed'}
+          Set-Content $store 'later update'
+          Restore-Menu
+          if((Get-Content $store) -ne 'later update'){throw 'restore clobbered another build'}
