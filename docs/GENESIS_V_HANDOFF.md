@@ -29,6 +29,29 @@ Genesis IV at 2560x1440 XeSS Native AA with 2x FG averaged 30.40 rendered and 60
 
 Local verification includes Windows-target Rust type checking with a build-script-free harness, DXC and DXV for the candidate and 1,024 simulated exchange layouts. DXIL grew from 173,548 to 173,788 bytes. Measure on hardware. See the Genesis V workflow for native Windows tests and packaging.
 
+## Verified Windows package
+
+[Build and tests](https://github.com/NeNoModz/ReZ/actions/runs/50635434544) at `f86cbc7ecda25a587e6d0be6b6b333689309a85afd1900bfa54c0452fe8bb190` passed the selected Windows suites with 309 passed, six ignored and zero failures. Linux validated the shader. The [Actions download](https://github.com/NeNoModz/ReZ/actions/runs/50635434544/artifacts/17370805303) expires January 3, 2027. The inner REZ-Genesis-V-Alpha-1.zip has SHA-256 `9a1b12b39b70b0d4a0ac5d8c158ad8a02bd577149b001cea4807f4b47e1a424e`. The 76 inherited shader paths and engine hash were checked before packaging. The archive also includes the optional shadow variant. Hardware testing remains open.
+
+## Evaluating the shader and pipeline hypothesis
+
+Reproduce the warmed IV window with `python tools/genesis_v_profile.py runtime.log --start 2026-12-20T13:42:05`. For paired runs give both files followed by two respective --start and --end timestamps in UTC without Z. Match save, camera, traffic, route, output resolution, upscaling, cache warmth and FG. Counts under sampled_frames show when an entry fell off the heaviest-pass list. These summaries cannot compute 1% lows. Use native frame captures for those.
+
+The IV render-phase checkpoint reported 12,775 shader cache hits, zero misses and 73,967 pipelines loaded with blobs. All 44 gameplay summaries reported zero drops per frame attributed to missing pipelines at logged precision. Wait-on-compile can hide a stall without a drop. No per-frame compilation events in this capture establish its cost. The copy-tagged gaps attributable to the late-submission category averaged about 0.0015 ms per frame across reports. Most submissions in this group were queued well ahead of time. Prioritize GPU execution and queue dependencies for sustained FPS.
+
+Matching 44 host, preparation, card and submission reports by timestamp (maximum offset 2.2 ms), group by whether the maximum native present interval exceeded 50 ms. Values below are unweighted means of the per-report averages in ms per frame.
+
+| Metric | Five windows with a hitch | Other 39 |
+| --- | ---: | ---: |
+| Graphics queue | 30.80 | 29.49 |
+| CPU preparation | 3.12 | 1.97 |
+| Structure builds | 1.21 | 0.79 |
+| Shadow | 2.02 | 1.80 |
+| Compute 39f0 | 1.37 | 1.37 |
+| Gaps between lists | 3.46 | 3.30 |
+
+Scene complexity may drive multiple counters. No timing rows should be added together. Trace per-frame PSO creation and wait durations, GPU timestamps on both sides of queue waits and individual build inputs before considering any skip. The active IV shadow in the supplied log was 173,456 bytes. The separate Linux rebuild numbers above compare like-for-like compiler settings, not a byte-identical copy of that installed shader.
+
 ## Original planning notes
 
 These historical proposals predate the profile. The scope above supersedes the proposed alpha schedule.
