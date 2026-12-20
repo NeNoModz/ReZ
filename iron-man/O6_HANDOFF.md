@@ -1,4 +1,13 @@
-# Mark 85 native part conversion, December 20
+# ReZ Mark 85 handoff — December 20, 2026
+
+## Genesis V integration
+
+Target the user's ReZ build, not a multiplayer server. Work on feat/rez-iron-man-mk46. The inspected experimental/genesis-v-alpha-2 apps/rez/src/mods.rs loads DLLs and ASIs and delegates ASIs to ViceHook. No direct .o6ped reader was found. Alpha 1 checks rezmk85 and will not activate on a donor with another key.
+
+The candidate path is a reversible vicerpf 0.6.0 mod targeting packs.rpf/packs/base/models/metapeds_s.rpf. Reconstruct RSC8 wrappers for the 22 decoded ZDDs, preserve the verified version words, and test mod check against the actual game before installing. Use the existing ex_dtchdt_m_00 entry in the menu catalogue and util::modelKey. This swaps shared parts, so other characters using those slots could change. Verify the donor outfit actually selects all eight slots. A model swap alone does not prove this. Keep the current ReZ menu, Spotify settings and save backups. Do not mix Alpha 1's ASI with a donor controller.
+
+No live game archives or GPU are available here. Verify loader redirection with mod reads, camera, rig, materials, landing, restore, memory and cold restart. The archive validator, loader compatibility and actual outfit are still unproven. Keep user assets out of GitHub.
+
 ## Alpha 1 update
 
 The private 22-entry export is now available. The older progress notes below describe previous checkpoints. From the private work directory run o6_pack.py with the skeleton and fitted GLB as arguments. It expects o6-textures, native-import-tools and the sibling upload directory. The private rezmk85.o6ped passed all 22 dictionary readbacks, embedded albedo checks, size flags and ZIP CRC. Facial templates reserve 43 named joints. No game assets belong in Git.
