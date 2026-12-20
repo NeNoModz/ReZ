@@ -25,8 +25,7 @@ def rewrite(src):
 
 
 if __name__ == '__main__':
-    root = Path(sys.argv[1])
-    if not (root / '.alpha2-stage').is_file():
-        raise SystemExit('Expected disposable Alpha 2 stage')
-    path = root / 'shaders/replace-amd' / NAME
-    path.write_text(rewrite(path.read_text(encoding='utf8')), encoding='utf8', newline='\n')
+    src = Path(__file__).resolve().parents[1] / 'shaders/replace-amd' / NAME
+    candidate = rewrite(src.read_text(encoding='utf8'))
+    with (Path(sys.argv[1]) / NAME).open('x', encoding='utf8', newline='\n') as output:
+        output.write(candidate)

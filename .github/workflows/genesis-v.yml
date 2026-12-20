@@ -34,10 +34,10 @@ jobs:
           python3 tools/genesis_iii_rdna.py "$RUNNER_TEMP/trial" --apply
           digest=$(python3 tools/genesis_iii_stage.py "$RUNNER_TEMP/trial")
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          python3 -B -m unittest discover -s tools -p test_genesis_v_shadow.py
-          python3 tools/genesis_v_shadow.py "$RUNNER_TEMP/trial"
+          python3 -B -m unittest discover -s tools -p 'test_genesis_v_*.py'
+          python3 tools/genesis_v_shadow.py "$RUNNER_TEMP"
           file=191ecaed66eea3b1.compute
-          dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Fo "$file.dxil" "$RUNNER_TEMP/trial/shaders/replace-amd/$file.hlsl"
+          dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Fo "$file.dxil" "$RUNNER_TEMP/$file.hlsl"
           dxv "$file.dxil"
       - uses: actions/upload-artifact@v4
         with:
