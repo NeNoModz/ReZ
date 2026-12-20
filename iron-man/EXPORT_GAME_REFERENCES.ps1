@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$GameDirectory, [switch]$VerifyToolOnly)
+param([string]$GameDirectory, [switch]$VerifyToolOnly, [switch]$SuitParts)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $toolVersion = '0.6.0'
@@ -138,11 +138,73 @@ function Select-Humanoids([object[]]$Peds) {
     }
     return $result
 }
+function Get-SuitTargets {
+    # Eight base slots. The head has no separate low/high entries in the reference layout.
+    $fallback = [ordered]@{
+        'sc_slow_demon_bodyuppergen_mr1_000_o_full' = ''
+        'sc_slow_demon_bodylowergen_mr1_000_o_full' = 'c5c8a45cdcf68fe5'
+        'sc_slow_demon_head_mr1_gen_000_o_full' = ''
+        'sc_slow_demon_head_mr1_gen_000_o_eyes_full' = '3b4f4ef9e304fd09'
+        'schelmetdemon_mr1_000_regular_ws00_full' = '186bbe4a131c81aa'
+        'schornsdemon_mr1_000_regular_ws00_full' = ''
+        'scloweraccsdemon_mr1_001_regular_ws00_full' = '275e4deecbabe821'
+        'scupperaccsdemon_mr1_001_regular_ws00_full' = ''
+    }
+    foreach ($name in $fallback.Keys) {
+        [pscustomobject]@{Name=$name; Alias=$fallback[$name]}
+        if ($name -ne 'sc_slow_demon_head_mr1_gen_000_o_full') {
+            foreach ($lod in '+hi','+lo') { [pscustomobject]@{Name=$name+$lod; Alias=''} }
+        }
+    }
+}
+function Export-SuitParts([string]$Root, [string]$OutDir, [scriptblock]$Read) {
+    $targets = @(Get-SuitTargets)
+    if ($targets.Count -ne 22 -or @($targets.Name | Sort-Object -Unique).Count -ne 22) { throw 'Invalid suit part list.' }
+    New-Item -ItemType Directory -Path $OutDir -ErrorAction Stop | Out-Null
+    $archivePath = Join-Path $Root 'packs.rpf/packs/base/models/metapeds_s.rpf'
+    $rows = foreach ($target in $targets) {
+        $dest = Join-Path $OutDir ($target.Name + '.zdd')
+        $ok = $false
+        foreach ($key in @($target.Name,$target.Alias)) {
+            if (!$key) { continue }
+            try {
+                & $Read (Join-Path $archivePath ($key + '.zdd')) $dest
+                if ((Get-Item -LiteralPath $dest).Length -le 16) { throw 'Empty part' }
+                $ok = $true
+                break
+            } catch {
+                if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Force }
+            }
+        }
+        if ($ok) {
+            [pscustomobject]@{name=$target.Name; available=$true; bytes=(Get-Item -LiteralPath $dest).Length; sha256=(Get-FileHash -Algorithm SHA256 -LiteralPath $dest).Hash}
+        } else {
+            Write-Host "Unavailable: $($target.Name)"
+            [pscustomobject]@{name=$target.Name; available=$false; bytes=0; sha256=$null}
+        }
+    }
+    $found = @($rows | Where-Object { $_.available }).Count
+    [IO.File]::WriteAllText((Join-Path $OutDir 'parts.json'), (ConvertTo-Json -InputObject $rows -Depth 4))
+    Compress-Archive -Path (Join-Path $OutDir '*') -DestinationPath "$OutDir.zip" -ErrorAction Stop
+    Write-Host "Collected $found of 22 part references. Output $OutDir.zip"
+    if (!$found) { throw 'No matching parts. Keep the diagnostic ZIP.' }
+}
+
 $version = Read-Text @('--version')
 if ($version.Trim() -ne "vicerpf $toolVersion") { throw "Unexpected reader version: $version" }
 $namesInfo = Prepare-Names
 $namesFile = [string]$namesInfo.Path
 if ($VerifyToolOnly) {
+    $sample = Join-Path $cache ('Test Parts ' + [guid]::NewGuid())
+    Export-SuitParts $cache $sample {
+        param($entry,$dest)
+        if ($entry -match 'bodylowergen' -or $entry -match '\+lo\.zdd$') { throw 'Test missing' }
+        [IO.File]::WriteAllBytes($dest, [byte[]]::new(32))
+    }
+    $sampleRows = @(Get-Content -LiteralPath (Join-Path $sample 'parts.json') -Raw | ConvertFrom-Json | ForEach-Object { $_ } )
+    $saved = @(Get-ChildItem -LiteralPath $sample -Filter '*.zdd')
+    if ($saved.Count -ne 14 -or !(Test-Path -LiteralPath "$sample.zip") -or $sampleRows.Length -lt 1) { throw 'Suit part export fixture failed.' }
+    Write-Host 'REZ_PARTS_TEST_OK: 22 targets, missing LODs and alias recovery checked.'
     $help = Read-Text @('convert', '--help')
     if (!$help.Contains('--out')) { throw 'The expected conversion command is absent.' }
     $fixture = @([pscustomobject]@{name='0x01234567';kind='other'}, [pscustomobject]@{name='crm_animal';kind='mammal'},
@@ -191,6 +253,13 @@ $GameDirectory = [IO.Path]::GetFullPath($GameDirectory)
 $gameExe = Join-Path $GameDirectory 'game_scarlett_master.exe'
 if (!(Test-Path -LiteralPath $gameExe -PathType Leaf) -or !(Test-Path -LiteralPath (Join-Path $GameDirectory 'packs.rpf') -PathType Leaf)) {
     throw 'Choose the main game folder, not the launcher or mods folder.'
+}
+if ($SuitParts) {
+    $out = Join-Path $PSScriptRoot ('REZ-Mark85-Parts-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    if ((Test-Path -LiteralPath $out) -or (Test-Path -LiteralPath "$out.zip")) { throw 'Please run again in a second.' }
+    Write-Host 'Reading character part templates. Nothing is installed.'
+    Export-SuitParts $GameDirectory $out { param($entry,$dest) Read-Resource $entry $dest }
+    return
 }
 $output = Join-Path $PSScriptRoot ('REZ-Iron-Man-References-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 if (Test-Path -LiteralPath $output) { throw 'Output already exists. Run again in a second.' }
