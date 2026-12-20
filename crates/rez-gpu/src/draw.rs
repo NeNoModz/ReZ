@@ -3041,6 +3041,14 @@ fn joined(mut ranges: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
 fn meets(joined: &[(u64, u64)], (start, end): (u64, u64)) -> bool {
     // The first that ends past `start`: they are apart, so in order by
     // their ends too.
+    if crate::genesis::iii::enabled(crate::genesis::iii::DESCRIPTORS) {
+        if let [one] = joined {
+            return one.1 > start && one.0 < end;
+        }
+        if joined.first().is_none_or(|r| r.0 >= end) || joined.last().is_some_and(|r| r.1 <= start) {
+            return false;
+        }
+    }
     let k = joined.partition_point(|r| r.1 <= start);
     joined.get(k).is_some_and(|r| r.0 < end)
 }

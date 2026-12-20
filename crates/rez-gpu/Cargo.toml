@@ -38,6 +38,7 @@ windows = { workspace = true, features = [
 cc = "1"
 
 [features]
+genesis-iii = ["genesis", "cpu-plan"]
 # Standalone Genesis renderer. Ordinary builds retain the original engine.
 genesis = []
 # Debugging switches (frame capture, the host debug layer, per-draw data).

@@ -233,6 +233,8 @@ pub(crate) struct Host {
     /// for last ([`Host::order`]); held while a wait is put on a queue, so
     /// that what any thread sends after it is behind it.
     waited: Mutex<[u64; 2]>,
+    #[cfg(feature = "genesis-iii")]
+    observed_other: [std::sync::atomic::AtomicU64; 2],
     /// Per host queue, the other queue's fence value the title's waits put
     /// its work behind, the highest so far ([`Host::title_ordered`]).
     ordered: [std::sync::atomic::AtomicU64; 2],
@@ -2575,6 +2577,8 @@ fn create(usage: HostUse) -> Result<Host, DeviceFailure> {
             submitted: Mutex::new([0; 2]),
             signalled: [const { std::sync::atomic::AtomicU64::new(0) }; 2],
             waited: Mutex::new([0; 2]),
+            #[cfg(feature = "genesis-iii")]
+            observed_other: Default::default(),
             ordered: [const { std::sync::atomic::AtomicU64::new(0) }; 2],
             sends_made: std::sync::atomic::AtomicBool::new(false),
             sends_at: std::sync::atomic::AtomicU64::new(0),
@@ -8251,8 +8255,10 @@ impl Host {
                 PreludeWork::Sync => crate::barriers::sync_on(list7.expect("barrier interface for a repeated wait")),
                 PreludeWork::TitleBarriers(batches) => {
                     let list7 = list7.expect("barrier interface for title barriers");
-                    for batch in batches {
-                        batch.record(list7);
+                    if crate::genesis::iii::enabled(crate::genesis::iii::BATCH) {
+                        crate::barriers::record_runs(list7, &batches);
+                    } else {
+                        for batch in batches { batch.record(list7); }
                     }
                 }
                 PreludeWork::Fills(fills) => {
@@ -10705,10 +10711,23 @@ impl Host {
             return false;
         }
         let mut waited = self.waited.lock().unwrap_or_else(|e| e.into_inner());
-        // SAFETY: a plain query.
-        if value <= waited[queue] || unsafe { self.fences[crate::queues::other(queue)].GetCompletedValue() } >= value {
+        if value <= waited[queue] {
             return false;
         }
+        // Never conflate observed completion with an enqueued GPU wait.
+        // SAFETY: query a live host fence under the original wait lock.
+        let read = || unsafe { self.fences[crate::queues::other(queue)].GetCompletedValue() };
+        #[cfg(feature = "genesis-iii")]
+        let done = if crate::genesis::iii::enabled(crate::genesis::iii::SYNC) {
+            let cell = &self.observed_other[queue];
+            let mut known = cell.load(Ordering::Relaxed);
+            let done = crate::genesis::iii::completed(&mut known, value, read);
+            if known >= value { cell.store(known, Ordering::Relaxed); }
+            done
+        } else { read() >= value };
+        #[cfg(not(feature = "genesis-iii"))]
+        let done = read() >= value;
+        if done { return false; }
         // SAFETY: our queue and the other queue's fence, at a value whose
         // signal is on that queue.
         if let Err(e) = unsafe { self.queues[queue].Wait(&self.fences[crate::queues::other(queue)], value) } {
@@ -13128,7 +13147,11 @@ impl HostList {
             std::sync::Arc::ptr_eq(held, copy).then_some((*sub, *stated))
         });
         #[cfg(feature = "cpu-layout")]
-        let result = crate::barriers::newest_layout(shape, initial, relevant, subresource);
+        let result = if cfg!(feature = "genesis-iii") && (!crate::genesis::iii::enabled(crate::genesis::iii::LAYOUT) || entries.len() <= 1) {
+            crate::barriers::resolve_subresource_layout(shape, initial, relevant, subresource)
+        } else {
+            crate::barriers::newest_layout(shape, initial, relevant, subresource)
+        };
         #[cfg(not(feature = "cpu-layout"))]
         let result = crate::barriers::resolve_subresource_layout(shape, initial, relevant, subresource);
         #[cfg(feature = "command-trace")]

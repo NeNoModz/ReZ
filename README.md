@@ -1,5 +1,7 @@
 # ReZ
 
+**Genesis III experimental** · [Handoff, switches, build and rollback](docs/GENESIS_III_HANDOFF.md)
+
 **Genesis II CPU experiment** · [Command replay, validation and build instructions](docs/COMMAND_REPLAY.md). Alpha 2 remains the default.
 
 Development source based primarily on Bogdy/Kelvaroq improvements. Preserve upstream graphics, XeSS, streaming and presentation defaults; evaluate donor changes individually.

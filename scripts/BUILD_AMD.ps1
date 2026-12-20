@@ -5,9 +5,11 @@ param(
     # x86-64-v3 (AVX2/BMI2/FMA) runs on every Ryzen and on Intel since Haswell. znver2 also turns on
     # AMD-only SSE4a, which LLVM may emit, so a znver2 build can fault on Intel processors: keep it for Zen-only tests.
     [ValidateSet('generic','x86-64-v3','znver2')][string]$CpuTarget = 'x86-64-v3',
-    [switch]$Genesis
+    [switch]$Genesis,
+    [switch]$GenesisIII
 )
 $ErrorActionPreference = 'Stop'
+if ($GenesisIII) { $Genesis = $true }
 Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
 if (Get-Process rez-engine -ErrorAction SilentlyContinue) { throw 'The game is running: not building.' }
@@ -37,6 +39,7 @@ try {
     Push-Location $root
     $features = @()
     if ($Genesis) { $features = @('--features','rez-gpu/genesis') }
+    if ($GenesisIII) { $features = @('--features','genesis-iii') }
     & cargo build --profile amd --locked -p rez @features 2>&1 | Tee-Object -FilePath (Join-Path $out 'build.log')
     if ($LASTEXITCODE) { throw "cargo build failed ($LASTEXITCODE)" }
 } finally {

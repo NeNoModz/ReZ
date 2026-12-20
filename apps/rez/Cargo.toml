@@ -31,6 +31,7 @@ rez-ultrawide.workspace = true
 tracing.workspace = true
 
 [features]
+genesis-iii = ["rez-gpu/genesis-iii"]
 cpu-layout = ["rez-gpu/cpu-layout"]
 cpu-barriers = ["rez-gpu/cpu-barriers"]
 cpu-plan = ["cpu-barriers", "cpu-layout"]

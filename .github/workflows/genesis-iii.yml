@@ -1,0 +1,111 @@
+name: Genesis III experimental
+on:
+  push:
+    branches: [experimental/genesis-iii]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  shaders:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      digest: ${{ steps.validate.outputs.digest }}
+    steps:
+      - name: Fetch pinned source and full history
+        run: |
+          git init --object-format=sha256
+          git config core.autocrlf false
+          git fetch --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout --detach "$GITHUB_SHA"
+          python3 tools/check_baseline.py
+          python3 tools/genesis_alpha2.py prepare "$RUNNER_TEMP/trial"
+      - name: Compile and validate both sides with pinned DXC and DXV
+        id: validate
+        run: |
+          curl -fsSL --retry 3 https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2505.1/linux_dxc_2025_07_14.x86_64.tar.gz -o dxc.tar.gz
+          echo 'f2213da1fc99dc8778c8823078e16ba97c7f80f86a1d4520ab1adf4b462bc48c  dxc.tar.gz' | sha256sum -c -
+          mkdir compiler
+          tar xzf dxc.tar.gz -C compiler
+          chmod +x compiler/bin/dxc compiler/bin/dxv
+          export PATH="$PWD/compiler/bin:$PATH"
+          python3 tools/genesis_iii_rdna.py "$RUNNER_TEMP/trial" --apply
+          digest=$(python3 tools/genesis_iii_stage.py "$RUNNER_TEMP/trial")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+  verify:
+    needs: shaders
+    runs-on: windows-2025
+    timeout-minutes: 100
+    steps:
+      - name: Fetch exact ReZ revision and Genesis history
+        shell: pwsh
+        run: |
+          git init --object-format=sha256
+          if ($LASTEXITCODE) { throw 'SHA-256 repository initialization failed' }
+          git config core.autocrlf false
+          git fetch --no-tags "https://github.com/$env:GITHUB_REPOSITORY.git" "$env:GITHUB_SHA"
+          if ($LASTEXITCODE) { throw 'History fetch failed' }
+          git checkout --detach "$env:GITHUB_SHA"
+          if ($LASTEXITCODE) { throw 'Revision checkout failed' }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Replay and test experimental renderer
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustc --edition 2024 -O --test tools/command_replay.rs -o replay_tests.exe
+          ./replay_tests.exe
+          cargo test --locked -p rez-gpu --features genesis-iii,command-trace --lib -- genesis::iii barriers:: list::thin:: descriptor:: texheap::
+      - name: Generate isolated shader sources
+        env:
+          VALIDATED: ${{ needs.shaders.outputs.digest }}
+        shell: pwsh
+        run: |
+          python tools/check_baseline.py
+          if ($LASTEXITCODE) { throw 'Baseline mismatch' }
+          python tools/genesis_alpha2.py prepare "$env:RUNNER_TEMP/alpha2"
+          if ($LASTEXITCODE) { throw 'Shader generation failed' }
+          python tools/genesis_iii_stage.py "$env:RUNNER_TEMP/alpha2" --validated "$env:VALIDATED"
+          if ($LASTEXITCODE) { throw 'Shader verification failed' }
+      - name: Test translator and build Genesis III engine
+        shell: pwsh
+        run: |
+          Set-Location "$env:RUNNER_TEMP/alpha2"
+          $env:REZ_BUILD_ID = "rez-genesis-iii-experimental-$env:GITHUB_SHA"
+          cl.exe /nologo /std:c++17 /EHsc /O2 tools/genesis_half_test.cpp /Fe:genesis-half-test.exe
+          if ($LASTEXITCODE) { throw 'Half rounding test build failed' }
+          ./genesis-half-test.exe
+          if ($LASTEXITCODE) { throw 'Half rounding equivalence failed' }
+          cargo test --locked -p rez-shader --lib -- bitcode::opt bitcode::tails
+          if ($LASTEXITCODE) { throw 'Translator tests failed' }
+          ./scripts/BUILD_AMD.ps1 -GenesisIII -CpuTarget x86-64-v3
+          if ($LASTEXITCODE) { throw 'Engine build failed' }
+      - name: Verify engine hash and shader outputs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location "$env:RUNNER_TEMP/alpha2"
+          $dirs = @(Get-ChildItem build/artifacts -Directory)
+          if ($dirs.Count -ne 1) { throw 'Expected one engine output' }
+          $out = $dirs[0].FullName
+          $exe = Join-Path $out 'rez-engine.exe'
+          $manifest = Get-Content (Join-Path $out 'build-info.json') -Raw | ConvertFrom-Json
+          if ((Get-FileHash $exe).Hash -ne $manifest.sha256) { throw 'Engine mismatch' }
+          $files = @(Get-Content alpha2-expected.txt)
+          if ($files.Count -ne 76) { throw 'Missing shader variants' }
+          foreach ($name in $files) {
+            $file = Get-Item -LiteralPath (Join-Path "$out/shader-replace-amd" $name)
+            if ($file.Length -lt 32) { throw "Invalid shader $name" }
+          }
+          Write-Output "Verified engine SHA-256 and 76 shader paths"
+          python tools/package_genesis_alpha2.py "$out" alpha2-expected.txt "$env:RUNNER_TEMP/REZ-Genesis-III-Experimental.zip"
+          if ($LASTEXITCODE) { throw 'Test archive verification failed' }
+      - name: Upload side-by-side test archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: REZ-Genesis-III-Experimental
+          path: ${{ runner.temp }}/REZ-Genesis-III-Experimental.zip
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

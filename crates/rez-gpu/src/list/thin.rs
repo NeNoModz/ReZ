@@ -1547,12 +1547,17 @@ fn promote_pending(
     if ready.queue.is_empty() {
         return (None, 0);
     }
-    for rec in pending {
-        if !rec.done()
-            && let Some(pos) = ready.queue.iter().position(|r| Arc::ptr_eq(r, rec))
-            && let Some(r) = ready.queue.remove(pos)
-        {
-            promoted.push(r);
+    if crate::genesis::iii::enabled(crate::genesis::iii::PARALLEL) && pending.len() >= 16 && ready.queue.len() >= 16 {
+        // Preserve the caller's stable largest-first ranking and queue order.
+        promoted.extend(crate::genesis::iii::promote(&mut ready.queue, pending, |r| Arc::as_ptr(r) as usize, |r| r.done()));
+    } else {
+        for rec in pending {
+            if !rec.done()
+                && let Some(pos) = ready.queue.iter().position(|r| Arc::ptr_eq(r, rec))
+                && let Some(r) = ready.queue.remove(pos)
+            {
+                promoted.push(r);
+            }
         }
     }
     let mut ordered = promoted.into_iter();
@@ -1981,9 +1986,16 @@ macro_rules! plain {
         })*
         /// Whether `op` was one of them; made on `list`.
         #[inline]
-        fn run_plain(op: u64, list: This, w: &[u64]) -> bool {
+        fn run_plain(op: u64, list: This, w: &[u64], fast: bool) -> bool {
             match op {
                 $(n if n == Plain::$op as u64 => {
+                    // One exact arity check, then unpack the typed arguments.
+                    // Keep the original padding/truncation behavior on a mismatch.
+                    if fast && let [$($a),*] = w {
+                        $(let $a: $t = Word::unword(*$a);)*
+                        let _ = $was(list $(, $a)*);
+                        return true;
+                    }
                     let mut words = w.iter();
                     $(let $a: $t = Word::unword(words.next().copied().unwrap_or(0));)*
                     let _ = words;
@@ -2439,7 +2451,10 @@ fn commands(mut stream: &[u64]) -> impl Iterator<Item = (u64, &[u64])> {
 fn translate(list: This, stream: &[u64], abandoned: &AtomicBool) -> (u64, bool) {
     let (mut calls, mut closed) = (0, false);
     let mut skip = abandoned.load(Acquire);
-    for (op, w) in commands(stream) {
+    let fast = crate::genesis::iii::enabled(crate::genesis::iii::DECODE);
+    let mut original = commands(stream);
+    let mut candidate = crate::genesis::iii::words(stream);
+    while let Some((op, w)) = if fast { candidate.next() } else { original.next() } {
         calls += 1;
         if calls % 64 == 0 {
             skip = abandoned.load(Acquire);
@@ -2458,7 +2473,7 @@ fn translate(list: This, stream: &[u64], abandoned: &AtomicBool) -> (u64, bool) 
         if skip && op != CLOSE && op != RESET {
             continue;
         }
-        if run_plain(op, list, w) {
+        if run_plain(op, list, w, fast) {
             continue;
         }
         let n = w.first().map_or(0, |&n| n as usize);

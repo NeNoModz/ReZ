@@ -1371,7 +1371,11 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
         #[cfg(feature = "command-trace")]
         let before = crate::command_capture::enabled().then(|| read.kept.clone());
         #[cfg(feature = "cpu-barriers")]
-        compact_globals(&mut read.kept, barrier_merge_enabled());
+        if cfg!(feature = "genesis-iii") && !crate::genesis::iii::enabled(crate::genesis::iii::BARRIERS) {
+            dedup_globals(&mut read.kept);
+        } else {
+            compact_globals(&mut read.kept, barrier_merge_enabled());
+        }
         #[cfg(not(feature = "cpu-barriers"))]
         dedup_globals(&mut read.kept);
         #[cfg(feature = "command-trace")]
@@ -3403,4 +3407,64 @@ mod copy_source_layout_tests {
         assert_eq!(rtv_kind(D3D12_RESOURCE_DIMENSION_TEXTURE3D, true), Some(RtvKind::Texture3D));
         assert_eq!(rtv_kind(D3D12_RESOURCE_DIMENSION_BUFFER, false), None);
     }
+}
+
+// Genesis III. Fold API calls only, preserving each original global group.
+// Do not coalesce across textures, split halves, full waits or NO_ACCESS.
+fn plain_group(batch: &Batch) -> bool {
+    batch.textures.is_empty() && !batch.globals.is_empty()
+        && batch.globals.iter().all(|g| *g != FULL && !has_split(*g) && !g.access.contains(&ACCESS_NO_ACCESS))
+}
+
+fn visit_runs(mut batches: &[Batch], mut emit: impl FnMut(&[Batch])) {
+    while !batches.is_empty() {
+        let n = batches.iter().take(16).take_while(|b| plain_group(b)).count().max(1);
+        emit(&batches[..n]);
+        batches = &batches[n..];
+    }
+}
+
+pub(crate) fn record_runs(list: &ID3D12GraphicsCommandList7, batches: &[Batch]) {
+    // SAFETY: same live open list used by record(). Compute sanitization
+    // and all non-direct submissions stay on that path.
+    if batches.len() < 2 || unsafe { list.GetType() } != windows::Win32::Graphics::Direct3D12::D3D12_COMMAND_LIST_TYPE_DIRECT {
+        for batch in batches { batch.record(list); }
+        return;
+    }
+    visit_runs(batches, |run| {
+        if let [one] = run {
+            one.record(list);
+            return;
+        }
+        let mut groups: [D3D12_BARRIER_GROUP; 16] = std::array::from_fn(|_| Default::default());
+        for (group, batch) in groups.iter_mut().zip(run) {
+            *group = D3D12_BARRIER_GROUP {
+                Type: D3D12_BARRIER_TYPE_GLOBAL,
+                NumBarriers: batch.globals.len() as u32,
+                Anonymous: D3D12_BARRIER_GROUP_0 { pGlobalBarriers: batch.globals.as_ptr().cast() },
+            };
+        }
+        // SAFETY: Global and D3D12_GLOBAL_BARRIER have the same layout.
+        // All backing vectors remain alive and immutable through this call.
+        unsafe { list.Barrier(&groups[..run.len()]) };
+    });
+}
+
+#[test]
+fn genesis_iii_keeps_group_order_and_hard_boundaries() {
+    let global = Global { sync: [SYNC_COMPUTE_SHADING; 2], access: [ACCESS_SHADER_RESOURCE; 2] };
+    let mut input = vec![Batch::new(&[global], &[]); 18];
+    for special in [FULL, Global { sync: [SYNC_SPLIT, SYNC_COPY], ..global },
+                    Global { access: [ACCESS_NO_ACCESS; 2], ..global }] {
+        input.push(Batch::new(&[special], &[]));
+        input.extend([Batch::new(&[global], &[]); 1]);
+    }
+    let mut sizes = Vec::new();
+    let mut ordered = Vec::new();
+    visit_runs(&input, |run| {
+        sizes.push(run.len());
+        ordered.extend(run.iter().map(|b| b.globals[0]));
+    });
+    assert_eq!(sizes, [16, 2, 1, 1, 1, 1, 1, 1]);
+    assert_eq!(ordered, input.iter().map(|b| b.globals[0]).collect::<Vec<_>>());
 }
