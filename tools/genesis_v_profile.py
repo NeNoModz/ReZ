@@ -28,7 +28,7 @@ def summarize(lines, start=None, end=None):
     modes = set()
     for raw in lines:
         line = ANSI.sub('', raw)
-        if mode := re.search(r'Genesis V alpha ([12]) requested (.+)', line):
+        if mode := re.search(r'Genesis V alpha ([12](?:\.\d+)?) requested (.+)', line):
             modes.add(f'alpha {mode[1]} {mode[2].strip()}')
         if not re.match(r'^\d{4}-\d\d-\d\dT', line):
             continue

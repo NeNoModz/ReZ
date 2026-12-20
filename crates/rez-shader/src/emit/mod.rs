@@ -376,11 +376,18 @@ pub fn shader_opt() -> u32 {
         }
         #[cfg(feature = "genesis-v")]
         {
-            static PROBE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-            if !host_is_rdna2() && mask & bitcode::opt::REUSE != 0 && *PROBE.get_or_init(|| {
-                std::env::var("REZ_GENESIS_V").unwrap_or_default().split(',').any(|v| matches!(v.trim(), "probe" | "all"))
-            }) {
-                mask |= PROBE_BIT;
+            static TRIALS: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+            if !host_is_rdna2() && mask & bitcode::opt::REUSE != 0 {
+                mask |= *TRIALS.get_or_init(|| {
+                    std::env::var("REZ_GENESIS_V").unwrap_or_default().split(',').fold(0, |bits, item| {
+                        bits | match item.trim() {
+                            "probe" => PROBE_BIT,
+                            "matrix" => MATRIX_BIT,
+                            "all" | "hot" => MATRIX_BIT | PROBE_BIT,
+                            _ => 0,
+                        }
+                    })
+                });
             }
         }
         mask
@@ -390,6 +397,8 @@ pub fn shader_opt() -> u32 {
 
 #[cfg(feature = "genesis-v")]
 pub(crate) const PROBE_BIT: u32 = 1 << 19;
+#[cfg(feature = "genesis-v")]
+pub(crate) const MATRIX_BIT: u32 = 1 << 20;
 pub(crate) const LOOP_TAILS_BIT: u32 = 1 << 17;
 pub(crate) const HALF_ROUND_BIT: u32 = 1 << 16;
 

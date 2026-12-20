@@ -30,7 +30,7 @@ class Package(unittest.TestCase):
             output = root / 'overlay.zip'
             package(root, expected, output, root)
             with zipfile.ZipFile(output) as archive:
-                for mode in ('baseline', 'alpha1', 'new', 'all', 'copy2', 'rt2', 'probe', 'copy', 'cache', 'rt', 'shadow'):
+                for mode in ('baseline', 'alpha1', 'new', 'all', 'copy2', 'rt2', 'probe', 'matrix', 'hot', 'copy', 'cache', 'rt', 'shadow'):
                     cmd = archive.read(f'V_{mode.upper()}.cmd').decode('ascii')
                     value = '' if mode == 'baseline' else mode
                     self.assertIn(f'set "REZ_GENESIS_V={value}"', cmd)

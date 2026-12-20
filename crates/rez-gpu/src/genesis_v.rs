@@ -11,6 +11,7 @@ pub const RT: u8 = 8;
 pub const COPY2: u8 = 16;
 pub const RT2: u8 = 32;
 const PROBE: u8 = 64;
+const MATRIX: u8 = 128;
 const ALPHA1: u8 = COPY | SHADOW | CACHE | RT;
 const NEW: u8 = COPY2 | RT2;
 
@@ -26,7 +27,9 @@ fn parse(value: &str) -> u8 {
             "alpha1" => ALPHA1,
             "new" => NEW,
             "probe" => PROBE,
-            "all" => ALPHA1 | NEW | PROBE,
+            "matrix" => MATRIX,
+            "hot" => PROBE | MATRIX,
+            "all" => ALPHA1 | NEW | PROBE | MATRIX,
             _ => 0,
         }
     })
@@ -36,7 +39,7 @@ pub fn enabled(bit: u8) -> bool {
     *MASK.get_or_init(|| {
         let mask = parse(&std::env::var("REZ_GENESIS_V").unwrap_or_default());
         tracing::info!(
-            "Genesis V alpha 2 requested copy={} shadow={} cache={} rt={} copy2={} rt2={} probe={}",
+            "Genesis V alpha 2.2 requested copy={} shadow={} cache={} rt={} copy2={} rt2={} probe={} matrix={}",
             mask & COPY != 0,
             mask & SHADOW != 0,
             mask & CACHE != 0,
@@ -44,6 +47,7 @@ pub fn enabled(bit: u8) -> bool {
             mask & COPY2 != 0,
             mask & RT2 != 0,
             mask & PROBE != 0,
+            mask & MATRIX != 0,
         );
         mask
     }) & bit
@@ -166,7 +170,10 @@ mod tests {
         assert_eq!(parse("new"), parse("copy2,rt2"));
         assert_eq!(parse("new") & parse("alpha1"), 0);
         assert_eq!(parse("probe"), 64);
-        assert_eq!(parse("all"), 127);
+        assert_eq!(parse("matrix"), 128);
+        assert_eq!(parse("hot"), parse("probe,matrix"));
+        assert_eq!(parse("hot") & (ALPHA1 | NEW), 0);
+        assert_eq!(parse("all"), 255);
         assert_eq!(parse("unknown"), 0);
     }
     #[test]

@@ -6405,11 +6405,16 @@ impl<'a> Lower<'a> {
         // Normal halves: the exponent rebased, the mantissa rounded (not for exact ones).
         let bias = k(self, 0x3800_0000);
         let rebased = self.s.m.bin(c, Bin::Sub, a, bias);
+        #[cfg(feature = "genesis-v")]
+        let matrix = !rtz && !exact && matrix_trial();
+        #[cfg(not(feature = "genesis-v"))]
+        let matrix = false;
         let normal = if exact || rtz {
             self.s.m.bin(c, Bin::LShr, rebased, k13)
         } else {
             let one = k(self, 1);
-            let lsb = self.s.m.bin(c, Bin::LShr, rebased, k13);
+            // The bias is divisible by 2^14. Bit 13 is invariant even on wrap.
+            let lsb = self.s.m.bin(c, Bin::LShr, if matrix { a } else { rebased }, k13);
             let lsb = self.s.m.bin(c, Bin::And, lsb, one);
             let half = k(self, 0xFFF);
             let up = self.s.m.bin(c, Bin::Add, rebased, half);
@@ -6419,7 +6424,10 @@ impl<'a> Lower<'a> {
         let inf = k(self, 0x7C00);
         let over = self.s.m.cmp(c, pred::IUGE, normal, inf);
         let infinity = k(self, 0x7F80_0000);
-        let normal = if rtz && !exact {
+        let normal = if matrix {
+            // Unsigned minimum is exactly the original overflow select.
+            self.s.op(c, "binary.i32", Attr::ReadNone, self.s.t.i32, 40, &[normal, inf])
+        } else if rtz && !exact {
             // An overflow is the largest half toward zero; an infinity stays one.
             let big = k(self, 0x7BFF);
             let normal = self.s.m.select(c, over, big, normal);
@@ -13814,6 +13822,15 @@ impl<'a> Lower<'a> {
                     }
                 };
                 let (a, b) = (s(self, 0)?, s(self, 1)?);
+                #[cfg(feature = "genesis-v")]
+                if sel == 0x0302_0706 && matrix_trial() {
+                    // Bytes 6,7 from the upper half of a, then bytes 2,3 from b.
+                    let shift = k(self, 16);
+                    let keep = k(self, 0xffff_0000);
+                    let lo = self.s.m.bin(c, Bin::LShr, a, shift);
+                    let hi = self.s.m.bin(c, Bin::And, b, keep);
+                    return Ok(self.s.m.bin(c, Bin::Or, lo, hi));
+                }
                 let mut r = k(self, 0);
                 for i in 0..4 {
                     let pick = sel >> (8 * i) & 0xFF;
@@ -18005,4 +18022,10 @@ mod intel_form_tests {
         assert_ne!(off, on, "the fence changes the translation");
         assert_eq!(off, run(0), "and only with the form on");
     }
+}
+
+#[cfg(feature = "genesis-v")]
+fn matrix_trial() -> bool {
+    super::by_hash::current_hash() == 0xf842_5d3c_03df_62a0
+        && super::shader_opt() & super::MATRIX_BIT != 0
 }

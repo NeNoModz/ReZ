@@ -48,3 +48,8 @@ class Profiles(unittest.TestCase):
         self.assertEqual(r['copy_ms_per_frame']['queue_0_tagged_ms'], 1.5)
         self.assertEqual(r['copy_ms_per_frame']['queue_1_tagged_ms'], 1.0)
         self.assertEqual(r['copy_sampled_frames']['queue_0_cleared_ms'], 400)
+
+    def test_hot_switches(self):
+        line = 'Genesis V alpha 2.2 requested probe=true matrix=true'
+        self.assertEqual(summarize([line, HOST, sample(10, 30)])['requested'],
+                         'alpha 2.2 probe=true matrix=true')
