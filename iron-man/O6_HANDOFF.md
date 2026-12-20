@@ -1,4 +1,10 @@
 # Mark 85 native part conversion, December 20
+## Alpha 1 update
+
+The private 22-entry export is now available. The older progress notes below describe previous checkpoints. From the private work directory run o6_pack.py with the skeleton and fitted GLB as arguments. It expects o6-textures, native-import-tools and the sibling upload directory. The private rezmk85.o6ped passed all 22 dictionary readbacks, embedded albedo checks, size flags and ZIP CRC. Facial templates reserve 43 named joints. No game assets belong in Git.
+
+[Windows ASI build and core tests](https://github.com/NeNoModz/ReZ/actions/runs/50692839243) passed. Next verify OpenSix registration on the actual runtime, then player model keys and F6 activation before flight. ReZ support remains unconfirmed. Do not install a proxy over the existing loader. Test with an isolated save. F7 toggles flight, J and K are light effects only. Check memory before extending this build. Geometry repeats across LODs and the pack expands to 410,698,089 bytes. Prioritize real LODs and material compression. Faceplate motion and weapon gameplay remain open.
+
 
 Work on feat/rez-iron-man-mk46. Use the supplied fitted Mark 85. Keep raw models, game resources and generated sidecars private. No public character pack assets are needed to run these steps.
 
