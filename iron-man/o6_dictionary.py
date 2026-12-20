@@ -217,7 +217,10 @@ def verify(blob, parts, rig, reader):
             for src, dst, row in zip(part['joints'],geo['joints'],geo['weights']):
                 for joint,actual,weight in zip(src,dst,row):
                     if weight:
-                        require(order.setdefault(joint,len(order))==actual,'Joint mismatch')
+                        if decoded['bone_names'][0]=='FACIAL_C_FacialRoot':
+                            require(actual == 43 + order.setdefault(joint,len(order)) and decoded['bone_names'][actual] == '', 'Facial palette mismatch')
+                        else:
+                            require(order.setdefault(joint,len(order))==actual,'Joint mismatch')
         errors.append(worst)
     return errors
 
