@@ -83,7 +83,7 @@
     "crates/rez-gpu/src/intel.rs": "ba46ca3073fac8ab374bd3f110e7bd114643d43431e8bb2d1927538e51776879",
     "crates/rez-gpu/src/lib.rs": "9ab3c93fc815443336e7b8fef0f53b0c598dfdd397af08727204002089111add",
     "crates/rez-gpu/src/list.rs": "e883545326b9724ce4be7b3a4ede02cc494ef7179aad9f650789831ff6b2ad61",
-    "crates/rez-gpu/src/list/thin.rs": "d10cca0d1982fe978ff12b7a0421e6856ca53a543efdb930664403d250a335a6",
+    "crates/rez-gpu/src/list/thin.rs": "aa36a81681d00a283a38be74a4844a6d9eb1622dad1380f07c4e80af5511325d",
     "crates/rez-gpu/src/list/thin/adapt.rs": "4ef8c5b973ff9b036428bf0a43fd6a2d43d977f6174e8a2a5ba951df79402cbd",
     "crates/rez-gpu/src/list/thin/slow.rs": "6246c9fe5ac4df8589de05ca00f2a83c435328c7a5549c4799938605adc12be8",
     "crates/rez-gpu/src/list/thin/trace.rs": "9819e7f08a252b18babee87fdc6646d8a44482adcc578af1f1a6bcd7acc3b2e6",
@@ -550,7 +550,7 @@
     "crates/rez-gpu/src/genesis/mod.rs": "635fa13c5cf40c049964415f58517f866b3022bed9d28a008966f27b8c002187",
     "crates/rez-gpu/src/barriers/plan.rs": "eca134fff219a396c3012035e15117b007b3549fdf179e7f8424631a114edb84",
     "crates/rez-gpu/src/command_capture.rs": "6ecb6dc7379089cb4b7fbabb5aae92b9c1d45e4c721d049dd3d04b5d7c4d9294",
-    "crates/rez-gpu/src/genesis/iii.rs": "3fe11c4a3c0c4caa7436c0d94239a1f5d9f7708812033a738c9e179520965399"
+    "crates/rez-gpu/src/genesis/iii.rs": "72a4d82beb8b2a3d6ff699630b915843afc221aab8ab5e6feb239f281be03657"
   },
   "reviewed_changes": {
     "crates/rez-shader/src/lib.rs": "Genesis II. Fingerprint the loop-tail source when caching shader translations.",

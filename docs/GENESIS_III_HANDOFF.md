@@ -22,7 +22,7 @@ Only the `genesis-iii` Cargo feature enables the combined CPU path. The existing
 | --- | --- |
 | descriptors | Per-thread last immutable shape match before hashing, power-of-two heap indexing and early rejection of disjoint resource watches. No mutable descriptor reuse. |
 | decode | Checked command word splitting and exact-arity typed decoding. Retains original handling of truncated arguments and the original abandoned-stream cleanup. |
-| parallel | For at least 16 pending and 16 queued recordings, index pending workers and scan the ready queue once. Preserve stable priority, duplicate handling and submission slots. Uses the existing parallel translator and worker count. |
+| parallel | Index only when both lists have at least 256 entries, their lengths are within 4× and the first eight entries differ somewhere. Otherwise use the original scan. Preserve stable priority, duplicate handling and submission slots. Uses the existing parallel translator and worker count. |
 | sync | Cache the high-water mark of completed host fence queries separately per destination queue under the original wait lock. Never cache the device removal sentinel. Keeps GPU waits for incomplete dependencies. |
 | batch | Group up to 16 consecutive eligible global-only calls on folded direct-list preludes. Keep group order. Texture, FULL, NO_ACCESS, split and compute paths keep their original calls. |
 | barriers | Inherited small-batch in-place global planner from the replay branch. |
@@ -51,3 +51,8 @@ The Actions archive contains an engine and AMD shader overlay only. Extract the 
 ## Verification limits
 
 Local Windows-target Rust type checks use a scratch manifest without the native C++ build. The Linux shader trial used a disposable clone and local snapshot in place of unavailable historical Git parents. All ten pairs passed local DXC/DXV with 10 fewer ballots, 10 fewer first-bit searches and 30 fewer SSA definitions in total. Confirm the full-history workflow at the commit being tested. No result here proves GPU time, rendered equivalence, reduced memory use or FPS. The replay covers barrier decisions and layout queries, with draw and queue requests as inputs. It cannot prove the new submission grouping or worker timing. Validate those with real hardware before promotion.
+
+
+## Worker selection benchmark
+
+Run `rustc --edition 2024 -O tools/genesis_iii_promotion.rs` and launch the resulting executable. This synthetic test times Arc queue selection and verifies ordering. It omits live worker contention. A local comparison at 16 shuffled jobs measured 190 ns for the original scan and 539 ns for the index. At 512 shuffled jobs it measured 33.7 versus 16.0 microseconds. FIFO favored scanning even at 2,048 jobs. The threshold is conservative and needs Windows game traces. The earlier 16-entry threshold in commit 7b60ea9f is superseded.

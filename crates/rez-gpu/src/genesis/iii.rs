@@ -94,6 +94,20 @@ pub(crate) fn words(stream: &[u64]) -> impl Iterator<Item = (u64, &[u64])> {
     })
 }
 
+// Hashing loses to FIFO removal and small scans. A short matching prefix
+// is a conservative reason to stick with the reference path.
+pub(crate) fn index_queue<T>(
+    queue: &std::collections::VecDeque<T>,
+    pending: &[T],
+    same: impl Fn(&T, &T) -> bool,
+) -> bool {
+    queue.len() >= 256
+        && pending.len() >= 256
+        && queue.len() <= pending.len().saturating_mul(4)
+        && pending.len() <= queue.len().saturating_mul(4)
+        && !queue.iter().zip(pending).take(8).all(|(a, b)| same(a, b))
+}
+
 // Tokenize the pending workers once. Each queued recording can be taken
 // only once. Leave all unmatched work in its original order.
 pub(crate) fn promote<T>(
@@ -195,6 +209,16 @@ mod tests {
             assert_eq!(words(&input[..end]).collect::<Vec<_>>(), expected);
         }
     }
+    #[test]
+    fn queue_cutover() {
+        let mut pending = (0..512).collect::<Vec<usize>>();
+        let queue = pending.iter().copied().collect();
+        assert!(!index_queue(&queue, &pending, usize::eq));
+        pending.reverse();
+        assert!(!index_queue(&queue, &pending[..255], usize::eq));
+        assert!(index_queue(&queue, &pending, usize::eq));
+    }
+
     #[test]
     fn promotions() {
         use std::collections::VecDeque;

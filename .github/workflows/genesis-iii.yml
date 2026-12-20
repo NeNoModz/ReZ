@@ -56,6 +56,8 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           rustc --edition 2024 -O --test tools/command_replay.rs -o replay_tests.exe
           ./replay_tests.exe
+          rustc --edition 2024 -O tools/genesis_iii_promotion.rs -o promotion.exe
+          ./promotion.exe
           cargo test --locked -p rez-gpu --features genesis-iii,command-trace --lib -- genesis::iii barriers:: list::thin:: descriptor:: texheap::
       - name: Generate isolated shader sources
         env:

@@ -1547,7 +1547,9 @@ fn promote_pending(
     if ready.queue.is_empty() {
         return (None, 0);
     }
-    if crate::genesis::iii::enabled(crate::genesis::iii::PARALLEL) && pending.len() >= 16 && ready.queue.len() >= 16 {
+    if crate::genesis::iii::enabled(crate::genesis::iii::PARALLEL)
+        && crate::genesis::iii::index_queue(&ready.queue, pending, Arc::ptr_eq)
+    {
         // Preserve the caller's stable largest-first ranking and queue order.
         promoted.extend(crate::genesis::iii::promote(&mut ready.queue, pending, |r| Arc::as_ptr(r) as usize, |r| r.done()));
     } else {
