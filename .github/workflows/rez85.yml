@@ -22,7 +22,8 @@ jobs:
               pathlib.Path(name).write_bytes(urllib.request.urlopen(req,timeout=30).read())
       - shell: cmd
         run: |
-          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          for /f "usebackq tokens=*" %%v in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSPATH=%%v"
+          call "%VSPATH%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
           echo LIBRARY ViceHook.dll>vh.def
           echo EXPORTS>>vh.def
           for %%i in (scriptRegister scriptUnregister scriptWait nativeInit nativePush64 nativeCall) do echo %%i>>vh.def
