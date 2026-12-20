@@ -6,10 +6,19 @@ import tempfile
 import unittest
 import zipfile
 
-from package_genesis_alpha2 import package
+from package_genesis_alpha2 import genesis_controls, package
 
 
 class Package(unittest.TestCase):
+    def test_alpha3_adds_only_diagnostic_controls(self):
+        baseline = genesis_controls()
+        alpha3 = genesis_controls(alpha3=True)
+        self.assertEqual(set(alpha3) - set(baseline), {'V_COPYTRACE.cmd', 'V_RTSTATS.cmd'})
+        for name, body in baseline.items():
+            self.assertEqual(alpha3[name], body)
+        for mode in ('copytrace', 'rtstats'):
+            self.assertIn(f'set "REZ_GENESIS_V={mode}"'.encode(), alpha3[f'V_{mode.upper()}.cmd'])
+
     def test_controls(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

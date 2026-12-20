@@ -18026,6 +18026,5 @@ mod intel_form_tests {
 
 #[cfg(feature = "genesis-v")]
 fn matrix_trial() -> bool {
-    super::by_hash::current_hash() == 0xf842_5d3c_03df_62a0
-        && super::shader_opt() & super::MATRIX_BIT != 0
+    super::active_genesis_v_trial(super::MATRIX_BIT)
 }

@@ -42,9 +42,74 @@ impl Observations {
     }
 }
 
+/// Per queue, index samples of (completed fence, clock read before the query).
+/// A sample below the target proves it was pending at the sampled tick.
+pub(crate) struct PendingObservations(Vec<(u64, u64)>);
+
+impl PendingObservations {
+    pub(crate) fn new(samples: impl Iterator<Item = (u64, u64)>) -> Self {
+        let mut points: Vec<_> = samples
+            .filter(|&(done, tick)| done != u64::MAX && tick != 0)
+            .collect();
+        points.sort_unstable();
+        let mut latest = 0;
+        points.retain(|&(_, tick)| {
+            if tick <= latest {
+                return false;
+            }
+            latest = tick;
+            true
+        });
+        Self(points)
+    }
+
+    pub(crate) fn before(&self, target: u64, begin: u64, end: u64) -> u64 {
+        let i = self.0.partition_point(|&(done, _)| done < target);
+        i.checked_sub(1)
+            .map_or(0, |i| self.0[i].1.min(end).saturating_sub(begin))
+    }
+}
+
+/// Divide the submission gap into observed pending, observed cleared,
+/// and unresolved time. Contradictory samples leave the whole gap unresolved.
+pub(crate) fn bracket_gap(total: u64, pending: u64, cleared: u64) -> (u64, u64, u64) {
+    match total.checked_sub(pending).and_then(|left| left.checked_sub(cleared)) {
+        Some(unresolved) => (pending, unresolved, cleared),
+        None => (0, total, 0),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bracket_pending_cleared_and_unknown() {
+        let pending = PendingObservations::new([(8, 180), (0, 101), (4, 130), (4, 110),
+            (u64::MAX, 500), (4, 0)].into_iter());
+        let cleared = Observations::new([(8, 160), (9, 190)].into_iter());
+        let part = |target| bracket_gap(100, pending.before(target, 100, 200), cleared.after(target, 100, 200));
+        assert_eq!(part(0), (0, 100, 0));
+        assert_eq!(part(4), (1, 59, 40));
+        assert_eq!(part(8), (30, 30, 40));
+        assert_eq!(part(9), (80, 10, 10));
+        assert_eq!(part(10), (80, 20, 0));
+        assert_eq!(bracket_gap(100, 80, 30), (0, 100, 0));
+    }
+
+    #[test]
+    fn pending_matches_linear_search_across_out_of_order_samples() {
+        let points: Vec<_> = (0..1000).map(|i| (i * 73 % 149, i * 97 % 997)).collect();
+        let index = PendingObservations::new(points.iter().copied());
+        for target in 0..151 {
+            for begin in (1..1000).step_by(19) {
+                let end = begin + 25;
+                let expected = points.iter().filter(|&&(done, _)| done < target)
+                    .map(|&(_, tick)| end.min(tick).saturating_sub(begin)).max().unwrap_or(0);
+                assert_eq!(index.before(target, begin, end), expected);
+            }
+        }
+    }
 
     #[test]
     fn pending_matches_swap_for_all_short_upload_sequences() {

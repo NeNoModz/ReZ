@@ -766,6 +766,12 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
     any |= feed_water_fallback(&mut f, h);
     // (tag 7)
     any |= super::sites::feed(h, &mut f);
+    #[cfg(feature = "genesis-v")]
+    if let trial @ 1.. = super::genesis_v_trials(h, super::shader_opt()) {
+        f.u64(12);
+        f.u32(trial);
+        any = true;
+    }
     if any { *f.0.finalize().as_bytes() } else { NO_RULES }
 }
 

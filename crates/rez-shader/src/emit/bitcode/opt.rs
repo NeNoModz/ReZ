@@ -765,9 +765,8 @@ impl Module {
         );
         self.optimise_with_branches(passes, branches);
         #[cfg(feature = "genesis-v")]
-        if crate::emit::by_hash::current_hash() == 0x39f0_e9ae_b156_a61c
-            && crate::emit::host_is_amd()
-            && crate::emit::shader_opt() & crate::emit::PROBE_BIT != 0
+        if crate::emit::host_is_amd()
+            && crate::emit::active_genesis_v_trial(crate::emit::PROBE_BIT)
         {
             for _ in 0..3 {
                 if !self.share_probe_products() { break; }

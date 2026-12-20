@@ -471,9 +471,15 @@ static WAITS: [AtomicU8; 2] = [const { AtomicU8::new(0) }; 2];
 #[cfg(feature = "genesis-v")]
 static COPY_TARGET: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
+#[cfg(feature = "genesis-v")]
+fn copy_observations() -> bool {
+    use crate::genesis_v::{COPY2, COPY_TRACE, enabled};
+    enabled(COPY2 | COPY_TRACE)
+}
+
 pub(crate) fn behind_copy(queue: usize, _target: u64) {
     #[cfg(feature = "genesis-v")]
-    if times() && crate::genesis_v::enabled(crate::genesis_v::COPY2) {
+    if times() && copy_observations() {
         COPY_TARGET[queue].store(_target, Ordering::Relaxed);
     }
     behind(queue, WAIT_COPY);
@@ -512,6 +518,8 @@ pub(crate) struct Sending {
     copy_target: u64,
     #[cfg(feature = "genesis-v")]
     copy_done: u64,
+    #[cfg(feature = "genesis-v")]
+    copy_done_after_clock: Option<u64>,
 }
 
 impl Sending {
@@ -521,18 +529,24 @@ impl Sending {
         // Read before queue_clock so the calibrated tick is an upper
         // bound on completion. This never changes a submission dependency.
         #[cfg(feature = "genesis-v")]
-        let (copy_target, copy_done) = if crate::genesis_v::enabled(crate::genesis_v::COPY2) {
+        let (copy_target, copy_done) = if copy_observations() {
             (COPY_TARGET[queue].swap(0, Ordering::Relaxed), host.copy_progress())
         } else {
             (0, 0)
         };
+        let clock = host.queue_clock(queue).map_or(0, |(now, _)| now);
+        #[cfg(feature = "genesis-v")]
+        let copy_done_after_clock = (clock != 0 && crate::genesis_v::enabled(crate::genesis_v::COPY_TRACE))
+            .then(|| host.copy_progress());
         Sending {
+            #[cfg(feature = "genesis-v")]
+            copy_done_after_clock,
             #[cfg(feature = "genesis-v")]
             copy_target,
             #[cfg(feature = "genesis-v")]
             copy_done,
             submission: SUBMISSIONS.fetch_add(1, Ordering::Relaxed) + 1,
-            clock: host.queue_clock(queue).map_or(0, |(now, _)| now),
+            clock,
             behind: WAITS[queue].swap(0, Ordering::Relaxed),
         }
     }
@@ -547,6 +561,8 @@ thread_local! {
         copy_target: 0,
         #[cfg(feature = "genesis-v")]
         copy_done: 0,
+        #[cfg(feature = "genesis-v")]
+        copy_done_after_clock: None,
     }) };
 }
 
@@ -564,7 +580,7 @@ pub(crate) fn sending(host: &crate::host::Host, queue: usize) {
         // not the next submission.
         WAITS[queue].store(0, Ordering::Relaxed);
         #[cfg(feature = "genesis-v")]
-        if crate::genesis_v::enabled(crate::genesis_v::COPY2) {
+        if copy_observations() {
             COPY_TARGET[queue].store(0, Ordering::Relaxed);
         }
     }
@@ -827,6 +843,10 @@ struct Gaps {
     #[cfg(feature = "genesis-v")]
     copy_cleared: Sum,
     #[cfg(feature = "genesis-v")]
+    copy_pending: Sum,
+    #[cfg(feature = "genesis-v")]
+    copy_pending_after_present: Sum,
+    #[cfg(feature = "genesis-v")]
     copy_after_present: Sum,
     #[cfg(feature = "genesis-v")]
     copy_cleared_after_present: Sum,
@@ -871,8 +891,14 @@ fn between(queue: usize, late: u64) -> Gaps {
     landed.sort_unstable_by_key(|s| s.start);
     let mut gaps = Gaps::default();
     #[cfg(feature = "genesis-v")]
-    let samples = crate::genesis_v::enabled(crate::genesis_v::COPY2).then(|| {
+    let samples = copy_observations().then(|| {
         crate::host::copy_progress::Observations::new(landed.iter().map(|s| (s.sent.copy_done, s.sent.clock)))
+    });
+    #[cfg(feature = "genesis-v")]
+    let pending = crate::genesis_v::enabled(crate::genesis_v::COPY_TRACE).then(|| {
+        crate::host::copy_progress::PendingObservations::new(
+            landed.iter().filter_map(|s| Some((s.sent.copy_done_after_clock?, s.sent.clock))),
+        )
     });
     for s in landed {
         if spans.reach != 0 && s.start > spans.reach {
@@ -893,10 +919,17 @@ fn between(queue: usize, late: u64) -> Gaps {
                 #[cfg(feature = "genesis-v")]
                 if s.sent.behind == WAIT_COPY && let Some(samples) = &samples {
                     let cleared = samples.after(s.sent.copy_target, cut, s.start);
+                    let known_pending = pending.as_ref().map_or(0, |samples| {
+                        samples.before(s.sent.copy_target, cut, s.start)
+                    });
+                    let (known_pending, _, cleared) =
+                        crate::host::copy_progress::bracket_gap(s.start - cut, known_pending, cleared);
+                    gaps.copy_pending.add(known_pending);
                     gaps.copy_cleared.add(cleared);
                     if spans.last == PRESENT_COPY {
                         gaps.copy_after_present.add(s.start - cut);
                         gaps.copy_cleared_after_present.add(cleared);
+                        gaps.copy_pending_after_present.add(known_pending);
                     }
                 }
                 let lead = spans.reach.saturating_sub(s.sent.clock);
@@ -967,6 +1000,22 @@ pub(crate) fn report() {
                 per_frame(tagged.ticks - gaps.copy_cleared.ticks),
                 per_frame(gaps.copy_after_present.ticks),
                 per_frame(gaps.copy_cleared_after_present.ticks),
+            );
+        }
+        #[cfg(feature = "genesis-v")]
+        if crate::genesis_v::enabled(crate::genesis_v::COPY_TRACE) {
+            let tagged = gaps.sent_behind[usize::from(WAIT_COPY)];
+            let pending = gaps.copy_pending.ticks;
+            let cleared = gaps.copy_cleared.ticks;
+            let per_frame = |ticks| ms(ticks) / frames;
+            tracing::info!(
+                "Genesis V copytrace queue={queue} frames={frames:.0} gaps={} tagged_ms={:.4} pending_ms={:.4} cleared_ms={:.4} unresolved_ms={:.4} after_present_pending_ms={:.4}",
+                tagged.stretches,
+                per_frame(tagged.ticks),
+                per_frame(pending),
+                per_frame(cleared),
+                per_frame(tagged.ticks - pending - cleared),
+                per_frame(gaps.copy_pending_after_present.ticks),
             );
         }
         for (name, s) in &sums {

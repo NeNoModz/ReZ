@@ -3,19 +3,21 @@ use std::sync::{
     OnceLock,
     atomic::{AtomicU64, Ordering::Relaxed},
 };
-pub const COPY: u8 = 1;
-pub const SHADOW: u8 = 2;
-pub const CACHE: u8 = 4;
-pub const RT: u8 = 8;
+pub const COPY: u16 = 1;
+pub const SHADOW: u16 = 2;
+pub const CACHE: u16 = 4;
+pub const RT: u16 = 8;
 
-pub const COPY2: u8 = 16;
-pub const RT2: u8 = 32;
-const PROBE: u8 = 64;
-const MATRIX: u8 = 128;
-const ALPHA1: u8 = COPY | SHADOW | CACHE | RT;
-const NEW: u8 = COPY2 | RT2;
+pub const COPY2: u16 = 16;
+pub const RT2: u16 = 32;
+const PROBE: u16 = 64;
+const MATRIX: u16 = 128;
+pub const COPY_TRACE: u16 = 256;
+pub const RT_BUILD_STATS: u16 = 512;
+const ALPHA1: u16 = COPY | SHADOW | CACHE | RT;
+const NEW: u16 = COPY2 | RT2;
 
-fn parse(value: &str) -> u8 {
+fn parse(value: &str) -> u16 {
     value.split(',').fold(0, |mask, item| {
         mask | match item.trim() {
             "copy" => COPY,
@@ -29,17 +31,19 @@ fn parse(value: &str) -> u8 {
             "probe" => PROBE,
             "matrix" => MATRIX,
             "hot" => PROBE | MATRIX,
+            "copytrace" => COPY_TRACE,
+            "rtstats" => RT_BUILD_STATS,
             "all" => ALPHA1 | NEW | PROBE | MATRIX,
             _ => 0,
         }
     })
 }
-pub fn enabled(bit: u8) -> bool {
-    static MASK: OnceLock<u8> = OnceLock::new();
+pub fn enabled(bit: u16) -> bool {
+    static MASK: OnceLock<u16> = OnceLock::new();
     *MASK.get_or_init(|| {
         let mask = parse(&std::env::var("REZ_GENESIS_V").unwrap_or_default());
         tracing::info!(
-            "Genesis V alpha 2.2 requested copy={} shadow={} cache={} rt={} copy2={} rt2={} probe={} matrix={}",
+            "Genesis V alpha 3 requested copy={} shadow={} cache={} rt={} copy2={} rt2={} probe={} matrix={} copytrace={} rtstats={}",
             mask & COPY != 0,
             mask & SHADOW != 0,
             mask & CACHE != 0,
@@ -48,6 +52,8 @@ pub fn enabled(bit: u8) -> bool {
             mask & RT2 != 0,
             mask & PROBE != 0,
             mask & MATRIX != 0,
+            mask & COPY_TRACE != 0,
+            mask & RT_BUILD_STATS != 0,
         );
         mask
     }) & bit
@@ -141,6 +147,7 @@ pub fn frame() {
     if (FRAMES.fetch_add(1, Relaxed) + 1) % 150 != 0 {
         return;
     }
+    crate::rt::report_build_stats();
     let [
         covered,
         complete,
@@ -174,6 +181,7 @@ mod tests {
         assert_eq!(parse("hot"), parse("probe,matrix"));
         assert_eq!(parse("hot") & (ALPHA1 | NEW), 0);
         assert_eq!(parse("all"), 255);
+        assert_eq!(parse("copytrace,rtstats"), COPY_TRACE | RT_BUILD_STATS);
         assert_eq!(parse("unknown"), 0);
     }
     #[test]

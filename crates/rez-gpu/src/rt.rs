@@ -112,6 +112,10 @@ use crate::sparse::{Class, Span, Sparse};
 mod instance_lookup;
 #[cfg(test)]
 mod instance_warp;
+#[cfg(feature = "genesis-v")]
+mod build_stats;
+#[cfg(feature = "genesis-v")]
+pub(crate) use build_stats::report as report_build_stats;
 
 fn hash_instances() -> bool {
     static HASH: OnceLock<bool> = OnceLock::new();
@@ -4229,6 +4233,8 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
     }
     // The builds.
     let mut descs = Vec::new();
+    #[cfg(feature = "genesis-v")]
+    let mut build_stats = build_stats::enabled().then(Vec::new);
     // The distinct destination resources of `descs`, for scoped UAV barriers
     // around the builds (several builds may share one block resource).
     let mut build_resources: Vec<ID3D12Resource> = Vec::new();
@@ -4405,6 +4411,14 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
             });
             let at = slot.as_ref().map(|s| s.1);
             let build_gen = BUILD_GEN.fetch_add(1, Ordering::Relaxed);
+            #[cfg(feature = "genesis-v")]
+            if let Some(observed) = &mut build_stats {
+                let previous = m.get(&job.dest).filter(|s| s.gpu == gpu && s.resource.as_raw() == resource.as_raw());
+                observed.push(build_stats::Destination {
+                    generation: build_gen,
+                    previous: previous.map(|s| s.build_gen),
+                });
+            }
             let (prev_holds, prev_span) = if job.top {
                 m.get(&job.dest)
                     .filter(|s| s.top && s.gpu == gpu)
@@ -4617,6 +4631,10 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
             after.push(transition(&p.resource, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE));
         }
         l4.ResourceBarrier(&after);
+    }
+    #[cfg(feature = "genesis-v")]
+    if let Some(observed) = build_stats {
+        build_stats::record(&observed, &descs, &jobs);
     }
     for (dest, resource, gpu, span, holds, build_gen) in &tops {
         shown_built(l, *dest, resource, *gpu, span, holds, *build_gen);

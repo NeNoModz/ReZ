@@ -23,6 +23,9 @@ use crate::host::host;
 
 #[path = "compiler_guard.rs"]
 pub(crate) mod compiler_guard;
+#[cfg(feature = "genesis-v")]
+#[path = "shader_profile.rs"]
+mod shader_profile;
 
 /// A stream's graphics state, owned (the title's stream lives only for the
 /// creation call). Subobjects the stream leaves out keep D3D12's defaults.
@@ -1240,7 +1243,7 @@ impl HostPipeline {
         let has_inputs =
             compute.is_none() && mesh.is_none() && !zero_gs_rect && g.is_some_and(|g| !g.inputs.is_empty());
         let flags = root_flags(compute.is_some(), mesh.is_some(), has_pixel, has_inputs, host.mesh_shaders());
-        let (root, root_blob) = match root_signature(&host.device, &params, &samplers, flags) {
+        let (root, serialized_root) = match root_signature(&host.device, &params, &samplers, flags) {
             Ok(root) => root,
             Err(e) if can_fallback => {
                 tracing::warn!(
@@ -1257,10 +1260,10 @@ impl HostPipeline {
         };
         // Only names the cached blobs from here on.
         let root_blob: Cow<'_, [u8]> = if places.is_empty() {
-            Cow::Borrowed(&root_blob)
+            Cow::Borrowed(&serialized_root)
         } else {
-            let mut combined = Vec::with_capacity(root_blob.len() + places.len());
-            combined.extend_from_slice(&root_blob);
+            let mut combined = Vec::with_capacity(serialized_root.len() + places.len());
+            combined.extend_from_slice(&serialized_root);
             combined.extend_from_slice(&places);
             Cow::Owned(combined)
         };
@@ -1314,6 +1317,10 @@ impl HostPipeline {
                 }
             };
             tracing::trace!(?shaders, "host pipeline: made");
+            #[cfg(feature = "genesis-v")]
+            if let Some(stage) = bound.first() {
+                shader_profile::save(stage, &name, code_bytes(&desc.CS), &serialized_root);
+            }
             crate::host::name(&pso, || format!("{shaders:?}"));
             let group_base = bound.first().and_then(|stage| {
                 let (param, _) = stage.user_data?;

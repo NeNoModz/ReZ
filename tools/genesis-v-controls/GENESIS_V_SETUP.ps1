@@ -1,4 +1,4 @@
-# Windows PowerShell 5.1. Only add the two Genesis V test keys if missing.
+# Windows PowerShell 5.1. Add missing Genesis V test keys.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if (Get-Process -Name 'ReZ-Launcher','rez-engine','game_scarlett_master' -ErrorAction SilentlyContinue) {
@@ -6,11 +6,14 @@ if (Get-Process -Name 'ReZ-Launcher','rez-engine','game_scarlett_master' -ErrorA
 }
 foreach ($name in 'rez-engine.exe','V_BASELINE.cmd','V_HOT.cmd','scripts\PLAY_AMD.ps1','scripts\ENV_AMD.ps1','scripts\engine-switches.txt','..\..\ReZ-Launcher.exe') {
     if (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot $name) -PathType Leaf)) {
-        throw "Missing $name. Extract inside the copied Alpha 2.2 version folder beside rez-engine.exe."
+        throw "Missing $name. Extract inside the copied version folder beside rez-engine.exe."
     }
 }
 $list = Join-Path $PSScriptRoot 'scripts\engine-switches.txt'
 $keys = 'REZ_GENESIS_V','REZ_CARD_TIMES'
+if (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'V_COPYTRACE.cmd') -PathType Leaf) {
+    $keys += 'REZ_GENESIS_V_SHADER_SAVE'
+}
 $before = [IO.File]::ReadAllText($list)
 if ($before -notmatch '(?m)^REZ_[A-Z0-9_]+\r?$') { throw 'Invalid engine-switches.txt. No switches added.' }
 $missing = @($keys | Where-Object { $_ -notin ($before -split '\r?\n') })

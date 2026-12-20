@@ -399,6 +399,40 @@ pub fn shader_opt() -> u32 {
 pub(crate) const PROBE_BIT: u32 = 1 << 19;
 #[cfg(feature = "genesis-v")]
 pub(crate) const MATRIX_BIT: u32 = 1 << 20;
+
+#[cfg(feature = "genesis-v")]
+pub fn global_shader_cache_mask(mask: u32) -> u32 {
+    mask & !(PROBE_BIT | MATRIX_BIT)
+}
+
+// Both lowering and the per-container key use the same hash and predicate.
+#[cfg(feature = "genesis-v")]
+fn genesis_v_trials(hash: u64, mask: u32) -> u32 {
+    mask & match hash {
+        0x39f0_e9ae_b156_a61c => PROBE_BIT,
+        0xf842_5d3c_03df_62a0 => MATRIX_BIT,
+        _ => 0,
+    }
+}
+
+#[cfg(feature = "genesis-v")]
+fn active_genesis_v_trial(bit: u32) -> bool {
+    genesis_v_trials(by_hash::current_hash(), shader_opt()) & bit != 0
+}
+
+#[cfg(all(test, feature = "genesis-v"))]
+#[test]
+fn genesis_v_trials_are_scoped_to_their_own_program() {
+    let base = 277759;
+    let variants = [0, PROBE_BIT, MATRIX_BIT, PROBE_BIT | MATRIX_BIT];
+    for trial in variants {
+        let mask = base | trial;
+        assert_eq!(global_shader_cache_mask(mask), base);
+        assert_eq!(genesis_v_trials(0, mask), 0);
+        assert_eq!(genesis_v_trials(0x39f0_e9ae_b156_a61c, mask), trial & PROBE_BIT);
+        assert_eq!(genesis_v_trials(0xf842_5d3c_03df_62a0, mask), trial & MATRIX_BIT);
+    }
+}
 pub(crate) const LOOP_TAILS_BIT: u32 = 1 << 17;
 pub(crate) const HALF_ROUND_BIT: u32 = 1 << 16;
 

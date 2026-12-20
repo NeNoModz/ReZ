@@ -1,10 +1,37 @@
-# REZ Genesis V Alpha 2.2
+# REZ Genesis V Alpha 3
+
+Alpha 3 starts from the Alpha 2.2 handoff at `dce71384`. It keeps the same launcher and graphics settings. Use the [Alpha 3 experimental workflow](https://github.com/NeNoModz/ReZ/actions/workflows/genesis-v-alpha-3.yml) to find the build for the commit you are testing. Extract the inner ZIP into a copy of the supported version folder, next to `rez-engine.exe`.
+
+| Priority | Alpha 3 implementation | How to check |
+| --- | --- | --- |
+| Copy and graphics queue stalls | Bracket copy-fence progress with the graphics or compute queue's calibrated timestamp. Categorize gaps in front of submissions tagged only with a copy wait. Queue signals and waits follow the existing path. | Run `V_COPYTRACE.cmd` and find `Genesis V copytrace` lines. Fields are milliseconds per rendered frame. Pending and cleared are observed time bounds within tagged gaps. Unresolved covers missing samples and ambiguous intervals. A pending fence and CPU delay can overlap. |
+| Acceleration structures | Count recorded BLAS and TLAS builds, updates, recurring live destinations, repeated addresses and matching input descriptors within a recording batch. | Run `V_RTSTATS.cmd`. Address and descriptor matches identify candidates for investigation. GPU writes can change the bytes behind the same address, so every build still executes. |
+| Final Gather | Identify the actual AMD compute pipeline and export its DXIL with its serialized root signature. The similarly named HLSL in the generic replacement folder is outside the default AMD replacement path. | Capture `2dc364df5d3278b8` and verify the log's replacement and fallback flags. Use those exact bytes for any comparison. A generic HLSL rewrite validated with DXV and reduced static texture-load sites from 15 to 13. It remains outside the AMD build pending a matching capture. |
+| Probe and matrix occupancy | The same export covers `39f0e9aeb156a61c` and `f8425d3c03df62a0`. | Capture baseline, probe and matrix separately. On Windows analyze the DXIL and root signature with AMD RGA targeting gfx1101. Record VGPRs, SGPRs, LDS, scratch and wave size. Use Radeon GPU Profiler for occupancy and GPU time on the RX 7800 XT. |
+| Cache invalidation | Key probe and matrix translation flags only on their matching shader hashes. The lowering and shader cache use the same eligibility function. Driver pipeline manifests retain the full settings mask and their existing input checks. | Warm Alpha 3 with `V_BASELINE.cmd`, then switch to `V_PROBE.cmd`, `V_MATRIX.cmd` and `V_HOT.cmd`. Compare startup translation hits and misses. The first Alpha 3 launch can rebuild older cache entries due to the source hash. |
+
+The new diagnostics are opt-in. To capture the three compute pipelines, start from a command prompt in the copied version folder and run:
+
+```bat
+set "REZ_GENESIS_V_SHADER_SAVE=C:\REZ-Profiles\baseline"
+V_BASELINE.cmd
+```
+
+For a captured pair on Windows, run RGA from the directory containing the two files:
+
+```bat
+rga -s dx12 -c gfx1101 --cs-blob shader.dxil --rs-bin root-signature.bin --isa isa.txt -a stats.csv --livereg live-vgpr.txt
+```
+
+Use a separate output folder and fully close the launcher and engine between tests. A matching `Genesis V compute pipeline saved` line prints the result. Capture the same scene with no experimental override at the stock AMD shadow path. Use the existing baseline and independent mode CMDs to compare changes. Record engine hash, shader flags, routes, warmed caches and settings alongside the timings.
+
+CI validates the Windows build, startup controls, shader compiler output, renderer tests and package integrity. Queue costs, physical register use, visible equivalence and native FPS require hardware results from Alpha 3. The Alpha 2.2 observations below are useful for selecting scenes and passes. Keep Genesis IV and Alpha 2.2 available for rollback.
 
 Experimental RX 7800 XT overlay on the same Genesis IV installation used for Alpha 1. No hardware FPS gain has been verified. Keep the working launcher folder for rollback. Engine and GPU experiments default to off for the Genesis V layer. Genesis IV settings remain in effect.
 
-## Alpha 3 handoff · December 20, 2026
+## Alpha 2.2 measurements and original Alpha 3 priorities · December 20, 2026
 
-**Start here.** Alpha 2.2 is the last tested engine. Alpha 3 is proposed. Keep the normal launcher, native image quality, traffic and road streaming, RT, frame pacing, XeSS, FSR and frame generation intact. Focus on rendered FPS on the RX 7800 XT. Keep new work opt-in. No additional user capture is needed to begin.
+**Recorded on Alpha 2.2.** These notes predate the Alpha 3 build. Keep the normal launcher, native image quality, traffic and road streaming, RT, frame pacing, XeSS, FSR and frame generation intact. Focus on rendered FPS on the RX 7800 XT. Keep new work opt-in. No additional user capture is needed to begin.
 
 ### What actually ran
 
