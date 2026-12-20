@@ -1,6 +1,12 @@
 # ReZ Mark 85 handoff — December 20, 2026
 
-## Alpha 2 • Genesis V • current checkpoint
+## Alpha 2.1 • archive writer fix • current checkpoint
+
+Extract REZ-Mark85-Alpha2.1-Fix.zip over the existing Alpha 2 folder next to Suit and payload.sha256. Replace REZ85.ps1 and rerun 1_CHECK.cmd. Confirm the Alpha 2.1 banner and archive check pass before 2_ENABLE.cmd. If this fails, collect Check.log. The patch retains the installed tool for stock reads and uses a hash-pinned Windows writer for check, install and uninstall. Enable reads every rebuilt loose resource back with the stock reader before copying the menu. Use Disable after a failed install if a backup was created.
+
+[Windows build](https://github.com/NeNoModz/ReZ/actions/runs/50695572576) passed startup and split tests. [Harness](https://github.com/NeNoModz/ReZ/actions/runs/50695279328) compressed and reconstructed all 22 replacements locally byte-for-byte using the exported source locations and format 2. Direct upstream parsing found one drawable in each original and replacement without modifying the model root. [Installer checks](https://github.com/NeNoModz/ReZ/actions/runs/50695840667) passed. Full game archive check, real deployment and outfit behavior still require the user's machine. The first development Windows build overflowed its default stack. Use the successful build with the larger stack and the hash in REZ85.ps1. Update the pinned hash after any rebuild.
+
+## Alpha 2 • Genesis V • base package
 
 Use branch feat/rez-iron-man-mk46. Private deliverable REZ-Mark85-Alpha2.zip, SHA-256 d75d58069ad7d68820894fc15a1d88b61991c0aba2227074fdddeeba1e6e4adc. Keep user-supplied models, game data, paths and the private ZIP off GitHub. This supersedes the OpenSix and standalone ASI instructions below. No multiplayer server is involved.
 
@@ -10,11 +16,11 @@ The Genesis V alpha 2 mods.rs and user log confirm ViceHook loading. The launche
 
 For reproduction, take the Alpha 1 o6_pack.py output, prepend each original donor's first 8 bytes and the manifest flags as little-endian u64 to the decoded part bytes. Stage under Suit/packs.rpf/packs/base/models/metapeds_s.rpf. templates.json is the private parts.json. payload.sha256 covers all 22 ZDDs, templates.json and the menu. vicerpf 0.6.0 mod init and mod zip enumerated 22 files offline with a test build label. The installer generates the real manifest from the game. [Windows PowerShell test](https://github.com/NeNoModz/ReZ/actions/runs/50694346695) parsed the script and exercised backup/restore with fixture files, including preservation of a newer menu. [Foundation checks](https://github.com/NeNoModz/ReZ/actions/runs/50694346697).
 
-## Live archive check failed — stop before Enable
+## Original Alpha 2 failure before the patch
 
 The user's Alpha 2 Check.log reached vicerpf mod check after template verification. All 22 entries failed with two errors each. The reader saw zero drawables where it expected one, and the physical-block writer requires the original payload length. Compared every logged old length against the source export. All are exactly the donor size minus the 16-byte RSC8 header. All 22 proposed lengths equal our full wrapped files, and all remain too large after removing 16 bytes. Do not truncate, skip checks or rerun Alpha 2 unchanged. No installation occurred.
 
-Next isolate a byte-identical unwrapped donor round trip in the archive checker. Confirm one drawable and the original virtual/physical section boundary. Then either build within both original section budgets or implement a resource-aware writer and verify it can rebuild and read back changed section sizes. Test one entry before regenerating all 22. The earlier offline reader used a temporary fragment adapter and did not validate the actual mod import route. No runtime outfit or flight results yet. Older notes below are historical.
+
 
 ## Alpha 1 update
 
