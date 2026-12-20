@@ -27,8 +27,21 @@ The fitted GLB SHA-256 is 7cc5ecacb2ae344124a71c4a1a8fbe1e4493eba04c7a78e89840a3
 
 All 160,245 triangles survived, with 52 distinct weighted bones and maximum per-axis position error under 0.015 mm. Six BGRA color maps validated. Eleven additional maps are for review only. Confirm glass alpha and native material channels before relying on them.
 
+## Actual donor validation and first color study
+
+The user supplied the complete 155240 export. All 22 RSC8 version 0xb1 dictionaries passed size, ZIP integrity and SHA-256 checks. The head is present as a dictionary. No further export is needed at this stage.
+
+Run these offline after the steps above with the pinned reader, fitted GLB, decoded male reference and unchanged archive. Supply the local vicerpf 0.6.0 CLI for texture name lookup. Keep these results outside the game.
+
+```sh
+python o6_dictionary.py REZ-Mark85-Native-Rig-Study.glb ambient_malebody.zft REZ-Mark85-Parts-20261220-155240.zip rez-upstream-reader zdd-verified
+python o6_diffuse.py zdd-verified o6-textures vicerpf zdd-color
+```
+
+Six provisional material slots produced 18 dictionary studies, each set using all 160,245 suit triangles. Primary dictionaries have two LODs and the hi/lo variants have one each. All 24 model layouts passed readback including ordered indices, UVs, weighted joint hashes, position tolerance and normal direction (worst deviation under 0.94 degrees against fitted GLB). The independent decoder uses an in-memory root adapter on a temporary copy. This checks geometry only, not game acceptance. Rechecked all 18 after embedding the color data. All six BGRA maps were tiled and decoded byte-for-byte. Geometry CI passed on [Linux and Windows](https://github.com/NeNoModz/ReZ/actions/runs/50691672047). 91 tests including texture tiling passed locally.
+
 ## Remaining gates
 
-1. Inspect actual base, high and low .zdd files for drawable layout, material references, page budgets and palette rules. The head may only resolve as .zfid. Do not substitute it for .zdd. Keep missing entries explicit.
-2. Map the material groups to compatible donor slots, pack textures and LODs, and verify bounds and bone references in the final decoded dictionaries. Validate kit and manifest before packaging. Never rename raw streams or fragments to .o6ped.
-3. Verify registration on the exact ReZ executable. Its DLL and ASI support alone does not establish OpenSix compatibility. Test an isolated copy and reversible character spawn before integrating controller, faceplate, VFX or flight. Defer damage.
+1. The conversion tests a material per slot. Make anatomical assignments, hide or replace head and eyes, and check joint transforms, bounds, silhouette and clipping during animation. Do not leave the placeholder slot mapping in a release.
+2. Generate simplified LODs, real mip chains and appropriate texture compression. Full geometry repeats at all distances and the current single-level color studies retain original buffers. Check page budgets, auxiliary channels, meshlet cones, glass alpha, specular and emissive lighting. The files are deliberately named .study. Do not install or rename them.
+3. Validate registration, kit, texture metadata, dictionary names and manifest against OpenSix before preparing an installable pack. Confirm loader support on ReZ with reversible offline spawn. Then integrate controller, faceplate, flight and VFX. Defer damage.
