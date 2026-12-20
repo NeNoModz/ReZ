@@ -1,5 +1,10 @@
 # REZ Iron Man — Mark 85 working asset
 
+**Project on hold.** See the [ReZ handoff](HANDOFF.md) for the current
+Iron Man checkpoint, pending requirements, Alpha 2 download and full
+Genesis optimization history.
+
+
 The user supplied a rigged Endgame Mark 85 after initially selecting Civil War's
 Mark XLVI. Current asset work uses that supplied Mark 85. The shared controller
 still has its original `mk46_core.h` filename and namespace.
