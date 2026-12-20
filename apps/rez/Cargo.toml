@@ -31,6 +31,7 @@ rez-ultrawide.workspace = true
 tracing.workspace = true
 
 [features]
+genesis-v = ["genesis-iv", "rez-gpu/genesis-v"]
 genesis-iv = ["genesis-iii", "rez-gpu/genesis-iv"]
 genesis-iii = ["rez-gpu/genesis-iii"]
 cpu-layout = ["rez-gpu/cpu-layout"]

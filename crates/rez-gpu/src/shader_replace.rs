@@ -429,6 +429,20 @@ fn read(dir: &Path) -> Result<Replacements, String> {
             tracing::info!(file = %path.display(), "shader replacement {name} is retired; the translation is used");
             continue;
         }
+        #[cfg(feature = "genesis-v")]
+        if path.file_name().is_some_and(|n| n == "191ecaed66eea3b1.compute.dxil")
+            && crate::genesis_v::enabled(crate::genesis_v::SHADOW)
+        {
+            let candidate = dir.join("genesis-v").join("191ecaed66eea3b1.compute.dxil");
+            match load(&candidate) {
+                Ok((key, file)) => {
+                    tracing::info!("Genesis V shadow variant loaded");
+                    files.insert(key, file);
+                    continue;
+                }
+                Err(why) => tracing::warn!("Genesis V shadow unavailable ({why}), using original"),
+            }
+        }
         match load(&path) {
             Ok((key, file)) => {
                 files.insert(key, file);

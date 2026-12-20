@@ -5711,6 +5711,8 @@ impl State {
         self.observe_rr_dispatch(p);
         let asked = [x, y, z];
         let [x, y, z] = if threads { groups_of(p, asked) } else { asked };
+        #[cfg(feature = "genesis-v")]
+        crate::genesis_v::dispatch(p, Some([x, y, z]));
         #[cfg(feature = "command-trace")]
         if crate::command_capture::enabled() {
             let group = p.stages.first().and_then(|s| s.translated().threads).unwrap_or([0; 3]);
@@ -8866,6 +8868,8 @@ impl State {
             None
         };
         let hash = based.and(p.stages.first()).map(|stage| stage.shader.hash.as_str());
+        #[cfg(feature = "genesis-v")]
+        if kind == DISPATCH { crate::genesis_v::dispatch(p, None); }
         let exempt = hash.and_then(crate::indirect::bounded)
             .filter(|_| !water.is_some_and(|r| r.needs_split));
         let parts = based

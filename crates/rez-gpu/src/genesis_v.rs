@@ -1,0 +1,144 @@
+//! Genesis V experiments. All switches are process-local and off by default.
+use std::sync::{
+    OnceLock,
+    atomic::{AtomicU64, Ordering::Relaxed},
+};
+pub const COPY: u8 = 1;
+pub const SHADOW: u8 = 2;
+pub const CACHE: u8 = 4;
+pub const RT: u8 = 8;
+
+fn parse(value: &str) -> u8 {
+    value.split(',').fold(0, |mask, item| {
+        mask | match item.trim() {
+            "copy" => COPY,
+            "shadow" => SHADOW,
+            "cache" => CACHE,
+            "rt" => RT,
+            "all" => COPY | SHADOW | CACHE | RT,
+            _ => 0,
+        }
+    })
+}
+pub fn enabled(bit: u8) -> bool {
+    static MASK: OnceLock<u8> = OnceLock::new();
+    *MASK.get_or_init(|| {
+        let mask = parse(&std::env::var("REZ_GENESIS_V").unwrap_or_default());
+        tracing::info!(
+            "Genesis V alpha 1 requested copy={} shadow={} cache={} rt={}",
+            mask & COPY != 0,
+            mask & SHADOW != 0,
+            mask & CACHE != 0,
+            mask & RT != 0
+        );
+        mask
+    }) & bit
+        != 0
+}
+
+// Taper only the retained cache over the final four percentage points.
+// The ordinary trim still enforces recent holds, fence lifetimes and the hard guard.
+pub fn ceiling(limit: u64, used: u64, budget: u64, floor: u64, enter: u64) -> u64 {
+    if budget == 0 || limit <= floor || enter < 4 {
+        return limit;
+    }
+    let budget = u128::from(budget);
+    let remaining = (budget * u128::from(enter)).saturating_sub(u128::from(used) * 100);
+    let span = 4 * budget;
+    if remaining >= span {
+        return limit;
+    }
+    let ratio = remaining * 65536 / span;
+    floor + (u128::from(limit - floor) * ratio / 65536) as u64
+}
+
+static COUNTS: [AtomicU64; 10] = [const { AtomicU64::new(0) }; 10];
+pub const COVERED: usize = 0;
+pub const COMPLETE: usize = 1;
+pub const QUEUED: usize = 2;
+pub const TAPER: usize = 3;
+pub fn note(index: usize) {
+    if crate::cardzones::times() {
+        COUNTS[index].fetch_add(1, Relaxed);
+    }
+}
+pub fn build(top: bool, update: bool, repeat: bool) {
+    if !crate::cardzones::times() {
+        return;
+    }
+    note(if top { 4 } else { 5 });
+    if update {
+        note(6)
+    }
+    if repeat {
+        note(7)
+    }
+}
+pub fn dispatch(p: &crate::pipeline::host::HostPipeline, groups: Option<[u32; 3]>) {
+    if !crate::cardzones::times() {
+        return;
+    }
+    let Some(s) = p.stages.first() else { return };
+    if s.shader.hash.as_str() != "39f0e9aeb156a61c" {
+        return;
+    }
+    let index = if groups.is_some() { 8 } else { 9 };
+    static LOGGED: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+    let count = LOGGED[index - 8].fetch_add(1, Relaxed);
+    if count < 4 || count.is_power_of_two() {
+        tracing::info!(
+            "Genesis V 39f0e9aeb156a61c pipeline={} threads={:?} groups={groups:?} indirect={}",
+            p.name,
+            s.translated().threads,
+            groups.is_none()
+        );
+    }
+    note(index);
+}
+pub fn frame() {
+    static FRAMES: AtomicU64 = AtomicU64::new(0);
+    if (FRAMES.fetch_add(1, Relaxed) + 1) % 150 != 0 {
+        return;
+    }
+    let [
+        covered,
+        complete,
+        queued,
+        taper,
+        top,
+        bottom,
+        updates,
+        repeats,
+        direct,
+        indirect,
+    ] = COUNTS.each_ref().map(|c| c.swap(0, Relaxed));
+    tracing::info!(
+        "Genesis V 150 frames copy_fast={covered} copy_complete={complete} copy_waits={queued} taper_calls={taper} TLAS={top} BLAS={bottom} updates={updates} adjacent_same_destination={repeats} 39f0_direct={direct} 39f0_indirect={indirect}"
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn switches() {
+        assert_eq!(parse(""), 0);
+        assert_eq!(parse("copy, cache,copy"), 5);
+        assert_eq!(parse("all"), 15);
+        assert_eq!(parse("unknown"), 0);
+    }
+    #[test]
+    fn pressure() {
+        assert_eq!(ceiling(1024, 86, 100, 256, 90), 1024);
+        assert_eq!(ceiling(1024, 88, 100, 256, 90), 640);
+        assert_eq!(ceiling(1024, 90, 100, 256, 90), 256);
+        assert_eq!(ceiling(128, 95, 100, 256, 90), 128);
+        assert_eq!(ceiling(1024, 90, 0, 256, 90), 1024);
+        let mut last = u64::MAX;
+        for pct in 0..=100 {
+            let cap = ceiling(u64::MAX, u64::MAX / 100 * pct, u64::MAX, 256, 90);
+            assert!((256..=last).contains(&cap));
+            last = cap;
+        }
+    }
+}

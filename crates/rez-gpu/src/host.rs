@@ -256,6 +256,8 @@ pub(crate) struct Host {
     /// Per host queue, the value of `copy_fence` it was told to wait for
     /// last, or found reached ([`Host::behind_copies`]).
     copy_waited: Mutex<[u64; 2]>,
+    #[cfg(feature = "genesis-v")]
+    copy_covered: [AtomicU64; 2],
     /// Signalled on the graphics queue behind changes to the tile mappings
     /// of the pieces' buffers ([`Host::geometry_tiles_sent`]): the last
     /// value signalled, and the value the copy queue was told to wait for
@@ -2587,6 +2589,8 @@ fn create(usage: HostUse) -> Result<Host, DeviceFailure> {
             copy_fence,
             copy_sent: std::sync::atomic::AtomicU64::new(0),
             copy_waited: Mutex::new([0; 2]),
+            #[cfg(feature = "genesis-v")]
+            copy_covered: [const { AtomicU64::new(0) }; 2],
             tiles_fence,
             tiles_sent: std::sync::atomic::AtomicU64::new(0),
             tiles_waited: std::sync::atomic::AtomicU64::new(0),
@@ -8713,6 +8717,15 @@ impl Host {
         }
         self.signal_copies();
         let value = self.copy_sent.load(Ordering::Acquire);
+        // Only publish a dependency once completed or successfully enqueued.
+        // A stale observation falls back to the original locked path.
+        #[cfg(feature = "genesis-v")]
+        let publish = crate::genesis_v::enabled(crate::genesis_v::COPY);
+        #[cfg(feature = "genesis-v")]
+        if publish && value <= self.copy_covered[queue].load(Ordering::Acquire) {
+            crate::genesis_v::note(crate::genesis_v::COVERED);
+            return;
+        }
         let mut waited = self.copy_waited.lock().unwrap_or_else(|e| e.into_inner());
         if value <= waited[queue] {
             return;
@@ -8721,6 +8734,13 @@ impl Host {
         COPY_WAITS[0].fetch_add(1, Ordering::Relaxed);
         // SAFETY: a plain query.
         if unsafe { self.copy_fence.GetCompletedValue() } >= value {
+            #[cfg(feature = "genesis-v")]
+            {
+                crate::genesis_v::note(crate::genesis_v::COMPLETE);
+                if publish {
+                    self.copy_covered[queue].store(value, Ordering::Release);
+                }
+            }
             return;
         }
         // SAFETY: our queue and the copy queue's fence, at a value whose
@@ -8730,6 +8750,13 @@ impl Host {
         }
         COPY_WAITS[1].fetch_add(1, Ordering::Relaxed);
         crate::cardzones::behind(queue, crate::cardzones::WAIT_COPY);
+        #[cfg(feature = "genesis-v")]
+        {
+            crate::genesis_v::note(crate::genesis_v::QUEUED);
+            if publish {
+                self.copy_covered[queue].store(value, Ordering::Release);
+            }
+        }
     }
 
     /// Ahead of submission `number`'s lists and of everything else of it:

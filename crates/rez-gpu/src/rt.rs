@@ -3396,6 +3396,8 @@ fn fast_trace_flags(top: bool, flags: u32) -> u32 {
     let mode = *MODE.get_or_init(|| match std::env::var("REZ_RT_FAST_TRACE").ok().as_deref().map(str::trim) {
         Some("0" | "off") => Mode::Off,
         Some("all" | "blas") => Mode::All,
+        #[cfg(feature = "genesis-v")]
+        None if crate::genesis_v::enabled(crate::genesis_v::RT) => Mode::Off,
         _ => Mode::TlasOnly,
     });
     let allow_update = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_UPDATE.0 as u32;
@@ -4526,6 +4528,8 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
             && crate::genesis::iii::enabled(crate::genesis::iii::BATCH);
         let mut inline = short.then(crate::genesis::planning::ShortBuildBatch::default);
         let mut batch = (descs.len() > 1 && !short).then(BuildBatch::default);
+        #[cfg(feature = "genesis-v")]
+        let mut previous_dest = None;
         for ((desc, k, slot), (at, scratch_size, result_size)) in descs.iter_mut().zip(build_memory) {
             desc.ScratchAccelerationStructureData = match at {
                 Ok(title) => title,
@@ -4546,6 +4550,12 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
                 DestBuffer: post_gpu + 8 * u64::from(s),
                 InfoType: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_COMPACTED_SIZE,
             });
+            #[cfg(feature = "genesis-v")]
+            {
+                let update = desc.Inputs.Flags.0 & D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE.0 != 0;
+                crate::genesis_v::build(top, update, previous_dest == Some(dest));
+                previous_dest = Some(dest);
+            }
             l4.BuildRaytracingAccelerationStructure(desc, info.as_ref().map(std::slice::from_ref));
         }
         // Scoped to the built structures and layer scratch, or global when any

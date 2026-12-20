@@ -16,6 +16,8 @@
 //! `present` (swap chain).
 
 mod genesis;
+#[cfg(feature = "genesis-v")]
+mod genesis_v;
 mod submitzones;
 mod submitahead;
 pub mod framewaits;

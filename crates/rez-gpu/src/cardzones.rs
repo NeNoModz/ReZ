@@ -149,6 +149,8 @@ static FRAMES: AtomicU64 = AtomicU64::new(0);
 #[inline(always)]
 pub(crate) fn frame() {
     if times() {
+        #[cfg(feature = "genesis-v")]
+        crate::genesis_v::frame();
         FRAMES.fetch_add(1, Ordering::Relaxed);
     }
 }

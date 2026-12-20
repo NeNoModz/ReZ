@@ -7,7 +7,7 @@ import re
 import zipfile
 
 
-def package(artifact, expected, output):
+def package(artifact, expected, output, genesis_v=None):
     variants = expected.read_text(encoding="ascii").splitlines()
     if len(variants) != 76 or len(set(variants)) != 76:
         raise ValueError("Expected 76 unique shader paths")
@@ -28,6 +28,32 @@ def package(artifact, expected, output):
         if len(data) < 32 or data[:4] != b"DXBC" or int.from_bytes(data[24:28], "little") != len(data):
             raise ValueError(f"Invalid shader container {name}")
         files[path.as_posix()] = data
+    if genesis_v is not None:
+        shadow = "191ecaed66eea3b1.compute.dxil"
+        data = (genesis_v / shadow).read_bytes()
+        if len(data) < 32 or data[:4] != b"DXBC" or int.from_bytes(data[24:28], "little") != len(data):
+            raise ValueError("Invalid shadow container")
+        if data == (artifact / "shader-replace-amd" / shadow).read_bytes():
+            raise ValueError("Shadow variant identical to baseline")
+        files["shader-replace-amd/genesis-v/" + shadow] = data
+        exporter = "rez-hot-shader-export.exe"
+        files["ShaderTools/" + exporter] = (genesis_v / exporter).read_bytes()
+        if not files["ShaderTools/" + exporter].startswith(b"MZ"):
+            raise ValueError("Invalid exporter")
+        for name in ("EXPORT_HOT_SHADERS.cmd", "EXPORT_HOT_SHADERS.ps1", "README.txt"):
+            files["ShaderTools/" + name] = (Path(__file__).parent / "hot-shader-export" / name).read_bytes()
+        for mode in ("baseline", "all", "copy", "cache", "shadow", "rt"):
+            setting = "" if mode == "baseline" else mode
+            lines = ["@echo off", "setlocal EnableExtensions DisableDelayedExpansion",
+                     'cd /d "%~dp0" || exit /b 1',
+                     'if not exist "rez-engine.exe" goto missing',
+                     'if not exist "..\\..\\ReZ-Launcher.exe" goto missing',
+                     'set "REZ_CARD_TIMES=1"', f'set "REZ_GENESIS_V={setting}"',
+                     'cd /d "..\\.." || exit /b 1', 'start "" "ReZ-Launcher.exe"', 'exit /b',
+                     ':missing', 'echo Extract inside the copied launcher versions folder beside rez-engine.exe.',
+                     'pause', 'exit /b 1', '']
+            files["V_" + mode.upper() + ".cmd"] = "\r\n".join(lines).encode("ascii")
+        files["GENESIS_V.txt"] = (Path(__file__).resolve().parents[1] / "docs/GENESIS_V_HANDOFF.md").read_bytes()
     manifest = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n"
                        for name, data in sorted(files.items()))
     files["SHA256SUMS.txt"] = manifest.encode("ascii")
@@ -48,5 +74,6 @@ if __name__ == "__main__":
     parser.add_argument("artifact", type=Path)
     parser.add_argument("expected", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--genesis-v", type=Path)
     args = parser.parse_args()
-    package(args.artifact, args.expected, args.output)
+    package(args.artifact, args.expected, args.output, args.genesis_v)

@@ -7,10 +7,11 @@ param(
     [ValidateSet('generic','x86-64-v3','znver2')][string]$CpuTarget = 'x86-64-v3',
     [switch]$Genesis,
     [switch]$GenesisIII,
-    [switch]$GenesisIV
+    [switch]$GenesisIV,
+    [switch]$GenesisV
 )
 $ErrorActionPreference = 'Stop'
-if ($GenesisIII -or $GenesisIV) { $Genesis = $true }
+if ($GenesisIII -or $GenesisIV -or $GenesisV) { $Genesis = $true }
 Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
 if (Get-Process rez-engine -ErrorAction SilentlyContinue) { throw 'The game is running: not building.' }
@@ -40,7 +41,8 @@ try {
     Push-Location $root
     $features = @()
     if ($Genesis) { $features = @('--features','rez-gpu/genesis') }
-    if ($GenesisIV) { $features = @('--features','genesis-iv') }
+    if ($GenesisV) { $features = @('--features','genesis-v') }
+    elseif ($GenesisIV) { $features = @('--features','genesis-iv') }
     elseif ($GenesisIII) { $features = @('--features','genesis-iii') }
     & cargo build --profile amd --locked -p rez @features 2>&1 | Tee-Object -FilePath (Join-Path $out 'build.log')
     if ($LASTEXITCODE) { throw "cargo build failed ($LASTEXITCODE)" }
