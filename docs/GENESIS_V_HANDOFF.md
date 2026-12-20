@@ -29,6 +29,12 @@ CI validates the Windows build, startup controls, shader compiler output, render
 
 Experimental RX 7800 XT overlay on the same Genesis IV installation used for Alpha 1. No hardware FPS gain has been verified. Keep the working launcher folder for rollback. Engine and GPU experiments default to off for the Genesis V layer. Genesis IV settings remain in effect.
 
+## Verified Alpha 3 package
+
+The Windows build at `49d8f73e44f687d75f7d420cbefc59b9b3bb1663cfd635061ee43981d6e7bc48` passed all 15 launch modes, 218 renderer tests and 116 translator tests. Five renderer and translator tests were ignored. The earlier Windows run caught a shader export rename that could overwrite an existing file. The final build uses publication that fails if the destination exists and passed the regression test. [GitHub Actions run](https://github.com/NeNoModz/ReZ/actions/runs/50654463157)
+
+The downloadable archive was verified against GitHub's digest and all 101 entries in the inner manifest. The inner ZIP SHA-256 is `9a2fe88e031a591c71c2defddc5970ffbfcbc66b25e8bb94c27bc5ddb4292082`. The Actions artifact expires January 3, 2027. [Download Alpha 3](https://github.com/NeNoModz/ReZ/actions/runs/50654463157/artifacts/17377888861)
+
 ## Alpha 2.2 measurements and original Alpha 3 priorities · December 20, 2026
 
 **Recorded on Alpha 2.2.** These notes predate the Alpha 3 build. Keep the normal launcher, native image quality, traffic and road streaming, RT, frame pacing, XeSS, FSR and frame generation intact. Focus on rendered FPS on the RX 7800 XT. Keep new work opt-in. No additional user capture is needed to begin.
