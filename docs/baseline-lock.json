@@ -559,7 +559,7 @@
     "crates/rez-gpu/src/rt/instance_warp.rs": "3f1f6bbed4832d13d706e88c86cff6437bd0728ac622d8928a05ccbc4af5dcf9",
     "crates/rez-gpu/src/genesis_v.rs": "abdf9c17737875e4330d1bc24cb552429f8272068cf296d860345bc194c026b5",
     "crates/rez-gpu/src/host/copy_progress.rs": "ba601a8beedec312dfe335821465b4635243e28f16951c335ce438d4545f9936",
-    "crates/rez-gpu/src/pipeline/shader_profile.rs": "99e409fbfabf1a3c3c2fe962178b67abd45f3b2b0a7e1aafb63b50938493410f",
+    "crates/rez-gpu/src/pipeline/shader_profile.rs": "f4f560d11a43e947366b9a445b2dcccf281884eb8b17f0bcd54439fa78193d08",
     "crates/rez-gpu/src/rt/build_stats.rs": "cc33f636c0d78be668b78a71c84ec2aa431fef13d355508cf03d733b0054d082",
     "scripts/engine-switches.txt": "63acaa02f6fc6d72c2766d5112cc32b6c4383da9bb3cd4cdbf45d05ea6a54688"
   },

@@ -62,7 +62,7 @@ fn write_pair(path: &Path, dxil: &[u8], root: &[u8]) -> io::Result<bool> {
     let written = (|| {
         std::fs::write(staging.join("shader.dxil"), dxil)?;
         std::fs::write(staging.join("root-signature.bin"), root)?;
-        std::fs::rename(&staging, path)
+        publish_pair(&staging, path)
     })();
     if let Err(error) = written {
         let _ = std::fs::remove_dir_all(staging);
@@ -73,6 +73,33 @@ fn write_pair(path: &Path, dxil: &[u8], root: &[u8]) -> io::Result<bool> {
         return Err(error);
     }
     Ok(true)
+}
+
+#[cfg(windows)]
+fn publish_pair(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+
+    // Both directories are siblings. Use their canonical parent to support
+    // long paths and avoid the default rename's replacement flag on Windows.
+    let parent = from.parent().expect("staging directory has a parent").canonicalize()?;
+    let wide = |path: &Path| {
+        parent.join(path.file_name().expect("capture directory has a name"))
+            .as_os_str().encode_wide().chain(std::iter::once(0)).collect::<Vec<_>>()
+    };
+    let from = wide(from);
+    let to = wide(to);
+    // SAFETY: both paths are live, NUL-terminated buffers. Zero flags
+    // require a same-volume move and prohibit replacing any destination.
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn publish_pair(from: &Path, to: &Path) -> io::Result<()> {
+    std::fs::rename(from, to)
 }
 
 #[cfg(test)]
