@@ -11,8 +11,15 @@ static Ped helper{};
 static Object carrier{};
 static bool running=false, cancel=false, recovered=false, journalFault=false, unloading=false;
 static std::string status="Not run", report;
+static bool animRequested=false,animStarted=false;
+static rez85::probe::ScriptedAnimBlock animBlock{};
+static constexpr const char* animDict="ambient@scenarios@stand@stretch@arms@male_a@average@base";
+static constexpr const char* animClip="base";
+static int dictHash(){return static_cast<int>(util::joaat(animDict));}
+static int clipHash(){return static_cast<int>(util::joaat(animClip));}
 static constexpr wchar_t journalName[]=L"rez85-carrier-state.ini";
 static constexpr wchar_t reportName[]=L"REZ85-CARRIER-REPORT.txt";
+static bool scriptReport=false;
 // A normal ambient humanoid and small prop from the pinned menu's model catalogue.
 // No suit payload, story ped or third party asset is needed.
 static uint64_t pedKey(){return util::modelKey("a_m_m_aa_corporate_formal_mixed_high_00");}
@@ -66,6 +73,10 @@ static Identity identity(Entity e,bool ped){
 // A reference returned from the spawn is the ownership record; recovery also requires the exact
 // session, both opaque reference words, expected model and entity kind.
 static bool cleanup(){
+    if(animStarted&&identity(helper,true)==Identity::Owned)
+        TASK::STOP_ANIM_TASK(helper,dictHash(),clipHash(),1.f);
+    animStarted=false;
+    if(animRequested){STREAMING::REMOVE_ANIM_DICT(dictHash());animRequested=false;}
     auto h=identity(helper,true),c=identity(carrier,false);
     if(h==Identity::Gone)helper=Ped{};
     if(c==Identity::Gone)carrier=Object{};
@@ -88,7 +99,7 @@ static bool cleanup(){
 static bool occupied(){return running||helper.valid()||carrier.valid()||journalFault;}
 static void resultFile(const std::string& final){
     status=final;note(final);
-    if(!util::writeFile(util::dataDir()+reportName,report))
+    if(!util::writeFile(util::dataDir()+(scriptReport?L"REZ85-ANIMATION-REPORT.txt":reportName),report))
         util::log("REZ85 CARRIER: could not write report; see ViceHook.log");
     util::notify("Carrier probe: %s",final.c_str());
 }
@@ -141,17 +152,22 @@ static bool nativesReady(){
     }
     return true;
 }
-static bool safe(Ped me,Vector3 origin){
+static const char* contextBlock(Ped me,Vector3 origin){
     // Explicit user confirmation is required for offline free-roam / no active mission.
     // The published SDK has no verified general mission-state predicate.
-    if(cancel||!game::exists(me)||game::me()!=me||!PLAYER::IS_PLAYER_PLAYING(game::player())||
-       PLAYER::IS_PLAYER_ONLINE()||!CAM::IS_SCREEN_FADED_IN()||!CAM::IS_GAMEPLAY_CAM_RENDERING()||
-       ENTITY::IS_ENTITY_DEAD(me)||PED::IS_PED_IN_ANY_VEHICLE(me,0,0,0)||
-       ENTITY::IS_ENTITY_IN_AIR(me)||ENTITY::IS_ENTITY_IN_WATER(me)||
-       PLAYER::GET_PLAYER_WANTED_LEVEL(me)>0||noclip::active()||freecam::active()||teleport::busy()||player::state().freeze)return false;
+    if(cancel)return "cancelled";
+    if(!game::exists(me)||game::me()!=me||!PLAYER::IS_PLAYER_PLAYING(game::player()))return "player changed/not playing";
+    if(PLAYER::IS_PLAYER_ONLINE())return "online guard";
+    if(!CAM::IS_SCREEN_FADED_IN()||!CAM::IS_GAMEPLAY_CAM_RENDERING())return "not in gameplay camera";
+    if(ENTITY::IS_ENTITY_DEAD(me)||PED::IS_PED_IN_ANY_VEHICLE(me,0,0,0))return "dead/in vehicle";
+    if(ENTITY::IS_ENTITY_IN_AIR(me)||ENTITY::IS_ENTITY_IN_WATER(me))return "player airborne/in water";
+    if(PLAYER::GET_PLAYER_WANTED_LEVEL(me)>0)return "wanted level";
+    if(noclip::active()||freecam::active()||teleport::busy()||player::state().freeze)return "other movement mod active";
     auto p=game::coords(me);
-    return finite(p)&&game::dist(p,origin)<=.65f&&ENTITY::GET_ENTITY_SPEED(me)<.35f;
+    if(!finite(p)||game::dist(p,origin)>.65f||ENTITY::GET_ENTITY_SPEED(me)>=.35f)return "player moved";
+    return nullptr;
 }
+static bool safe(Ped me,Vector3 origin){return contextBlock(me,origin)==nullptr;}
 static bool areaClear(){
     for(const auto& p:game::nearbyPeds(8.f,32))if(p!=helper)return false;
     for(const auto& v:game::nearbyVehicles(10.f,24))if(game::exists(v))return false;
@@ -175,15 +191,54 @@ static void finish(const std::string& r){
     resultFile(r+(ok?" | cleanup verified":" | cleanup UNVERIFIED; restart game"));
     running=false;cancel=false;
 }
-static void run(){
-    status="Running - stay still";
-    report="REZ85 native carrier trial 1\nNPC only; 0.5m X, 0.5m Z, 0.4s hold; no player writes\n";
+static bool animNatives(){
+    for(const uint64_t id:{0xB818030E885E113Aull,0x593B6EB7211B62A3ull,0xF280EAF2AC80BB34ull,
+        0xFF64BF35D8009017ull,0xAC5CC2B9B89CEBAFull,0xCDE06B4B579D5D52ull,
+        0xE9500D321E10C3EDull,0x2BF15FF56800C95Eull}){
+        if(!game::nativeOk(id)){note(util::fmt("missing clip native %016llx",(unsigned long long)id));return false;}
+    }
+    return true;
+}
+static bool clipPlaying(){return animStarted&&identity(helper,true)==Identity::Owned&&ENTITY::IS_ENTITY_PLAYING_ANIM(helper,dictHash(),clipHash(),3);}
+static bool beginClip(Ped me,Vector3 origin){
+    if(!animNatives()||!STREAMING::DOES_ANIM_DICT_EXIST(dictHash())){note("Known test dictionary unavailable");return false;}
+    if(!STREAMING::HAS_ANIM_DICT_LOADED(dictHash())){
+        STREAMING::REQUEST_ANIM_DICT(dictHash());animRequested=true;
+    }
+    const double deadline=util::now()+3;
+    while(!STREAMING::HAS_ANIM_DICT_LOADED(dictHash())){
+        if(!safe(me,origin)||identity(helper,true)!=Identity::Owned||util::now()>=deadline)return false;
+        WAIT(0);
+    }
+    if(!safe(me,origin)||identity(helper,true)!=Identity::Owned)return false;
+    animBlock=rez85::probe::makeScriptedAnim(uint32_t(dictHash()),uint32_t(clipHash()),true);
+    // Existing ViceHook scripted-animation path: clear tasks only on the disposable helper BEFORE the trial.
+    TASK::CLEAR_PED_TASKS(helper,TRUE,FALSE);
+    TASK::PLAY_ENTITY_SCRIPTED_ANIM(helper,reinterpret_cast<Any>(animBlock.bytes.data()));
+    animStarted=true;
+    const double playDeadline=util::now()+3;
+    double since=-1;
+    while(util::now()<playDeadline){
+        if(!safe(me,origin)||identity(helper,true)!=Identity::Owned)return false;
+        if(clipPlaying()){
+            if(since<0)since=util::now();
+            if(util::now()-since>=.25){note(std::string("ground clip confirmed: ")+animDict+" / "+animClip);return true;}
+        }else since=-1;
+        WAIT(0);
+    }
+    note("Engine did not report sustained clip playback on ground");
+    return false;
+}
+static void run(bool scripted){
+    scriptReport=scripted;status="Running - stay still";
+    report=std::string("REZ85 native carrier trial 2 / ")+(scripted?"scripted clip":"baseline")+"\nNPC only; 0.5m X, 0.5m Z, 0.4s hold; no player writes\n";
     if(cancel){finish("Cancelled before spawn");return;}
     if(!nativesReady()){finish("Missing native; no spawn");return;}
     // Let the menu close before doing any game-camera checks.
     WAIT(250);
     const Ped me=game::me();const Vector3 origin=game::exists(me)?game::coords(me):Vector3{};
-    if(!safe(me,origin)||!areaClear()){finish("Choose quiet flat offline free roam");return;}
+    if(const char* why=contextBlock(me,origin)){finish(std::string("Preflight: ")+why);return;}
+    if(!areaClear()){finish("Preflight: nearby NPC/vehicle");return;}
     const Vector3 front=game::offset(me,0,4,0);
     Vector3 h=front,c=front;
     c.x+=.70f;
@@ -226,12 +281,14 @@ static void run(){
     ENTITY::FREEZE_ENTITY_POSITION(carrier,TRUE);
     note("spawned helper="+refText(helper)+" carrier="+refText(carrier));
     WAIT(120);
+    if(scripted&&!beginClip(me,origin)){finish("Native clip did not reach ground-playback gate");return;}
     Probe probe;
     double nextArea=0,nextLog=0;
-    bool clear=true;
+    bool clear=true,clipLost=false;
     for(;;){
         Observation o{};o.now=util::now();o.cancel=cancel;
-        const bool context=safe(me,origin);
+        const char* why=contextBlock(me,origin);
+        const bool context=!why;
         if(context&&o.now>=nextArea){clear=areaClear();nextArea=o.now+.2;}
         o.safe=clear&&context;
         o.ownedAlive=identity(helper,true)==Identity::Owned&&identity(carrier,false)==Identity::Owned;
@@ -243,15 +300,21 @@ static void run(){
             if(ENTITY::IS_ENTITY_DEAD(helper)||PED::IS_PED_IN_ANY_VEHICLE(helper,0,0,0))o.safe=false;
             o.falling=PED::IS_PED_FALLING(helper)||PED::IS_PED_RAGDOLL(helper);
         }
+        int clip=scripted?(clipPlaying()?1:0):-1;
+        if(scripted&&!clip)clipLost=true;
         const auto before=probe.phase();
         const auto cmd=probe.tick(o);
         if(cmd!=Command::None||probe.phase()!=before||o.now>=nextLog){
             nextLog=o.now+.10;
-            note(util::fmt("phase=%d command=%d safe=%d owned=%d attached=%d fall_ragdoll=%d ped=%.3f,%.3f,%.3f prop=%.3f,%.3f,%.3f",
-                int(before),int(cmd),int(o.safe),int(o.ownedAlive),int(o.attachedToExpected),int(o.falling),
+            note(util::fmt("phase=%d command=%d safe=%d ctx=%s owned=%d attached=%d fall_ragdoll=%d clip=%d ped=%.3f,%.3f,%.3f prop=%.3f,%.3f,%.3f",
+                int(before),int(cmd),int(o.safe),why?why:(clear?"ok":"area changed"),int(o.ownedAlive),int(o.attachedToExpected),int(o.falling),clip,
                 o.ped.x,o.ped.y,o.ped.z,o.carrier.x,o.carrier.y,o.carrier.z));
         }
-        if(cmd==Command::DetachAndDeleteOwned){finish(resultName(probe.result()));return;}
+        if(cmd==Command::DetachAndDeleteOwned){
+            std::string r=resultName(probe.result());
+            if(scripted)r+=clipLost?" | clip interrupted":" | clip observed throughout";
+            finish(r);return;
+        }
         if(cmd==Command::AttachOwnedPed){
             // Preserve current placement by deriving local coordinates from the actual carrier transform.
             const auto offset=ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(carrier,game::coords(helper));
@@ -267,12 +330,12 @@ static void run(){
         WAIT(0); // only game-observed poses from subsequent frames count as evidence
     }
 }
-static void start(){
+static void start(bool scripted=false){
     if(!recovered||unloading){util::notify("Wait until game is loaded");return;}
     if(occupied()||jobs::busy()){util::notify("Probe/cleanup or another job is busy");return;}
     if(!game::exists(game::me()))return;
     cancel=false;running=true;status="Queued";ui::close();
-    if(!jobs::post("ReZ carrier trial",[]{run();})){running=false;status="Queue rejected";}
+    if(!jobs::post("ReZ carrier trial",[scripted]{run(scripted);})){running=false;status="Queue rejected";}
 }
 static void stop(){
     // Never race a worker suspended inside a native spawn. It checks cancellation on return.

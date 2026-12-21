@@ -12,7 +12,10 @@ No original suit archive, launcher, shaders, game files or original pack are rep
    Do not equip the suit. F2 > Iron Man | Mark 85 > Run carrier probe (NPC only).
    The test creates one disposable pedestrian and small prop, moves only the prop,
    observes both entities, and cleans up. You can cancel with the menu row.
-4. Send the result notification and REZ85-CARRIER-REPORT.txt written in
+4. After the first cleanup succeeds, stand still and run the separate Run native animation probe row.
+   It first verifies a known standing animation on the helper; then checks whether the clip survives
+   the same carrier movement and hold. This is not the final flight pose.
+   Send both result notifications and REZ85-CARRIER-REPORT.txt + REZ85-ANIMATION-REPORT.txt written in
    the REZ menu data directory (beside settings.ini under the version mods directory).
    If not present, send the REZ85 CARRIER lines from ViceHook.log.
 5. EXIT THE GAME AND LAUNCHER. Run RESTORE_CARRIER_PROBE.cmd and type RESTORE.

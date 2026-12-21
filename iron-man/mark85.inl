@@ -177,6 +177,10 @@ int buildMark85(){
         if(armor::enabled)return util::notify("Restore character before the probe");
         carrierdiag::start();
     }).val([]{return carrierdiag::status;})
+    .action("Run native animation probe","Same helper lift, with a known standing clip loaded through the game's native animation system. Stay still in offline free roam.",[]{
+        if(armor::enabled)return util::notify("Restore character before the probe");
+        carrierdiag::start(true);
+    })
     .action("Cancel / clean carrier probe","Cancel the NPC trial or retry cleanup. Do not reload plugins while it runs.",[]{carrierdiag::cancelOrClean();})
     .action("Reactor status","Alt+1 pulses, Alt+3 charges (visual only).",[]{
         util::notify("Reactor %.0f%% | Heat %.0f%%",armor::state.reactor,armor::state.heat);
