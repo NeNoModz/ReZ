@@ -7,7 +7,9 @@ static rezflight::Output motion;
 static bool launch=false,enabled=false,active=false,usePose=true,poseReady=false;
 static Ped bound{};
 static float sampleTime=0,idleTime=0,speechTime=0;
-static Vector3 lastPosition{};
+static Vector3 lastPosition{},prevVelocity{};
+static float airTime=0,ix=0,iy=0,iz=0;
+static bool haveVelocity=false;
 static constexpr int ragdollFlags=0x3FFFF & ~(1<<12);
 static uint64_t donor(){return util::modelKey("ex_dtchdt_m_00");}
 static void release(){
@@ -28,25 +30,26 @@ static void release(){
         }
     }
     active=poseReady=false;sampleTime=speechTime=idleTime=0;
+    airTime=ix=iy=iz=0;haveVelocity=false;
     flight=rezflight::Controller{};motion={};
 }
 static void reset(){release();enabled=launch=false;state={};suit=mk46::Controller{};bound=Ped{};}
 static void takeoff(const Ped& me,Vector3 p,float yaw,float height){
     lastPosition=p;flight.start({p.x,p.y,p.z},yaw,height);
-    active=true;sampleTime=speechTime=0;
+    active=true;sampleTime=speechTime=0;airTime=ix=iy=iz=0;haveVelocity=false;
     TASK::CLEAR_PED_TASKS_IMMEDIATELY(me,FALSE,FALSE);
     PED::SET_PED_CAN_RAGDOLL(me,FALSE);
     PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(me,FALSE);
     PED::SET_RAGDOLL_BLOCKING_FLAGS(me,ragdollFlags);
-    // Distinct from the old freeze/teleport path: leave collision and physics active.
-    ENTITY::SET_ENTITY_HAS_GRAVITY(me,FALSE);
-    PED::SET_PED_GRAVITY(me,FALSE);
+    // Enter the game's airborne locomotion state before commanding flight.
+    // A grounded ped ignores direct velocity (confirmed by user log).
+    TASK::TASK_JUMP(me,TRUE);
     AUDIO::STOP_CURRENT_PLAYING_AMBIENT_SPEECH(me,0);
     AUDIO::STOP_CURRENT_PLAYING_SPEECH(me,0);
     AUDIO::STOP_PED_SPEAKING(me,TRUE);
     AUDIO::DISABLE_PED_PAIN_AUDIO(me,TRUE);
-    util::log("REZ85 v2: gravity flight start pose=%d height=%.3f",int(poseReady),height);
-    util::notify(poseReady?"Flight v2 takeoff":"Flight v2 takeoff (pose unavailable; see log)");
+    util::log("REZ85 v2.1: task jump / force flight start pose=%d height=%.3f",int(poseReady),height);
+    util::notify(poseReady?"Flight v2.1 takeoff":"Flight v2 takeoff (pose unavailable; see log)");
 }
 static void tick(){
     static bool held=false;
@@ -78,7 +81,7 @@ static void tick(){
         if(usePose&&grounded&&ENTITY::GET_ENTITY_SPEED(me)<.15f){
             idleTime+=std::min(dt,.05f);
             if(idleTime>.4f)poseReady=bodyshape::armorPoseSet(me,1,0,0,0,0);
-        }else{idleTime=0;poseReady=false;bodyshape::armorPoseSet(Ped{},0,0,0,0,0);}
+        }else{idleTime=0;bodyshape::armorPoseSet(Ped{},3,0,0,0,0);}
         if(change){
             if(state.mode!=mk46::Mode::Grounded||!grounded||!std::isfinite(p.z)||altitude>2.f)
                 util::notify("Wait on stable ground before takeoff");
@@ -103,13 +106,30 @@ static void tick(){
         }
         auto v=motion.velocity;
         // Never silently switch back to noclip. Engine collision remains on.
-        ENTITY::SET_ENTITY_HAS_GRAVITY(me,FALSE);
-        PED::SET_PED_GRAVITY(me,FALSE);
         PED::SET_PED_CAN_RAGDOLL(me,FALSE);
         PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(me,FALSE);
         PED::SET_RAGDOLL_BLOCKING_FLAGS(me,ragdollFlags);
         ENTITY::SET_ENTITY_HEADING(me,motion.yaw); // entity heading is radians, independent of camera units
-        ENTITY::SET_ENTITY_VELOCITY(me,game::vec(v.x,v.y,v.z));
+        // Reuse the known Super Jump force primitive. Do not cancel TASK_JUMP or disable gravity
+        // while it is transitioning. After liftoff, use measured world-space velocity feedback.
+        bool airborne=ENTITY::IS_ENTITY_IN_AIR(me)||PED::IS_PED_FALLING(me);
+        auto actual=vh::invoke<Vector3>(0x95BE623A0D24F67EULL,me,FALSE);
+        if(airborne&&std::isfinite(actual.x)&&std::isfinite(actual.y)&&std::isfinite(actual.z)){
+            const float step=std::min(dt,.05f);
+            airTime+=step;
+            if(airTime<=.12f&&motion.phase==rezflight::Phase::Launch){
+                ENTITY::SET_ENTITY_VELOCITY(me,game::vec(v.x,v.y,std::max(actual.z,v.z)));
+            }else{
+                auto m=actual;
+                if(haveVelocity){m.x=(m.x+prevVelocity.x)*.5f;m.y=(m.y+prevVelocity.y)*.5f;m.z=(m.z+prevVelocity.z)*.5f;}
+                auto limit=[](float x){return std::clamp(x,-20.f,20.f);};
+                float ex=v.x-m.x,ey=v.y-m.y,ez=v.z-m.z;
+                ix=limit(ix+ex*step);iy=limit(iy+ey*step);iz=limit(iz+ez*step);
+                float fx=limit(.8f*ex+4.f*ix),fy=limit(.8f*ey+4.f*iy),fz=limit(.8f*ez+2.f*iz);
+                ENTITY::APPLY_FORCE_TO_ENTITY(me,1,game::vec(fx,fy,fz),game::vec(0,0,0),0,FALSE,TRUE,TRUE,FALSE,TRUE);
+            }
+            prevVelocity=actual;haveVelocity=true;
+        }else{haveVelocity=false;ix=iy=iz=0;}
         if(usePose)poseReady=bodyshape::armorPoseSet(me,2,motion.pitch,motion.bank,motion.poseBlend,motion.clock);
         speechTime+=dt;sampleTime+=dt;
         if(speechTime>.4f){
@@ -118,8 +138,8 @@ static void tick(){
             speechTime=0;
         }
         if(sampleTime>=.5f){
-            util::log("REZ85 v2: phase=%d h=%.2f req=%.2f,%.2f,%.2f observed=%.2f,%.2f,%.2f pose=%d pitch=%.2f",
-              int(motion.phase),altitude,v.x,v.y,v.z,(p.x-lastPosition.x)/sampleTime,(p.y-lastPosition.y)/sampleTime,(p.z-lastPosition.z)/sampleTime,int(poseReady),motion.pitch);
+            util::log("REZ85 v2: phase=%d h=%.2f req=%.2f,%.2f,%.2f observed=%.2f,%.2f,%.2f pose=%d pitch=%.2f air=%d jumping=%d raw=%.2f,%.2f,%.2f",
+              int(motion.phase),altitude,v.x,v.y,v.z,(p.x-lastPosition.x)/sampleTime,(p.y-lastPosition.y)/sampleTime,(p.z-lastPosition.z)/sampleTime,int(poseReady),motion.pitch,int(airborne),int(PED::IS_PED_JUMPING(me)),actual.x,actual.y,actual.z);
             lastPosition=p;sampleTime=0;
         }
         if(prior==rezflight::Phase::Launch&&motion.phase==rezflight::Phase::Hover)util::notify("Flight v2 lift verified");
@@ -144,7 +164,7 @@ int buildMark85(){
                 return util::notify("Donor unavailable. Check ViceHook.log");
             armor::bound=game::me();armor::enabled=true;becameNote("Mark 85");
         });
-    }).action("Take off / Land","REZ85 Flight v2 (experimental gravity flight). Alt+7 toggles, WASD, Space/Ctrl, Shift boosts.",[]{
+    }).action("Take off / Land","REZ85 Flight v2 (experimental force flight). Alt+7 toggles, WASD, Space/Ctrl, Shift boosts.",[]{
         if(armor::enabled){armor::launch=true;ui::close();}else util::notify("Equip Mark 85 first");
     }).action("Flight pose test","Original procedural hover/cruise pose. Toggle only on ground.",[]{
         if(armor::active)return util::notify("Land first");
