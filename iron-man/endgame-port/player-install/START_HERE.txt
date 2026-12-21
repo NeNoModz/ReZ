@@ -1,0 +1,28 @@
+REZ85 PLAYER CARRIER FLIGHT ALPHA
+This is a Mark85 menu-only update. The launcher, engine, textures and suit files are untouched.
+
+1. Finish testing and close the game and launcher completely.
+2. If the previous NPC probe was applied, run its RESTORE_CARRIER_PROBE.cmd first.
+3. Leave Mark85 enabled. Extract this entire ZIP to a separate folder.
+4. Run APPLY_PLAYER_FLIGHT.cmd; type APPLY at the prompt. It updates both the active
+   mods folder and the launcher store, backs up their identical previous ASIs, and verifies hashes.
+5. Open ReZ normally (do not click Install/update or disable/re-enable the suit).
+6. F2 > Iron Man | Mark 85 > Equip Mark 85. Stand still on flat, open ground in offline
+   free roam, no mission, nearby vehicle or pedestrian. Make a backup save before testing.
+7. Choose Take off / Land or press Alt+7 (top-row 7). Wait for "Player lift + native clip verified."
+8. WASD camera-relative movement; Space ascend, Ctrl descend, Shift boost, Alt+7 land.
+   Opening the menu releases movement; choose Take off / Land again if necessary.
+   First test: hover, tap W, release, briefly ascend, land. Flight is limited to 12m above
+   safe ground / start and 48m from launch; 7m/s cruise, 12m/s boost. These are intentional.
+9. The status in the menu and ViceHook.log describe any gate or interruption. If recovery
+   cannot verify a landing, stop testing; exit the game without saving and send the log.
+   Do not hot-reload the ASI, clear spawned objects, activate another movement mod, switch
+   characters, enter a car, or save while attached. Collision probes are experimental.
+10. To undo: with both game and launcher closed, run RESTORE_PLAYER_FLIGHT.cmd and type RESTORE.
+    Restore before toggling Mark85 off or updating the menu again.
+
+This first build uses the native standing clip previously proven on the disposable NPC,
+plus carrier rotation for cautious banking/lean and temporary colored lights. It is not
+a final custom superhero animation or particle system. The actual local player remains
+untested until your test. If the player rejects the animation/attachment, takeoff refuses.
+The original force-flight controller is still selectable on the ground as Legacy force.

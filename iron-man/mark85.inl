@@ -1,11 +1,13 @@
 // Included in peds.cpp inside namespace peds. REZ85 controller v2.
 #include "carrier_native.inl"
+#include "player_flight_native.inl"
 namespace armor {
 static mk46::Controller suit;
 static mk46::Output state;
 static rezflight::Controller flight;
 static rezflight::Output motion;
 static bool launch=false,enabled=false,active=false,usePose=true,poseReady=false;
+static bool useCarrier=true;
 static Ped bound{};
 static float sampleTime=0,idleTime=0,speechTime=0;
 static Vector3 lastPosition{},prevVelocity{};
@@ -56,6 +58,13 @@ static void tick(){
     static bool held=false;
     bool down=(GetAsyncKeyState(VK_MENU)&0x8000)&&(GetAsyncKeyState('7')&0x8000);
     bool edge=down&&!held;held=down;
+    carrierflight::recover();
+    DWORD flightPid=0;GetWindowThreadProcessId(GetForegroundWindow(),&flightPid);
+    const bool flightInput=flightPid==GetCurrentProcessId()&&!ui::isOpen()&&!bogdy::engineMenuOpen();
+    if(carrierflight::occupied()){
+        if(launch||(flightInput&&edge))carrierflight::requestLand();
+        launch=false;carrierflight::tick();return;
+    }
     if(!enabled)return;
     const auto me=game::me();
     if(!game::exists(me)||me!=bound||game::modelOf(me)!=donor()||
@@ -67,6 +76,10 @@ static void tick(){
     const bool input=pid==GetCurrentProcessId()&&!ui::isOpen();
     auto key=[&](int k){return input&&(GetAsyncKeyState(k)&0x8000)!=0;};
     const bool change=launch||(input&&edge);launch=false;
+    if(useCarrier&&change){
+        bodyshape::armorPoseSet(Ped{},0,0,0,0,0);poseReady=false;
+        carrierflight::start(me);return;
+    }
     Vector3 p=game::coords(me), r=CAM::GET_GAMEPLAY_CAM_ROT(2);
     float scale=game::rotIsDegrees()?.01745329252f:1.f;
     float yaw=r.z*scale,pitch=r.x*scale;
@@ -79,7 +92,7 @@ static void tick(){
     in.repulsor=key(VK_MENU)&&key('1');in.unibeam=key(VK_MENU)&&key('3');
     state=suit.tick(in);
     if(!active){
-        if(usePose&&grounded&&ENTITY::GET_ENTITY_SPEED(me)<.15f){
+        if(!useCarrier&&usePose&&grounded&&ENTITY::GET_ENTITY_SPEED(me)<.15f){
             idleTime+=std::min(dt,.05f);
             if(idleTime>.4f)poseReady=bodyshape::armorPoseSet(me,1,0,0,0,0);
         }else{idleTime=0;bodyshape::armorPoseSet(Ped{},3,0,0,0,0);}
@@ -155,38 +168,49 @@ static void tick(){
     }
 }
 }
-void armorStop(){carrierdiag::unload();if(armor::enabled)armor::reset();}
+static bool carrierRestoreBlocked(){
+    if(!carrierflight::occupied())return false;
+    carrierflight::requestLand();util::notify("Land first; then restore your character");return true;
+}
+void armorStop(){carrierflight::unload();carrierdiag::unload();if(armor::enabled&&!carrierflight::occupied())armor::reset();}
 int buildMark85(){
     int id=ui::create("Iron Man | Mark 85","rez85");
     ui::get(id).action("Equip Mark 85","Free roam only. Requires the suit replacement. Wait on flat ground.",[]{
-        if(carrierdiag::occupied())return util::notify("Finish carrier probe or cleanup first");
+        if(carrierdiag::occupied()||carrierflight::occupied())return util::notify("Finish carrier flight/probe or cleanup first");
         if(armor::enabled)return util::notify("Land and restore your character first");
         jobs::post("Equipping Mark 85",[]{
             if(game::modelOf(game::me())!=armor::donor()&&(!game::modelIsPed(armor::donor())||!game::setPlayerModel(armor::donor())))
                 return util::notify("Donor unavailable. Check ViceHook.log");
             armor::bound=game::me();armor::enabled=true;becameNote("Mark 85");
         });
-    }).action("Take off / Land","REZ85 Flight v2 (experimental force flight). Alt+7 toggles, WASD, Space/Ctrl, Shift boosts.",[]{
+    }).action("Take off / Land","Player carrier flight alpha. Alt+7 toggles; WASD, Space/Ctrl, Shift boosts. Offline open free roam only.",[]{
         if(armor::enabled){armor::launch=true;ui::close();}else util::notify("Equip Mark 85 first");
-    }).action("Flight pose test","Original procedural hover/cruise pose. Toggle only on ground.",[]{
-        if(armor::active)return util::notify("Land first");
+    }).val([]{return carrierflight::status;})
+    .action("Flight controller","Player carrier alpha (default) or previous force-flight fallback. Change only on the ground.",[]{
+        if(armor::active||carrierflight::occupied())return util::notify("Land first");
+        armor::useCarrier=!armor::useCarrier;
+    }).val([]{return armor::useCarrier?std::string("Player carrier"):std::string("Legacy force");})
+    .action("Flight pose test","Original procedural hover/cruise pose. Toggle only on ground.",[]{
+        if(armor::active||carrierflight::occupied())return util::notify("Land first");
         armor::usePose=!armor::usePose;bodyshape::armorPoseSet(Ped{},0,0,0,0,0);armor::poseReady=false;
         util::notify("Flight pose %s",armor::usePose?"on":"off");
     }).val([]{return armor::usePose?std::string("On"):std::string("Off");})
     .action("Run carrier probe (NPC only)","Offline free roam, no missions; stand still in a wide empty flat area. No suit needed. This moves a disposable NPC, not your player.",[]{
-        if(armor::enabled)return util::notify("Restore character before the probe");
+        if(armor::enabled||carrierflight::occupied())return util::notify("Restore character before the probe");
         carrierdiag::start();
     }).val([]{return carrierdiag::status;})
     .action("Run native animation probe","Same helper lift, with a known standing clip loaded through the game's native animation system. Stay still in offline free roam.",[]{
-        if(armor::enabled)return util::notify("Restore character before the probe");
+        if(armor::enabled||carrierflight::occupied())return util::notify("Restore character before the probe");
         carrierdiag::start(true);
     })
     .action("Cancel / clean carrier probe","Cancel the NPC trial or retry cleanup. Do not reload plugins while it runs.",[]{carrierdiag::cancelOrClean();})
     .action("Reactor status","Alt+1 pulses, Alt+3 charges (visual only).",[]{
         util::notify("Reactor %.0f%% | Heat %.0f%%",armor::state.reactor,armor::state.heat);
     }).action("Restore character","Land first. Restore before missions, saving or phone use.",[]{
+        if(carrierRestoreBlocked())return;
         if(armor::active){armor::launch=true;return util::notify("Landing. Select Restore again on the ground");}
         armor::reset();restoreOriginal();
     });
     return id;
 }
+

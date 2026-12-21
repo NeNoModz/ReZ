@@ -1,4 +1,4 @@
-name: REZ85 native carrier probe
+name: REZ85 player carrier flight alpha
 on:
   push:
     branches: ['experiment/rez85-endgame-port']
@@ -18,7 +18,7 @@ jobs:
           SOURCE_TOKEN: ${{ github.token }}
         run: |
           $headers=@{Authorization="Bearer $env:SOURCE_TOKEN";Accept='application/vnd.github.raw+json';'X-GitHub-Api-Version'='2022-11-28'}
-          foreach($path in @('scripts/BUILD_REZ_MENU.ps1','mod-menu/rez-menu.patch','mod-menu/rez-logo.png.b64','mod-menu/check_typography.cpp','iron-man/mark85.inl','iron-man/integrate85.py','iron-man/mk46_core.h','iron-man/flight_assist.h','iron-man/flight_pose.inl','iron-man/flight_pose_api.inl','iron-man/check_flight_assist.cpp','iron-man/flight_v2.h','iron-man/check_flight_v2.cpp','iron-man/endgame-port/probe/carrier_probe.h','iron-man/endgame-port/probe/carrier_native.inl','iron-man/endgame-port/probe/test_carrier_probe.cpp','iron-man/endgame-port/probe/scripted_anim_block.h','iron-man/endgame-port/probe/test_scripted_anim.cpp','iron-man/endgame-port/install/NOTICE-ViceHook.txt','iron-man/endgame-port/install/CARRIER_UPDATE.ps1','iron-man/endgame-port/install/APPLY_CARRIER_PROBE.cmd','iron-man/endgame-port/install/RESTORE_CARRIER_PROBE.cmd','iron-man/endgame-port/install/START_HERE.txt','LICENSE','NOTICE.md')){
+          foreach($path in @('scripts/BUILD_REZ_MENU.ps1','mod-menu/rez-menu.patch','mod-menu/rez-logo.png.b64','mod-menu/check_typography.cpp','iron-man/mark85.inl','iron-man/integrate85.py','iron-man/mk46_core.h','iron-man/flight_assist.h','iron-man/flight_pose.inl','iron-man/flight_pose_api.inl','iron-man/check_flight_assist.cpp','iron-man/flight_v2.h','iron-man/check_flight_v2.cpp','iron-man/endgame-port/probe/carrier_probe.h','iron-man/endgame-port/probe/carrier_native.inl','iron-man/endgame-port/probe/test_carrier_probe.cpp','iron-man/endgame-port/probe/scripted_anim_block.h','iron-man/endgame-port/probe/test_scripted_anim.cpp','iron-man/endgame-port/flight/player_flight.h','iron-man/endgame-port/flight/player_flight_native.inl','iron-man/endgame-port/flight/test_player_flight.cpp','iron-man/endgame-port/player-install/PLAYER_FLIGHT_UPDATE.ps1','iron-man/endgame-port/player-install/APPLY_PLAYER_FLIGHT.cmd','iron-man/endgame-port/player-install/RESTORE_PLAYER_FLIGHT.cmd','iron-man/endgame-port/player-install/START_HERE.txt','iron-man/endgame-port/install/NOTICE-ViceHook.txt','iron-man/endgame-port/install/CARRIER_UPDATE.ps1','iron-man/endgame-port/install/APPLY_CARRIER_PROBE.cmd','iron-man/endgame-port/install/RESTORE_CARRIER_PROBE.cmd','iron-man/endgame-port/install/START_HERE.txt','LICENSE','NOTICE.md')){
             $parent=Split-Path -Parent $path
             if($parent){New-Item -ItemType Directory -Force $parent | Out-Null}
             Invoke-WebRequest -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/contents/${path}?ref=$env:GITHUB_SHA" -Headers $headers -OutFile $path
@@ -53,9 +53,13 @@ jobs:
           if($LASTEXITCODE){throw 'Scripted animation block compilation failed'}
           ./anim_test.exe
           if($LASTEXITCODE){throw 'Scripted animation block tests failed'}
+          cl /nologo /std:c++17 /EHsc /MT iron-man/endgame-port/flight/test_player_flight.cpp /Fe:player_flight_test.exe
+          if($LASTEXITCODE){throw 'Player flight compilation failed'}
+          ./player_flight_test.exe
+          if($LASTEXITCODE){throw 'Player flight test failed'}
           # Parse the installer with native Windows PowerShell grammar before packaging.
           $tokens=$null;$errors=$null
-          [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'iron-man/endgame-port/install/CARRIER_UPDATE.ps1').Path,[ref]$tokens,[ref]$errors)
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'iron-man/endgame-port/player-install/PLAYER_FLIGHT_UPDATE.ps1').Path,[ref]$tokens,[ref]$errors)
           if($errors.Count){throw ($errors | Out-String)}
           $script='scripts/BUILD_REZ_MENU.ps1'
           $hook="python iron-man/integrate85.py`nif(`$LASTEXITCODE){throw 'integration failed'}`n"
@@ -63,14 +67,16 @@ jobs:
           ./scripts/BUILD_REZ_MENU.ps1 -BaseMenuZip verified-base/ReZ-Menu-1.0.0-rez.1.zip
           $asi='build/rez-menu/source/dist/BogdyMenu-1.0.0-rez.3-victory/mods/BogdyMenu.asi'
           $text=[Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes((Resolve-Path $asi)))
-          foreach($s in 'Equip Mark 85','Spotify Car Radio','ex_dtchdt_m_00','Flight pose test','REZ85 Flight v2','Run carrier probe (NPC only)','REZ85 CARRIER','Run native animation probe'){if(!$text.Contains($s)){throw $s}}
+          foreach($s in 'Equip Mark 85','Spotify Car Radio','ex_dtchdt_m_00','Flight pose test','REZ85 Flight v2','Run carrier probe (NPC only)','REZ85 CARRIER','Run native animation probe','REZ85 PLAYER CARRIER','Player lift + native clip verified','Flight controller'){if(!$text.Contains($s)){throw $s}}
           New-Item -ItemType Directory -Path 'carrier-trial' | Out-Null
           Copy-Item -LiteralPath $asi -Destination 'carrier-trial/BogdyMenu.asi'
-          Copy-Item -Path 'iron-man/endgame-port/install/*' -Destination 'carrier-trial'
+          Copy-Item -Path 'iron-man/endgame-port/player-install/*' -Destination 'carrier-trial'
+          Copy-Item -Path 'iron-man/endgame-port/install/NOTICE-ViceHook.txt' -Destination 'carrier-trial'
           $digest=(Get-FileHash -LiteralPath 'carrier-trial/BogdyMenu.asi' -Algorithm SHA256).Hash.ToLowerInvariant()
           "$digest  BogdyMenu.asi" | Set-Content -LiteralPath 'carrier-trial/SHA256SUMS.txt' -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
-          name: REZ85-Carrier-Probe
+          name: REZ85-Player-Flight-Alpha
           path: carrier-trial/
           if-no-files-found: error
+
