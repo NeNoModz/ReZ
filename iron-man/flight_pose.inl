@@ -2,9 +2,11 @@
 // No guessed animation dictionary or clip assets. Missing required slots fail closed.
 struct ArmorPose {
     uintptr_t obj=0,buf=0; int n=0,mode=0;
-    int slots[23]{}, parents[23]{};
+    int slots[23]{}, parents[23]{}, bones[23]{};
+    uint32_t count=0;
     float base[23][8]{}, parentInv[23][4]{};
-    bool captured=false; unsigned samples=0;
+    bool captured=false; unsigned samples=0, callbacks=0;
+    int reject=0,rejectBone=-1;
     float pitch=0,bank=0,blend=0,clock=0;
 };
 static ArmorPose g_armorPose;
@@ -15,20 +17,32 @@ static void armorPoseWork(uintptr_t skel){
     if(!a.mode||skel!=a.obj)return;
     auto buf=*reinterpret_cast<uintptr_t*>(skel);
     int n=*reinterpret_cast<int32_t*>(skel+0x1D8);
-    if(buf!=a.buf||n!=a.n)return;
+    ++a.callbacks;
+    if(n!=a.n||!buf){a.reject=1;return;}
+    if(buf!=a.buf){
+        if(!readable(buf,size_t(2*n+1)*48+size_t(a.count)*4)){a.reject=2;return;}
+        // A new pose buffer is legitimate only if the checked slot map is identical.
+        for(int i=0;i<23;++i){
+            if(a.slots[i]<0)continue;
+            int16_t slot=-1;
+            if(!rd(buf+size_t(2*n+1)*48+size_t(a.bones[i])*2,slot)||slot!=a.slots[i]){a.reject=2;a.rejectBone=i;return;}
+        }
+        a.buf=buf;
+    }
+    a.reject=0;a.rejectBone=-1;
     if(a.mode==1){
         float sample[23][8]{}, axes[23][4]{};
         for(int i=0;i<23;++i){
             if(a.slots[i]<0)continue;
             auto* d=reinterpret_cast<float*>(buf+size_t(a.slots[i])*48);
-            for(int j=0;j<8;++j)if(!std::isfinite(d[j]))return;
+            for(int j=0;j<8;++j)if(!std::isfinite(d[j])){a.reject=3;a.rejectBone=i;return;}
             float len=d[0]*d[0]+d[1]*d[1]+d[2]*d[2]+d[3]*d[3];
-            if(len<.8f||len>1.2f)return;
+            if(len<.8f||len>1.2f){a.reject=4;a.rejectBone=i;return;}
             memcpy(sample[i],d,32);
             float q[4]={0,0,0,1};
-            if(a.parents[i]>=0&&!worldRot(skel,a.parents[i],q))return;
+            if(a.parents[i]>=0&&!worldRot(skel,a.parents[i],q)){a.reject=5;a.rejectBone=i;return;}
             float mag=sqrtf(q[0]*q[0]+q[1]*q[1]+q[2]*q[2]+q[3]*q[3]);
-            if(!(mag>.8f&&mag<1.2f))return;
+            if(!(mag>.8f&&mag<1.2f)){a.reject=6;a.rejectBone=i;return;}
             axes[i][0]=-q[0]/mag;axes[i][1]=-q[1]/mag;axes[i][2]=-q[2]/mag;axes[i][3]=q[3]/mag;
         }
         memcpy(a.base,sample,sizeof sample);memcpy(a.parentInv,axes,sizeof axes);
