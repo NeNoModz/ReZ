@@ -1,6 +1,16 @@
 # ReZ Mark 85 handoff — December 20, 2026
 
-## Alpha 2.1 • archive writer fix • current checkpoint
+## Alpha 2.2 • flight and material diagnostic
+
+The user's live test showed that the model registered and appeared in game, but the shading was visibly wrong. Takeoff lifted briefly and then dropped. F7, J and K conflicted with their existing controls.
+
+[Windows menu build and flight-assist check](https://github.com/NeNoModz/ReZ/actions/runs/50699962928) passed. New bindings with Num Lock on: Num 7 takeoff/land, Num 1 pulse, Num 3 charge; menu launch closes F2. Longer bounded lift assistance, ground contact gating and vertical hover feedback were checked at 30, 60 and 144 Hz in a simplified integrator; actual ped physics still need live testing.
+
+The texture binding diagnostic confirmed 18 embedded diffuse maps, zero embedded bump or specular maps. The material experiment rebinds the existing input normal maps at corresponding atlas coordinates and uses a neutral specular map to isolate donor texture interference. It does not establish metallic, roughness, emissive or kit tint semantics. All 18 visible resources passed direct drawable readback with unchanged triangle counts and full physical compression roundtrips locally. Four hidden resources are unchanged. [The PowerShell update fixture](https://github.com/NeNoModz/ReZ/actions/runs/50700639380) passed after fixing Windows PowerShell 5 array parsing.
+
+Private delivery REZ-Alpha2.2-Flight-Material-Test.zip SHA256 8ae78f6f764b279a6a79135c0b573a7ad46206a5591c37c9a0afeaac826c9af1. Run the OLD Disable first, extract into Alpha 2.1, run APPLY_UPDATE.cmd, rerun Check and Enable. Original files backed up by updater. The ZIP only updates the menu, material bindings and appended maps. No new game resources are published on GitHub. Do not claim finished visual fidelity or flight until the user's next live test.
+
+## Alpha 2.1 • archive writer fix
 
 Extract REZ-Mark85-Alpha2.1-Fix.zip over the existing Alpha 2 folder next to Suit and payload.sha256. Replace REZ85.ps1 and rerun 1_CHECK.cmd. Confirm the Alpha 2.1 banner and archive check pass before 2_ENABLE.cmd. If this fails, collect Check.log. The patch retains the installed tool for stock reads and uses a hash-pinned Windows writer for check, install and uninstall. Enable reads every rebuilt loose resource back with the stock reader before copying the menu. Use Disable after a failed install if a backup was created.
 
