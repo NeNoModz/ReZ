@@ -1,0 +1,19 @@
+--- a/crates/rez-shader/src/emit/mod.rs
++++ b/crates/rez-shader/src/emit/mod.rs
+@@ -383,6 +383,7 @@
+                         bits | match item.trim() {
+                             "probe" => PROBE_BIT,
+                             "matrix" => MATRIX_BIT,
++                            "intguard" => INTGUARD_BIT,
+                             "all" | "hot" => MATRIX_BIT | PROBE_BIT,
+                             _ => 0,
+                         }
+@@ -399,6 +400,8 @@
+ pub(crate) const PROBE_BIT: u32 = 1 << 19;
+ #[cfg(feature = "genesis-v")]
+ pub(crate) const MATRIX_BIT: u32 = 1 << 20;
++#[cfg(feature = "genesis-v")]
++pub(crate) const INTGUARD_BIT: u32 = 1 << 21;
+ pub(crate) const LOOP_TAILS_BIT: u32 = 1 << 17;
+ pub(crate) const HALF_ROUND_BIT: u32 = 1 << 16;
+ 
