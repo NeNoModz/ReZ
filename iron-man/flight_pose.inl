@@ -10,6 +10,7 @@ struct ArmorPose {
     float pitch=0, bank=0;
 };
 static ArmorPose g_armorPose;
+static std::atomic<uintptr_t> g_armorTarget{0};
 static SRWLOCK g_armorPoseLock=SRWLOCK_INIT;
 static void armorPoseWork(uintptr_t skel){
     auto& a=g_armorPose;
@@ -42,7 +43,7 @@ static void armorPoseWork(uintptr_t skel){
     reinterpret_cast<UpdateFn>(g_base+kSkelUpdate)(skel);
 }
 static void armorPoseCallback(uintptr_t skel){
-    if(g_poseFault.load()||!TryAcquireSRWLockExclusive(&g_armorPoseLock))return;
+    if(skel!=g_armorTarget.load(std::memory_order_acquire)||g_poseFault.load()||!TryAcquireSRWLockExclusive(&g_armorPoseLock))return;
     __try {armorPoseWork(skel);}
     __finally {ReleaseSRWLockExclusive(&g_armorPoseLock);}
 }
