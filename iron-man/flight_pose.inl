@@ -1,13 +1,11 @@
-// Shared with the build-checked bodyshape pose hook. Only the equipped ped's
-// skeleton is touched. Capture a stable standing pose before lift; never use
-// a hard-coded animation dictionary or write into the game's clip assets.
+// Original animation curves, evaluated on the checked game skeleton pose hook.
+// No guessed animation dictionary or clip assets. Missing required slots fail closed.
 struct ArmorPose {
-    uintptr_t obj=0, buf=0;
-    int n=0, count=0, mode=0;
-    int slots[24]{};
-    float base[24][8]{};
-    bool captured=false;
-    float pitch=0, bank=0;
+    uintptr_t obj=0,buf=0; int n=0,mode=0;
+    int slots[23]{}, parents[23]{};
+    float base[23][8]{}, parentInv[23][4]{};
+    bool captured=false; unsigned samples=0;
+    float pitch=0,bank=0,blend=0,clock=0;
 };
 static ArmorPose g_armorPose;
 static std::atomic<uintptr_t> g_armorTarget{0};
@@ -19,26 +17,53 @@ static void armorPoseWork(uintptr_t skel){
     int n=*reinterpret_cast<int32_t*>(skel+0x1D8);
     if(buf!=a.buf||n!=a.n)return;
     if(a.mode==1){
-        float sample[24][8]{};
-        for(int i=0;i<a.count;++i){
+        float sample[23][8]{}, axes[23][4]{};
+        for(int i=0;i<23;++i){
+            if(a.slots[i]<0)continue;
             auto* d=reinterpret_cast<float*>(buf+size_t(a.slots[i])*48);
             for(int j=0;j<8;++j)if(!std::isfinite(d[j]))return;
             float len=d[0]*d[0]+d[1]*d[1]+d[2]*d[2]+d[3]*d[3];
             if(len<.8f||len>1.2f)return;
             memcpy(sample[i],d,32);
+            float q[4]={0,0,0,1};
+            if(a.parents[i]>=0&&!worldRot(skel,a.parents[i],q))return;
+            float mag=sqrtf(q[0]*q[0]+q[1]*q[1]+q[2]*q[2]+q[3]*q[3]);
+            if(!(mag>.8f&&mag<1.2f))return;
+            axes[i][0]=-q[0]/mag;axes[i][1]=-q[1]/mag;axes[i][2]=-q[2]/mag;axes[i][3]=q[3]/mag;
         }
-        memcpy(a.base,sample,sizeof sample);a.captured=true;return;
+        memcpy(a.base,sample,sizeof sample);memcpy(a.parentInv,axes,sizeof axes);
+        a.captured=++a.samples>=3;return;
     }
     if(!a.captured)return;
-    for(int i=0;i<a.count;++i){
+    const float cruise=std::clamp(-a.pitch/1.22f,0.f,1.f);
+    const float hover=1-cruise, b=a.blend;
+    const float breathe=.025f*sinf(a.clock*3.f)*hover;
+    for(int i=0;i<23;++i){
+        if(a.slots[i]<0)continue;
         auto* d=reinterpret_cast<float*>(buf+size_t(a.slots[i])*48);
-        memcpy(d,a.base[i],32);
-        if(i==0){
-            // Tilt the visual root, leaving the collision body upright.
-            float p=a.pitch*.5f,b=a.bank*.5f;
-            float x[4]={sinf(p),0,0,cosf(p)},y[4]={0,sinf(b),0,cosf(b)},q[4],out[4];
-            qmul(x,y,q);qmul(q,a.base[0],out);memcpy(d,out,16);
+        float x=0,y=0;
+        switch(i){
+        case 0:x=a.pitch;y=a.bank;break; // root
+        case 5:x=.06f*hover;break; // upper spine
+        case 7:x=.22f*cruise;break; // head looks forward
+        case 10:x=-.24f-.18f*cruise+breathe;y=.22f*hover+.09f;break;
+        case 11:x=-.24f-.18f*cruise+breathe;y=-.22f*hover-.09f;break;
+        case 12:case 13:x=.12f+.16f*hover;break;
+        case 14:case 15:x=-.16f*hover;break;
+        case 16:x=.12f*hover-.08f*cruise;y=.06f*hover;break;
+        case 17:x=.12f*hover-.08f*cruise;y=-.06f*hover;break;
+        case 18:case 19:x=-.25f*hover-.08f*cruise;break;
+        case 20:case 21:x=.18f*hover-.12f*cruise;break;
+        default:break;
         }
+        // Transform anatomical/object axes into the parent frame captured at idle.
+        float u[3]={1,0,0},v[3]={0,1,0},ax[3],ay[3];
+        qrot(a.parentInv[i],u,ax);qrot(a.parentInv[i],v,ay);
+        x*=b*.5f;y*=b*.5f;
+        float qx[4]={ax[0]*sinf(x),ax[1]*sinf(x),ax[2]*sinf(x),cosf(x)};
+        float qy[4]={ay[0]*sinf(y),ay[1]*sinf(y),ay[2]*sinf(y),cosf(y)},q[4],out[4];
+        qmul(qx,qy,q);qmul(q,a.base[i],out);
+        memcpy(d,a.base[i],32);memcpy(d,out,16);
     }
     reinterpret_cast<UpdateFn>(g_base+kSkelUpdate)(skel);
 }
