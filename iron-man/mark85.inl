@@ -11,7 +11,7 @@ static void reset(){
 }
 static void tick(){
     static bool held=false;
-    bool down=(GetAsyncKeyState(VK_CONTROL)&0x8000)&&(GetAsyncKeyState(VK_SHIFT)&0x8000)&&(GetAsyncKeyState('I')&0x8000);
+    bool down=(GetAsyncKeyState(VK_NUMPAD7)&0x8000)!=0;
     bool edge=down&&!held; held=down;
     if(!enabled)return;
     const auto me=game::me();
@@ -30,7 +30,7 @@ static void tick(){
     in.groundKnown=std::isfinite(in.altitude)&&in.altitude>=0;
     lift.tick(dt,in.altitude);
     in.grounded=in.groundKnown&&lift.ground(ENTITY::IS_ENTITY_IN_AIR(me)!=0,in.altitude,state.applyFlight,
-        state.mode==mk46::Mode::Landing,key(VK_CONTROL)&&!down);
+        state.mode==mk46::Mode::Landing,key(VK_CONTROL));
     in.suitUp=state.mode==mk46::Mode::Off;
     bool change=launch||(input&&edge);launch=false;
     in.takeoff=change&&state.mode==mk46::Mode::Grounded;
@@ -40,8 +40,8 @@ static void tick(){
     float yaw=r.z*scale,pitch=r.x*scale;
     mk46::Vec f{-sinf(yaw)*cosf(pitch),cosf(yaw)*cosf(pitch),sinf(pitch)};
     if(!f.finite())return;
-    in.move=f*float(key('W')-key('S'))+mk46::Vec{cosf(yaw),sinf(yaw),0}*float(key('D')-key('A'))+mk46::Vec{0,0,float(key(VK_SPACE)-(key(VK_CONTROL)&&!down))};
-    in.boost=key(VK_SHIFT);in.repulsor=key('J');in.unibeam=key('K');
+    in.move=f*float(key('W')-key('S'))+mk46::Vec{cosf(yaw),sinf(yaw),0}*float(key('D')-key('A'))+mk46::Vec{0,0,float(key(VK_SPACE)-(key(VK_CONTROL)))};
+    in.boost=key(VK_SHIFT);in.repulsor=key(VK_NUMPAD1);in.unibeam=key(VK_NUMPAD3);
     state=suit.tick(in);
     if(in.takeoff&&state.applyFlight){lift.start();util::notify("Flight engaged");}
     if(state.restoreFlight){lift.reset();util::notify("Flight ended");}
@@ -76,9 +76,9 @@ int buildMark85(){
             armor::bound=game::me();armor::enabled=true;
             becameNote("Mark 85");
         });
-    }).action("Take off / Land","Ctrl+Shift+I toggles flight. WASD moves, Space rises, Ctrl descends and Shift boosts.",[]{
+    }).action("Take off / Land","Num 7 toggles flight. WASD moves, Space rises, Ctrl descends and Shift boosts.",[]{
         if(armor::enabled){armor::launch=true;ui::close();}else util::notify("Equip Mark 85 first");
-    }).action("Reactor status","J pulses and K charges a light burst. Visual effects only.",[]{
+    }).action("Reactor status","Num 1 pulses and Num 3 charges a light burst. Visual effects only.",[]{
         util::notify("Reactor %.0f%% | Heat %.0f%%",armor::state.reactor,armor::state.heat);
     }).action("Restore character","Land first. Restore before missions, saving or phone use.",[]{
         if(armor::state.applyFlight){armor::launch=true;return util::notify("Landing. Select Restore again on the ground");}
