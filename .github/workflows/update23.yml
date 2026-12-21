@@ -1,0 +1,52 @@
+name: ReZ flight pose update fixture
+on:
+  push:
+    branches: ['feat/rez-iron-man-mk46']
+    paths: ['.github/workflows/update23.yml','iron-man/APPLY_85_FLIGHT_POSE.ps1']
+permissions:
+  contents: read
+jobs:
+  apply:
+    runs-on: windows-2025
+    steps:
+      - shell: powershell
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          $u="https://api.github.com/repos/$env:GITHUB_REPOSITORY/contents/iron-man/APPLY_85_FLIGHT_POSE.ps1?ref=$env:GITHUB_SHA"
+          Invoke-WebRequest -UseBasicParsing -Uri $u -Headers @{Authorization="Bearer $env:TOKEN";Accept='application/vnd.github.raw+json'} -OutFile APPLY_85_FLIGHT_POSE.ps1
+          [void][scriptblock]::Create((Get-Content APPLY_85_FLIGHT_POSE.ps1 -Raw))
+      - shell: python
+        run: |
+          import hashlib,json
+          from pathlib import Path
+          h=lambda b:hashlib.sha256(b).hexdigest()
+          u=Path('Update23');u.mkdir()
+          old=[];new=[];rows=[]
+          for i in range(12):
+              p=Path('Suit/packs.rpf/packs/base/models/metapeds_s.rpf')/f'part{i}.zdd'
+              p.parent.mkdir(exist_ok=True,parents=True)
+              base=b'header'+bytes([i])*70000+b'tail'+bytes([i])*4
+              updated=base[:6]+bytes([255])*70000+base[70006:70010]+bytes([255])*4
+              p.write_bytes(base)
+              rows.append(dict(name=p.name,old=h(base),new=h(updated),ranges=[dict(offset=6,length=70000),dict(offset=70010,length=4)]))
+              old.append(h(base)+'  '+p.as_posix())
+              new.append(h(updated)+'  '+p.as_posix())
+          (u/'tint.json').write_text(json.dumps(rows))
+          Path('BogdyMenu.asi').write_bytes(b'old')
+          (u/'BogdyMenu.asi').write_bytes(b'new')
+          old.append(h(b'old')+'  BogdyMenu.asi')
+          new.append(h(b'new')+'  BogdyMenu.asi')
+          Path('payload.sha256').write_text('\n'.join(old)+'\n')
+          (u/'payload-old.sha256').write_bytes(Path('payload.sha256').read_bytes())
+          (u/'payload-new.sha256').write_text('\n'.join(new)+'\n')
+      - shell: powershell
+        run: |
+          & ./APPLY_85_FLIGHT_POSE.ps1
+          if((Get-Content BogdyMenu.asi -Raw) -ne 'new'){throw 'Wrong menu'}
+          if((Get-Content payload.sha256 -Raw) -ne (Get-Content Update23/payload-new.sha256 -Raw)){throw 'Wrong payload'}
+          $backup=Get-ChildItem -Directory Alpha2.2-backup-*
+          if((Get-Content (Join-Path $backup.FullName 'BogdyMenu.asi') -Raw) -ne 'old'){throw 'Backup failed'}
+          $refused=$false
+          try{& ./APPLY_85_FLIGHT_POSE.ps1}catch{$refused=$true}
+          if(!$refused){throw 'Reapply should refuse'}

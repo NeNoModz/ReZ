@@ -1,0 +1,39 @@
+name: REZ Mark 85 flight
+on:
+  push:
+    branches: ['feat/rez-iron-man-mk46']
+    paths: ['iron-man/rez85.cpp', 'iron-man/mk46_core.h', '.github/workflows/rez85.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  plugin:
+    runs-on: windows-2025
+    steps:
+      - name: Read pinned sources
+        shell: python
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          import os, pathlib, urllib.request
+          for name in ['rez85.cpp','mk46_core.h','check_core.cpp']:
+              url='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/contents/iron-man/'+name+'?ref='+os.environ['GITHUB_SHA']
+              req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['TOKEN'],'Accept':'application/vnd.github.raw+json'})
+              pathlib.Path(name).write_bytes(urllib.request.urlopen(req,timeout=30).read())
+      - shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%v in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSPATH=%%v"
+          call "%VSPATH%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          echo LIBRARY ViceHook.dll>vh.def
+          echo EXPORTS>>vh.def
+          for %%i in (scriptRegister scriptUnregister scriptWait nativeInit nativePush64 nativeCall) do echo %%i>>vh.def
+          lib /def:vh.def /machine:x64 /out:vh.lib || exit /b 1
+          cl /std:c++17 /EHsc /MT check_core.cpp || exit /b 1
+          check_core.exe || exit /b 1
+          cl /std:c++17 /EHsc /MT /O2 /LD rez85.cpp vh.lib user32.lib /link /out:REZ85.asi || exit /b 1
+          dumpbin /imports REZ85.asi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REZ85-ViceHook
+          path: REZ85.asi
+          if-no-files-found: error

@@ -1,0 +1,68 @@
+name: REZ Iron Man compatibility probe
+on:
+  push:
+    branches: ['feat/rez-iron-man-mk46']
+    paths: ['iron-man/probe/**', '.github/workflows/iron-man-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - name: Read pinned probe sources
+        shell: python
+        env:
+          SOURCE_TOKEN: ${{ github.token }}
+        run: |
+          import os,pathlib,urllib.request
+          for name in ['probe.cpp','mock_loader.cpp','check_probe.cpp','READ_ME_FIRST.txt','COLLECT_REPORT.cmd']:
+              url='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/contents/iron-man/probe/'+name+'?ref='+os.environ['GITHUB_SHA']
+              req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['SOURCE_TOKEN'],'Accept':'application/vnd.github.raw+json'})
+              pathlib.Path(name).write_bytes(urllib.request.urlopen(req,timeout=30).read())
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build and check actual x64 probe
+        shell: pwsh
+        run: |
+          cl /nologo /std:c++17 /EHsc /MT /W4 /WX /LD probe.cpp /link /OUT:REZ_IronMan_Compatibility.asi
+          if($LASTEXITCODE){throw 'Probe compilation failed'}
+          cl /nologo /std:c++17 /EHsc /MT /W4 /WX /LD mock_loader.cpp /link /OUT:vicerpf_mods.dll
+          if($LASTEXITCODE){throw 'Mock compilation failed'}
+          cl /nologo /std:c++17 /EHsc /MT /W4 /WX check_probe.cpp /Fecheck-probe.exe
+          if($LASTEXITCODE){throw 'Host compilation failed'}
+          ./check-probe.exe
+          if($LASTEXITCODE){throw 'Actual probe smoke check failed'}
+      - name: Package only the probe and instructions
+        shell: pwsh
+        run: |
+          $dir=Join-Path $PWD 'package'
+          New-Item -ItemType Directory $dir | Out-Null
+          Copy-Item REZ_IronMan_Compatibility.asi,READ_ME_FIRST.txt,COLLECT_REPORT.cmd $dir
+          $hash=(Get-FileHash REZ_IronMan_Compatibility.asi -Algorithm SHA256).Hash
+          @('@echo off','setlocal','set "PSModulePath=%SystemRoot%\System32\WindowsPowerShell\v1.0\Modules;%PSModulePath%"','cd /d "%~dp0"',('"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$ErrorActionPreference=''Stop''; if((Get-FileHash -LiteralPath ''REZ_IronMan_Compatibility.asi'' -Algorithm SHA256).Hash -ne '''+$hash+'''){throw ''Probe checksum mismatch''}; Write-Host ''Probe verified. Start normally through the REZ launcher.''"'),'set "REZ_PROBE_RESULT=%ERRORLEVEL%"','pause','exit /b %REZ_PROBE_RESULT%') | Set-Content -Encoding ascii (Join-Path $dir 'VERIFY_PROBE.cmd')
+          # The distributed CMDs must run under built-in Windows PowerShell 5.1.
+          Push-Location $dir
+          cmd /c "echo.|VERIFY_PROBE.cmd"
+          if($LASTEXITCODE){throw 'Windows 5 verification wrapper failed'}
+          $original=[IO.File]::ReadAllBytes((Join-Path $PWD 'REZ_IronMan_Compatibility.asi'))
+          [IO.File]::WriteAllBytes((Join-Path $PWD 'REZ_IronMan_Compatibility.asi'),[byte[]]@(1,2,3))
+          cmd /c "echo.|VERIFY_PROBE.cmd" *> verification-corrupt.txt
+          if($LASTEXITCODE -eq 0){throw 'Verifier accepted corrupted probe'}
+          [IO.File]::WriteAllBytes((Join-Path $PWD 'REZ_IronMan_Compatibility.asi'),$original)
+          Remove-Item verification-corrupt.txt
+          $global:LASTEXITCODE=0
+          Copy-Item ../REZ-Iron-Man-Compatibility.txt .
+          cmd /c "echo.|COLLECT_REPORT.cmd"
+          if($LASTEXITCODE){throw 'Windows 5 report collector failed'}
+          $reports=@(Get-ChildItem REZ-Iron-Man-Report-*.zip)
+          if($reports.Count -ne 1){throw 'Collector created no report'}
+          Remove-Item REZ-Iron-Man-Compatibility.txt,$reports[0].FullName
+          Pop-Location
+          Compress-Archive -Path (Join-Path $dir '*') -DestinationPath REZ-Iron-Man-Compatibility-Probe.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REZ-Iron-Man-Compatibility-Probe
+          path: REZ-Iron-Man-Compatibility-Probe.zip
