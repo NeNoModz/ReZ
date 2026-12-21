@@ -2,7 +2,7 @@ name: Mark85 integrated ReZ menu
 on:
   push:
     branches: ['feat/rez-iron-man-mk46']
-    paths: ['iron-man/mark85.inl','iron-man/integrate85.py','.github/workflows/mark85.yml']
+    paths: ['iron-man/mark85.inl','iron-man/integrate85.py','iron-man/flight_pose.inl','iron-man/flight_pose_api.inl','.github/workflows/mark85.yml']
   workflow_dispatch:
 permissions:
   contents: read
