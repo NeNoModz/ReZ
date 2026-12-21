@@ -108,7 +108,7 @@ static void tick(){
         PED::SET_PED_CAN_RAGDOLL(me,FALSE);
         PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(me,FALSE);
         PED::SET_RAGDOLL_BLOCKING_FLAGS(me,ragdollFlags);
-        ENTITY::SET_ENTITY_HEADING(me,motion.yaw/scale);
+        ENTITY::SET_ENTITY_HEADING(me,motion.yaw); // entity heading is radians, independent of camera units
         ENTITY::SET_ENTITY_VELOCITY(me,game::vec(v.x,v.y,v.z));
         if(usePose)poseReady=bodyshape::armorPoseSet(me,2,motion.pitch,motion.bank,motion.poseBlend,motion.clock);
         speechTime+=dt;sampleTime+=dt;
