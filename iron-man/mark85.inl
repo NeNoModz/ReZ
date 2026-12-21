@@ -1,4 +1,5 @@
 // Included in peds.cpp inside namespace peds. REZ85 controller v2.
+#include "carrier_native.inl"
 namespace armor {
 static mk46::Controller suit;
 static mk46::Output state;
@@ -154,10 +155,11 @@ static void tick(){
     }
 }
 }
-void armorStop(){if(armor::enabled)armor::reset();}
+void armorStop(){carrierdiag::unload();if(armor::enabled)armor::reset();}
 int buildMark85(){
     int id=ui::create("Iron Man | Mark 85","rez85");
     ui::get(id).action("Equip Mark 85","Free roam only. Requires the suit replacement. Wait on flat ground.",[]{
+        if(carrierdiag::occupied())return util::notify("Finish carrier probe or cleanup first");
         if(armor::enabled)return util::notify("Land and restore your character first");
         jobs::post("Equipping Mark 85",[]{
             if(game::modelOf(game::me())!=armor::donor()&&(!game::modelIsPed(armor::donor())||!game::setPlayerModel(armor::donor())))
@@ -171,6 +173,11 @@ int buildMark85(){
         armor::usePose=!armor::usePose;bodyshape::armorPoseSet(Ped{},0,0,0,0,0);armor::poseReady=false;
         util::notify("Flight pose %s",armor::usePose?"on":"off");
     }).val([]{return armor::usePose?std::string("On"):std::string("Off");})
+    .action("Run carrier probe (NPC only)","Offline free roam, no missions; stand still in a wide empty flat area. No suit needed. This moves a disposable NPC, not your player.",[]{
+        if(armor::enabled)return util::notify("Restore character before the probe");
+        carrierdiag::start();
+    }).val([]{return carrierdiag::status;})
+    .action("Cancel / clean carrier probe","Cancel the NPC trial or retry cleanup. Do not reload plugins while it runs.",[]{carrierdiag::cancelOrClean();})
     .action("Reactor status","Alt+1 pulses, Alt+3 charges (visual only).",[]{
         util::notify("Reactor %.0f%% | Heat %.0f%%",armor::state.reactor,armor::state.heat);
     }).action("Restore character","Land first. Restore before missions, saving or phone use.",[]{

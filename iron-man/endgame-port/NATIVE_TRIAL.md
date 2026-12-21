@@ -1,0 +1,17 @@
+# REZ85 native trial 1 — latest handoff
+
+The next experimental branch now has a live native adapter, not another player-flight guess. The previous IL findings remain in TRACE_AND_COMPATIBILITY.md. No original GTA V mod code, models, animation clips or binary were copied.
+
+## Implemented
+- Explicit menu rows inside Iron Man | Mark 85: Run carrier probe (NPC only), Cancel / clean carrier probe. Existing force/pose flight and Alt+7 untouched.
+- Use existing menu worker-fiber helper-ped/prop spawn functions. Validate a flat open area, stationary player, faded-in gameplay, on foot, no wanted level, no other detected NPC/vehicle, no noclip/freecam/teleport. Explicit offline story free-roam/no mission instruction; the SDK does not provide a verified general mission predicate. The inferred IS_PLAYER_ONLINE native is a conservative extra guard, not proof of single-player.
+- Track the newly returned full 16-byte opaque entity references, expected type/model, non-player identity. Persist a same-game-session journal before movement; cleanup from script fiber only, on completion/cancel/unload and on recovery after reload. No model-wide deletion. If ownership or cleanup is uncertain, refuse new trials; quit/restart. Do not reload during a spawn (there is an unavoidable handoff window before the native returns a reference).
+- One visible helper ped. Set its blocking-events flag only before measurement, leave its original physics/locomotion alone. Only its small, frozen, gravity-off cup carrier is commanded. Native attach uses the existing Spooner flags and local coordinate offset from the actual transforms. The flags are not verified for ped children; this is exactly what the experiment tests. World-space +0.5m X, then +0.5m Z, then at least 0.4s hold and 3 observations. Native attachment/parent checks, relative motion, drift, falling/ragdoll, time and identity gates. The test never moves or attaches the player.
+- Result report in the REZ menu data directory: REZ85-CARRIER-REPORT.txt, plus ViceHook.log. This can distinguish rejected attachment, failed movement, hold drift and follow with falling/ragdoll.
+- Windows Actions workflow packages only the menu ASI, checksum, instructions, and reversible temporary updater. The updater checks the active Mark85 install state and matching launcher-store/live menu hashes, backs up both, verifies replacement, rolls back on failure; restores old menus before normal Mark85 disable. Original pack manifest and archive untouched.
+
+## Validation
+13 portable C++ scenarios pass, including stationary child, no vertical movement, unsafe/lost attachment, falling during motion or hold, drift, and cleanup. The adapter compiles in a local syntax-only check against the pinned actual ViceHook SDK header (minimal Windows-type and menu API declarations); that check does not execute game natives. Integration anchor test and Windows CI are separate gates. No real GTA game or GPU available here; no player flight, animation playback, sound suppression or graphics improvements proven. The Windows workflow must succeed before installing.
+
+## Next
+Run exactly one diagnostic on a clear flat test area in offline story free roam. A clean Follow + hold result is **NPC translation evidence only**, not a player-flight claim. The subsequent experiment must verify sustained helper pose/locomotion and eventually the player-specific path. If native attachment is refused or movement stalls, the measured log will locate the failed boundary; don't change player physics based on assumptions.

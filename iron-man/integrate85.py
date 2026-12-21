@@ -3,15 +3,17 @@ from shutil import copyfile
 src=Path("build/rez-menu/source/src")
 for name in ("mk46_core.h","mark85.inl","flight_assist.h","flight_v2.h","flight_pose.inl","flight_pose_api.inl"):
     copyfile(Path('iron-man')/name,src/name)
+for name in ("carrier_probe.h","carrier_native.inl"):
+    copyfile(Path('iron-man/endgame-port/probe')/name,src/name)
 def insert(file,anchor,line):
     p=src/file
     s=p.read_text(encoding='utf8')
     assert s.count(anchor)==1,anchor
     p.write_text(s.replace(anchor,line+'\n'+anchor),encoding='utf8')
-insert('peds.cpp','#include "menu.h"','#include "mk46_core.h"\n#include "flight_assist.h"\n#include "flight_v2.h"')
+insert('peds.cpp','#include "menu.h"','#include "mk46_core.h"\n#include "flight_assist.h"\n#include "flight_v2.h"\n#include "carrier_probe.h"')
 insert('peds.cpp','namespace peds {','namespace bodyshape { bool armorPoseSet(const Ped&,int,float,float,float,float); }')
 insert('peds.cpp','void tick(double now) {','#include "mark85.inl"')
-insert('peds.cpp','    if (ui::hotkeyPressed(ui::Hotkey::RestoreCharacter))','    armor::tick();')
+insert('peds.cpp','    if (ui::hotkeyPressed(ui::Hotkey::RestoreCharacter))','    carrierdiag::recover();\n    armor::tick();')
 insert('main.cpp','#include "rez_radio.h"','namespace peds { int buildMark85(); }')
 insert('main.cpp','    const int radioM','    const int armorM = peds::buildMark85();')
 insert('main.cpp','            .link("Player & Movement"','            .link("Iron Man | Mark 85", armorM, "Equip, fly, check reactor and restore your character.")')

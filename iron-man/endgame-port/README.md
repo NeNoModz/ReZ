@@ -11,3 +11,7 @@ Port gates: recover method-level call graph using a managed IL reader; verify na
 ## Latest handoff
 
 See [TRACE_AND_COMPATIBILITY.md](TRACE_AND_COMPATIBILITY.md) for the completed CIL trace, corrected API ownership, and acceptance gates. The [carrier probe](probe/carrier_probe.h) and [tests](probe/test_carrier_probe.cpp) are independent original code; eleven offline scenarios pass. The native adapter and actual in-game validation remain pending. No new playable build or ASI is provided at this stage.
+
+## Current native trial
+
+See [NATIVE_TRIAL.md](NATIVE_TRIAL.md). Native helper-ped carrier adapter is now integrated; 13 offline proof scenarios pass. The previous 11-scenario/adapter-pending milestone above is historical. The diagnostic Windows build is produced by the REZ85 native carrier probe workflow; no player flight is proven yet. Use its reversible test updater only after CI succeeds.

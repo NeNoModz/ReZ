@@ -6,9 +6,9 @@ struct Vec { double x{}, y{}, z{}; };
 inline Vec operator-(Vec a, Vec b) { return {a.x-b.x,a.y-b.y,a.z-b.z}; }
 inline double norm(Vec v) { return std::sqrt(v.x*v.x+v.y*v.y+v.z*v.z); }
 inline bool finite(Vec v) { return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z); }
-enum class Phase { Ready, Attach, Horizontal, Vertical, Cleanup, Done };
+enum class Phase { Ready, Attach, Horizontal, Vertical, Hold, Cleanup, Done };
 enum class Command { None, AttachOwnedPed, MoveHorizontal, MoveVertical, DetachAndDeleteOwned };
-enum class Result { Pending, Followed, FollowedButFalling, Invalid, TimedOut, LostAttachment, ExcessMotion, Cancelled };
+enum class Result { Pending, Followed, FollowedButFalling, Invalid, TimedOut, LostAttachment, ExcessMotion, HoldDrift, Cancelled };
 struct Observation {
     double now{}; // monotonic seconds, not game-time or frame count
     bool safe{}; // adapter verifies story mode, static test area, identity, no player involvement
@@ -25,6 +25,7 @@ class Probe {
     Vec ped0_{}, carrier0_{};
     double started_{}, last_{}, began_{};
     bool measuredFalling_{};
+    unsigned holdSamples_{};
     static constexpr double timeout = 1.0;
     static constexpr double distance = 0.5;
     static constexpr double tolerance = 0.12;
@@ -55,7 +56,7 @@ public:
             began_=o.now;
             return step(Phase::Attach,o,Command::AttachOwnedPed);
         }
-        if (o.now-started_>timeout || o.now-began_>3.0) return stop(Result::TimedOut);
+        if (o.now-started_>timeout || o.now-began_>4.0) return stop(Result::TimedOut);
         if (phase_==Phase::Attach) {
             if (norm(o.ped-ped0_)>2 || norm(o.carrier-carrier0_)>tolerance)
                 return stop(Result::ExcessMotion);
@@ -64,14 +65,22 @@ public:
             return Command::None;
         }
         if (!o.attachedToExpected) return stop(Result::LostAttachment);
+        measuredFalling_ = measuredFalling_ || o.falling;
+        if (phase_==Phase::Hold) {
+            if (norm(o.ped-ped0_)>tolerance || norm(o.carrier-carrier0_)>tolerance)
+                return stop(Result::HoldDrift);
+            ++holdSamples_;
+            if (o.now-started_>=0.40 && holdSamples_>=3)
+                return stop(measuredFalling_ ? Result::FollowedButFalling : Result::Followed);
+            return Command::None;
+        }
         const Vec wanted = phase_==Phase::Horizontal ? Vec{distance,0,0}:Vec{0,0,distance};
         const Vec pd=o.ped-ped0_, cd=o.carrier-carrier0_;
         if (norm(pd)>0.80 || norm(cd)>0.80) return stop(Result::ExcessMotion);
         if (o.now-started_>=0.10 && norm(cd-wanted)<=tolerance && norm(pd-cd)<=tolerance) {
-            measuredFalling_ = measuredFalling_ || o.falling;
             if (phase_==Phase::Horizontal)
                 return step(Phase::Vertical,o,Command::MoveVertical);
-            return stop(measuredFalling_ ? Result::FollowedButFalling : Result::Followed);
+            return step(Phase::Hold,o,Command::None);
         }
         return Command::None;
     }
