@@ -1,9 +1,10 @@
 bool armorPoseSet(const Ped& ped,int mode,float pitch,float bank,float blend,float clock){
 #if defined(_WIN32) && defined(_MSC_VER)
-    if(mode==0){
+    if(mode==0||mode==3){
         g_armorTarget.store(0,std::memory_order_release);
         AcquireSRWLockExclusive(&g_armorPoseLock);
-        g_armorPose=ArmorPose{};
+        if(mode==0)g_armorPose=ArmorPose{};
+        else g_armorPose.mode=0;
         ReleaseSRWLockExclusive(&g_armorPoseLock);
         return true;
     }
@@ -21,12 +22,13 @@ bool armorPoseSet(const Ped& ped,int mode,float pitch,float bank,float blend,flo
     }
     Skel s;
     if(!openSkel(uintptr_t(metaped::pedObject(ped)),s)){
+        g_armorTarget.store(0,std::memory_order_release);
         if(util::now()>=retry){retry=util::now()+5;util::log("armor pose v2: no checked skeleton");}
         return false;
     }
     AcquireSRWLockExclusive(&g_armorPoseLock);
     auto& a=g_armorPose;
-    if(a.obj!=s.obj||a.buf!=s.buf||a.n!=s.n){
+    if(a.obj!=s.obj||a.n!=s.n||a.count!=s.count){
         a=ArmorPose{};
         if(mode==1&&util::now()>=retry){
             retry=util::now()+2;
@@ -38,17 +40,22 @@ bool armorPoseSet(const Ped& ped,int mode,float pitch,float bank,float blend,flo
             for(int j=0;j<23;++j){
                 int bone=boneIndex(s.obj,names[j]);int slot=slotOf(s,bone);
                 for(int k=0;k<j;++k)if(slot>=0&&a.slots[k]==slot)slot=-1;
-                a.slots[j]=slot;a.parents[j]=bone>=0?parentOf(s,bone):-1;
+                a.slots[j]=slot;a.bones[j]=bone;a.parents[j]=bone>=0?parentOf(s,bone):-1;
                 if(slot>=0)++count;
             }
             bool ready=a.slots[0]>=0&&a.slots[10]>=0&&a.slots[11]>=0&&a.slots[16]>=0&&a.slots[17]>=0&&count>=14;
             util::log("armor pose v2: slots=%d root=%d arms=%d/%d legs=%d/%d",count,a.slots[0],a.slots[10],a.slots[11],a.slots[16],a.slots[17]);
-            if(ready){a.obj=s.obj;a.buf=s.buf;a.n=s.n;}
+            if(ready){a.obj=s.obj;a.buf=s.buf;a.n=s.n;a.count=s.count;}
         }
     }
     a.mode=a.obj?mode:0;
     a.pitch=pitch;a.bank=bank;a.blend=blend;a.clock=clock;
-    bool ready=a.captured&&a.obj!=0;
+    bool ready=a.captured&&a.obj!=0&&a.reject==0;
+    static double nextDiag=0;
+    if(util::now()>=nextDiag){
+        nextDiag=util::now()+1;
+        util::log("armor pose v2.1: mode=%d bound=%d captured=%d callbacks=%u samples=%u reject=%d bone=%d",mode,int(a.obj!=0),int(ready),a.callbacks,a.samples,a.reject,a.rejectBone);
+    }
     g_armorTarget.store(a.mode?a.obj:0,std::memory_order_release);
     ReleaseSRWLockExclusive(&g_armorPoseLock);
     return ready;
