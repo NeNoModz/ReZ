@@ -2,7 +2,7 @@ name: ReZ material update fixture
 on:
   push:
     branches: ['feat/rez-iron-man-mk46']
-    paths: ['.github/workflows/update22.yml']
+    paths: ['.github/workflows/update22.yml','iron-man/APPLY_85_UPDATE.ps1']
 permissions:
   contents: read
 jobs:
