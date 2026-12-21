@@ -1,28 +1,33 @@
-REZ85 PLAYER CARRIER FLIGHT ALPHA
-This is a Mark85 menu-only update. The launcher, engine, textures and suit files are untouched.
+REZ85 PLAYER CARRIER FLIGHT BETA
+Menu-only update for the previously tested Player Flight Alpha. Keep Mark85 and Alpha installed.
+No launcher, engine, texture, or suit assets changed.
 
-1. Finish testing and close the game and launcher completely.
-2. If the previous NPC probe was applied, run its RESTORE_CARRIER_PROBE.cmd first.
-3. Leave Mark85 enabled. Extract this entire ZIP to a separate folder.
-4. Run APPLY_PLAYER_FLIGHT.cmd; type APPLY at the prompt. It updates both the active
-   mods folder and the launcher store, backs up their identical previous ASIs, and verifies hashes.
-5. Open ReZ normally (do not click Install/update or disable/re-enable the suit).
-6. F2 > Iron Man | Mark 85 > Equip Mark 85. Stand still on flat, open ground in offline
-   free roam, no mission, nearby vehicle or pedestrian. Make a backup save before testing.
-7. Choose Take off / Land or press Alt+7 (top-row 7). Wait for "Player lift + native clip verified."
-8. WASD camera-relative movement; Space ascend, Ctrl descend, Shift boost, Alt+7 land.
-   Opening the menu releases movement; choose Take off / Land again if necessary.
-   First test: hover, tap W, release, briefly ascend, land. Flight is limited to 12m above
-   safe ground / start and 48m from launch; 7m/s cruise, 12m/s boost. These are intentional.
-9. The status in the menu and ViceHook.log describe any gate or interruption. If recovery
-   cannot verify a landing, stop testing; exit the game without saving and send the log.
-   Do not hot-reload the ASI, clear spawned objects, activate another movement mod, switch
-   characters, enter a car, or save while attached. Collision probes are experimental.
-10. To undo: with both game and launcher closed, run RESTORE_PLAYER_FLIGHT.cmd and type RESTORE.
-    Restore before toggling Mark85 off or updating the menu again.
+1. Land and exit the game and launcher completely. Do not restore Alpha yet.
+2. Extract this entire Beta ZIP to a NEW folder outside the game and separate from Alpha.
+3. Run APPLY_PLAYER_FLIGHT.cmd from the BETA folder. Type APPLY when prompted.
+   It checks the known Alpha build and both backup stores before replacing both ASI copies.
+4. Open REZ normally. Do not click Install/update, or disable/re-enable the suit.
+5. F2 > Iron Man | Mark 85 > Equip Mark 85. Stand still on flat clear ground, offline free roam.
+6. Select Take off / Land or use Alt+7 (top-row key). Wait for the verified lift message.
+   Controller: hold LB+RB / L1+R1 for 0.25s. Release before toggling again.
+   Keyboard: WASD, Space ascend, Ctrl descend, Shift boost.
+   Controller: left stick move, right stick camera, A/Cross ascend, B/Circle descend,
+   press left stick for boost, X/Square to brake. Controller must be recognized by REZ.
+7. First test hover, tap movement, accelerate, ascend, land. Then test over moving traffic.
+   Cruise target 16 m/s, boost 30 m/s, launch radius 250m and absolute rise limit 80m.
+   Native movement is capped per step. Unknown ground permits level/ascent only if
+   the obstacle path clears. Descending and detaching still need verified ground.
+   If regular landing is blocked, toggle again to resume flight and find clear ground.
+8. If the relaxed clip fails or looks worse, land and select Carrier pose > Proven stretch.
+   Boot particles defaults off. Enable on land to try the experimental visual emitters.
+   Neither trial pose nor controller nor particles has been verified in the live game.
+9. Do not hot-reload, clear spawned objects, save, switch characters, use other movement mods,
+   or enter missions while attached. If emergency landing stalls, exit without saving.
+   Send the ViceHook.log and a short gameplay video. Look for REZ85 PLAYER CARRIER BETA.
+10. To undo, close both game and launcher, run RESTORE_PLAYER_FLIGHT.cmd from the BETA folder,
+    type RESTORE. This returns to Alpha. To disable Mark85 later, restore Alpha separately
+    using its ORIGINAL package before disabling the suit.
 
-This first build uses the native standing clip previously proven on the disposable NPC,
-plus carrier rotation for cautious banking/lean and temporary colored lights. It is not
-a final custom superhero animation or particle system. The actual local player remains
-untested until your test. If the player rejects the animation/attachment, takeoff refuses.
-The original force-flight controller is still selectable on the ground as Legacy force.
+The relaxed stance uses a native catalog clip, not custom skeletal animation. Carrier lean
+and banking are procedural. Boot effects are temporary native visual flames/lights,
+not custom jet exhaust. Sound and custom animations require further native-format validation.

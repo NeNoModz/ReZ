@@ -29,3 +29,19 @@ release, ascend briefly and land. Send REZ85 PLAYER CARRIER lines from ViceHook.
 If confirmed: raise speed/distance cautiously; test a verified native cruise clip or original
 custom pose; add effect/sound, proper flight input and surroundings tests. Do not claim
 player flight, animation or collision confirmed until measured on actual hardware.
+
+
+## Beta follow-up (2026-12-21)
+User's Alpha runtime log verified two clean takeoffs and landings, 394 sampled
+clip=true/fall=false checks, and movement to 11.93m altitude. Video showed awkward
+stretch pose and repeated ground holds around traffic. Beta keeps the attachment
+and recovery gate, adds verified static-world floor selection, safe unknown-floor
+level/ascent movement, fresh descent/landing probes, bounded faster movement,
+relaxed wait native clip trial with pre-attachment fallback, stronger procedural
+banking/lean, analog controller input and optional native visual boot particles.
+The independent motion/chord tests cover 20/30/60/144/240 FPS. Full in-game
+validation of the new paths remains required. Animationmaker's Blender guidance
+does not implement native animation conversion; plan original hover, cruise,
+banking and landing clips only after a skeletal export/retarget/playback route
+is validated. Beta installer checks exact tested Alpha and creates a separate
+backup layer. Restore Beta then Alpha, in that order.

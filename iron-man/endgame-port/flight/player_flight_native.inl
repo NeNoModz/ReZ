@@ -1,4 +1,4 @@
-// In namespace peds. Original player carrier flight alpha; separate from the NPC probe.
+// In namespace peds. Original player carrier flight beta; separate from the NPC probe.
 namespace carrierflight {
 using rez85::flight::Vec;
 using rez85::flight::Motion;
@@ -9,6 +9,20 @@ static Motion motion;
 static bool preparing=false,requested=false,air=false,landing=false,unloading=false;
 static bool recovered=false,journalFault=false,animOwned=false,dictOwned=false;
 static bool moved=false,detachIssued=false,emergency=false;
+static bool relaxedPose=true,thrusterFx=false,controller=true,worldFloor=false;
+static util::Pad pad{};
+static bool padConnected=false;
+static rez85::flight::HoldChord chord;
+static int animDict=0,animClip=0,fx[2]{};
+static bool fxTried=false;
+static double fxDeadline=0,nextHold=0;
+static int relaxedDict(){return int(util::joaat("ambient@scenarios@stand@wait@male_a@average@base"));}
+static int relaxedClip(){return int(util::joaat("base"));}
+static bool pollPad(bool enabled,bool focused){
+    pad={};padConnected=enabled&&controller&&util::padState(&pad);
+    constexpr unsigned both=0x0300; // XInput LB + RB / L1 + R1
+    return chord.tick(padConnected&&(pad.buttons&both)==both,enabled&&focused,util::now());
+}
 static float rootHeight=1,rotationScale=0;
 static Vec origin{},lastGoal{};
 static double lastTick=0,nextLog=0,landSince=0,missSince=0;
@@ -31,6 +45,7 @@ static bool journal(){
     util::Ini ini;ini.set("format","1");ini.set("session",util::gameSessionId());
     ini.set("rider",carrierdiag::refText(rider));ini.set("prop",carrierdiag::refText(prop));
     ini.setf("rootHeight",rootHeight);ini.setf("rotationScale",rotationScale);ini.seti("anim",animOwned?1:0);
+    ini.seti("dict",animDict);ini.seti("clip",animClip);ini.seti("fx0",fx[0]);ini.seti("fx1",fx[1]);
     bool ok=!util::gameSessionId().empty()&&ini.save(util::dataDir()+journalFile,"# REZ85 player carrier: same process only\n");
     journalFault=!ok;return ok;
 }
@@ -61,21 +76,29 @@ static Ray ray(Vec a,Vec b,int flags,RayHit* out=nullptr){
     }
     return Ray::Hit;
 }
-static bool ground(Vec p,float& z){
+static bool ground(Vec p,float& z,int flags=7,float depth=110.f){
     // Probe from below the upper torso so the currently attached, collisionless prop is ignored.
     RayHit h;
-    if(ray(p+Vec{0,0,.15f},p-Vec{0,0,20.f},7,&h)!=Ray::Hit||
+    if(ray(p+Vec{0,0,.15f},p-Vec{0,0,depth},flags,&h)!=Ray::Hit||
        !h.pos.finite()||!h.normal.finite()||h.normal.z<.65f||
        (h.e.valid()&&(h.e==prop||ENTITY::IS_ENTITY_A_PED(h.e)||ENTITY::IS_ENTITY_A_VEHICLE(h.e))))return false;
     if(h.pos.z>p.z+.16f||std::abs(h.pos.x-p.x)>.12f||std::abs(h.pos.y-p.y)>.12f)return false;
     z=h.pos.z;return true;
+}
+static bool floorProbe(Vec p,float& z,bool landingProbe){
+    int flags=(!landingProbe&&worldFloor)?1:7;
+    return ground(p,z,flags,20.f)||ground(p,z,flags,110.f);
+}
+static void hold(const char* reason,double now){
+    motion.brake();
+    if(status!=reason||now>=nextHold){status=reason;note(reason);if(now>=nextHold){util::notify("REZ85: %s",reason);nextHold=now+2;}}
 }
 static bool clearPath(Vec p,Vec d,bool descending){
     if(d.norm()<.001f)return true;
     Vec dir=d*(1/d.norm());
     // Multiple short rays around the rider, with lookahead. Not a full swept-body collision guarantee.
     Vec lateral{dir.y,-dir.x,0};
-    Vec ahead=dir*.35f;
+    Vec ahead=dir*.5f;
     if(descending)ahead.z=0; // touchdown ray must not predict through the ground
     for(Vec off:{Vec{0,0,.75f},Vec{0,0,.1f}+lateral*.32f,Vec{0,0,.1f}-lateral*.32f,
                  Vec{0,0,-std::max(0.f,rootHeight-.28f)}}){
@@ -84,12 +107,40 @@ static bool clearPath(Vec p,Vec d,bool descending){
     return true;
 }
 static bool playing(){
-    return animOwned&&riderOwned()&&ENTITY::IS_ENTITY_PLAYING_ANIM(rider,carrierdiag::dictHash(),carrierdiag::clipHash(),3);
+    return animOwned&&riderOwned()&&ENTITY::IS_ENTITY_PLAYING_ANIM(rider,animDict,animClip,3);
 }
 static void stopClip(){
-    if(animOwned&&riderOwned())TASK::STOP_ANIM_TASK(rider,carrierdiag::dictHash(),carrierdiag::clipHash(),1.f);
+    if(animOwned&&riderOwned())TASK::STOP_ANIM_TASK(rider,animDict,animClip,1.f);
     animOwned=false;
-    if(dictOwned){STREAMING::REMOVE_ANIM_DICT(carrierdiag::dictHash());dictOwned=false;}
+    if(dictOwned){STREAMING::REMOVE_ANIM_DICT(animDict);dictOwned=false;}
+}
+// Optional native visual emitters; never modify health or start a gameplay fire.
+static bool fxReady(){
+    for(uint64_t n:{0x6EC70A299A448D0Dull,0x43F2B1700D4DCAC4ull,0x3DCB22ED5EF24F80ull,
+        0x5841BD5608DDAE5Full,0x9E1770D5622A500Aull,0xF774ECC4DD68F0C5ull,0x863676D6BA6A670Aull})
+        if(!game::nativeOk(n))return false;
+    return true;
+}
+static void stopEffects(){
+    if(fxReady())for(int& h:fx)if(h>0){
+        if(GRAPHICS::DOES_PARTICLE_FX_LOOPED_EXIST(h)){GRAPHICS::STOP_PARTICLE_FX_LOOPED(h,FALSE);GRAPHICS::REMOVE_PARTICLE_FX(h,FALSE);}
+        h=0;
+    }
+}
+static void effects(double now){
+    if(!thrusterFx||fxTried||!attached()||!fxReady())return;
+    if(!fxDeadline)fxDeadline=now+3;
+    if(now>fxDeadline){fxTried=true;note("Optional thruster asset unavailable");return;}
+    constexpr uint32_t core=0xC27BFEA1u;
+    if(!STREAMING::HAS_NAMED_PTFX_ASSET_LOADED(core)){STREAMING::REQUEST_NAMED_PTFX_ASSET(core);return;}
+    fxTried=true;
+    for(int j=0;j<2;++j){
+        GRAPHICS::USE_PARTICLE_FX_ASSET(int(core));
+        fx[j]=vh::invoke<int>(0x5841BD5608DDAE5Full,int(util::joaat("ent_amb_fire_torch")),prop,
+            game::vec(j?.16f:-.16f,0,-rootHeight),game::vec(0,0,0),.45f,FALSE,FALSE,FALSE,FALSE,0);
+    }
+    if(!journal()){stopEffects();landing=emergency=true;}
+    note(util::fmt("Optional boot particles %d %d",fx[0],fx[1]));
 }
 // No normal movement or emergency path writes player coordinates / gravity, or disables player collision.
 static bool moveProp(Vec dest,float yaw,float pitch,float bank){
@@ -114,6 +165,8 @@ static bool cleanup(){
             return false;
         }
     }
+    if(propOwned()||(!prop.valid()&&fx[0]==0&&fx[1]==0))stopEffects();
+    else if(fx[0]>0||fx[1]>0){fx[0]=fx[1]=0;note("Particle owner not verified; skipped stale handles");}
     stopClip();
     if(prop.valid()){
         const auto id=carrierdiag::identity(prop,false);
@@ -121,7 +174,7 @@ static bool cleanup(){
         if(id==carrierdiag::Identity::Owned&&!game::deleteEntity(prop))return false;
     }
     prop={};rider={};air=landing=moved=detachIssued=emergency=false;requested=false;
-    lastTick=nextLog=landSince=missSince=0;
+    lastTick=nextLog=landSince=missSince=fxDeadline=nextHold=0;fxTried=false;worldFloor=false;
     return journal();
 }
 static void finish(const std::string& why){
@@ -141,9 +194,9 @@ static void blockFlightKeys(){
         HMODULE h=GetModuleHandleW(L"ViceHook.dll");
         return h?reinterpret_cast<BlockKey>(GetProcAddress(h,"blockGameKey")):nullptr;
     }();
-    if(!blockKey)return; // older hook; native input action suppression remains available
-    for(int k:{int('W'),int('A'),int('S'),int('D'),VK_SPACE,VK_CONTROL,VK_SHIFT})blockKey(k);
-    if(key(VK_MENU))blockKey('7');
+    auto consume=[&](int k){if(blockKey)blockKey(k);else pads::blockKey(k);};
+    for(int k:{int('W'),int('A'),int('S'),int('D'),VK_SPACE,VK_CONTROL,VK_SHIFT})consume(k);
+    if(key(VK_MENU))consume('7');
 }
 static const char* context(){
     if(!riderOwned()||!PLAYER::IS_PLAYER_PLAYING(game::player()))return "player changed/not playing";
@@ -196,33 +249,53 @@ static void prepare(Ped expected){
     ENTITY::SET_ENTITY_HEADING(prop,yaw);
     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(prop,game::coords(rider),FALSE,FALSE,FALSE,-1.f);
     WAIT(0);
-    const int dh=carrierdiag::dictHash(),ch=carrierdiag::clipHash();
-    if(!STREAMING::DOES_ANIM_DICT_EXIST(dh)){fail("Test animation unavailable");return;}
-    if(!STREAMING::HAS_ANIM_DICT_LOADED(dh)){STREAMING::REQUEST_ANIM_DICT(dh);dictOwned=true;}
-    double deadline=util::now()+3;
-    while(!STREAMING::HAS_ANIM_DICT_LOADED(dh)){
-        if(!requested||unloading||context()||util::now()>deadline){fail("Animation load cancelled/timed out");return;}WAIT(0);
+    // Native catalog candidate: relaxed wait. Only attach after confirmed playback.
+    double deadline=0;
+    bool confirmed=false;
+    const int options=relaxedPose?2:1;
+    for(int attempt=0;attempt<options&&!confirmed;++attempt){
+        const bool candidate=relaxedPose&&attempt==0;
+        const int dh=candidate?relaxedDict():carrierdiag::dictHash();
+        const int ch=candidate?relaxedClip():carrierdiag::clipHash();
+        animDict=dh;animClip=ch;
+        if(!STREAMING::DOES_ANIM_DICT_EXIST(dh))continue;
+        if(!STREAMING::HAS_ANIM_DICT_LOADED(dh)){STREAMING::REQUEST_ANIM_DICT(dh);dictOwned=true;}
+        deadline=util::now()+3;
+        while(!STREAMING::HAS_ANIM_DICT_LOADED(dh)&&util::now()<deadline){
+            if(!requested||unloading||context()){fail("Animation load cancelled");return;}WAIT(0);
+        }
+        if(!STREAMING::HAS_ANIM_DICT_LOADED(dh)){stopClip();continue;}
+        const Vec before=v(game::coords(rider))-origin;
+        if(!requested||unloading||context()||std::hypot(before.x,before.y)>.35f||std::abs(before.z)>.85f||ENTITY::IS_ENTITY_ATTACHED(rider)){
+            fail("Takeoff context changed");return;
+        }
+        animOwned=true;
+        if(!journal()){animOwned=false;fail("Cannot journal animation ownership");return;}
+        block=rez85::probe::makeScriptedAnim(uint32_t(dh),uint32_t(ch),true);
+        TASK::CLEAR_PED_TASKS(rider,TRUE,FALSE);
+        TASK::PLAY_ENTITY_SCRIPTED_ANIM(rider,reinterpret_cast<Any>(block.bytes.data()));
+        deadline=util::now()+3;double clipSince=-1;
+        while(util::now()<deadline){
+            const Vec drift=v(game::coords(rider))-origin;
+            if(!requested||unloading||context()||std::hypot(drift.x,drift.y)>.35f||std::abs(drift.z)>.85f){fail("Ground animation interrupted");return;}
+            if(playing()){if(clipSince<0)clipSince=util::now();if(util::now()-clipSince>=.25)break;}
+            else clipSince=-1;
+            WAIT(0);
+        }
+        confirmed=clipSince>=0&&util::now()-clipSince>=.25&&playing();
+        const Vec test=v(game::coords(rider));float surface{};
+        confirmed=confirmed&&ground(test,surface)&&test.z-surface>=.10f&&test.z-surface<=1.8f;
+        if(confirmed){note(candidate?"Relaxed pose playback confirmed":"Proven stretch playback confirmed");break;}
+        stopClip();if(!journal()){fail("Could not journal clip cleanup");return;}WAIT(0);
     }
-    if(!requested||unloading||context()||(v(game::coords(rider))-origin).norm()>.35f||ENTITY::IS_ENTITY_ATTACHED(rider)){fail("Takeoff context changed");return;}
-    animOwned=true;
-    if(!journal()){animOwned=false;fail("Cannot journal animation ownership");return;}
-    block=rez85::probe::makeScriptedAnim(uint32_t(dh),uint32_t(ch),true);
-    TASK::CLEAR_PED_TASKS(rider,TRUE,FALSE);
-    TASK::PLAY_ENTITY_SCRIPTED_ANIM(rider,reinterpret_cast<Any>(block.bytes.data()));
-    deadline=util::now()+3;double clipSince=-1;
-    while(util::now()<deadline){
-        const Vec drift=v(game::coords(rider))-origin;
-        if(!requested||unloading||context()||std::hypot(drift.x,drift.y)>.35f||std::abs(drift.z)>.85f){fail("Ground animation interrupted");return;}
-        if(playing()){if(clipSince<0)clipSince=util::now();if(util::now()-clipSince>=.25)break;}
-        else clipSince=-1;
-        WAIT(0);
-    }
-    if(clipSince<0||util::now()-clipSince<.25||!playing()){fail("Player did not confirm native animation");return;}
+    if(!confirmed){fail("Player did not confirm native animation");return;}
     // The validated NPC clip changes the observed root height (~.43m in the user's log).
     // Recalibrate after clip playback, rather than mistaking root motion for a failed attachment.
     const Vec settled=v(game::coords(rider));
     if(!ground(settled,gz)||settled.z-gz<.10f||settled.z-gz>1.8f){fail("Animated ground height unavailable");return;}
     rootHeight=settled.z-gz;
+    float mapZ{};worldFloor=ground(settled,mapZ,1,20.f)&&std::abs(mapZ-gz)<.25f;
+    note(util::fmt("REZ85 PLAYER CARRIER BETA world-floor=%d",int(worldFloor)));
     if(!journal()){fail("Cannot record calibrated height");return;}
     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(prop,gv(settled),FALSE,FALSE,FALSE,-1.f);
     WAIT(0);
@@ -251,7 +324,7 @@ static void prepare(Ped expected){
     if(hold<0||util::now()-hold<.40){fail("Player did not follow and hold");return;}
     motion.start(yaw);origin=base;lastGoal=v(game::coords(rider));
     preparing=false;air=true;landing=false;emergency=false;lastTick=util::now();nextLog=lastTick;
-    say("Player lift + native clip verified. WASD / Space / Ctrl / Shift / Alt+7 land");
+    say("Player lift + native clip verified. Alt+7 or LB+RB: land");
 }
 static void start(Ped p){
     if(!recovered||unloading||occupied()||carrierdiag::occupied()||jobs::busy()){util::notify("Flight or cleanup busy");return;}
@@ -261,6 +334,10 @@ static void start(Ped p){
 static void requestLand(){
     if(preparing){requested=false;return;}
     if(occupied()&&!landing){landing=true;landSince=0;motion.brake();status="Landing";}
+}
+static void toggleLanding(){
+    if(landing&&!emergency&&!unloading&&!detachIssued){landing=false;landSince=0;motion.brake();status="Flying";return;}
+    requestLand();
 }
 static void recover(){
     if(recovered||!game::exists(game::me()))return;
@@ -277,6 +354,12 @@ static void recover(){
     rootHeight=ini.getf("rootHeight",-1);
     if(!ready()||!(rootHeight>=.1f&&rootHeight<=1.8f)){journalFault=true;say("Recovery identity/height unavailable; restart game");return;}
     animOwned=ini.geti("anim",0)==1;landing=emergency=true;
+    animDict=ini.geti("dict",carrierdiag::dictHash());animClip=ini.geti("clip",carrierdiag::clipHash());
+    if(!((animDict==carrierdiag::dictHash()&&animClip==carrierdiag::clipHash())||
+         (animDict==relaxedDict()&&animClip==relaxedClip()))){animOwned=false;note("Unrecognized clip in journal");}
+    if(propOwned()&&riderOwned()){
+        fx[0]=ini.geti("fx0",0);fx[1]=ini.geti("fx1",0);stopEffects();journal();
+    }
     if(riderOwned()){origin=v(game::coords(rider));motion.start(game::heading(rider));}
     rotationScale=ini.getf("rotationScale",0);
     if(rotationScale!=1.f&&std::abs(rotationScale-57.2957795f)>.01f)rotationScale=0;
@@ -284,7 +367,9 @@ static void recover(){
     say("Same-session carrier recovery; landing");
 }
 static void tick(){
-    if(preparing||(!journalFault&&prop.valid()&&rider.valid()&&attached()))blockFlightKeys();
+    if((preparing||(!journalFault&&prop.valid()&&rider.valid()&&attached()))&&focus()){
+        blockFlightKeys();if(padConnected)pads::keepCameraPad(false);
+    }
     if(preparing||!occupied()||journalFault)return;
     if(!riderOwned()){
         // If the original ref no longer exists then no player remains attached to this carrier.
@@ -322,10 +407,8 @@ static void tick(){
         }
     }
     float gz{};
-    if(!ground(p,gz)){
-        motion.brake();if(status!="Ground not verified; holding")say("Ground not verified; holding");
-        return;
-    }
+    const bool known=floorProbe(p,gz,landing||emergency||unloading);
+    if(!known&&(landing||emergency||unloading)){hold("Landing surface not verified; holding",now);return;}
     if(emergency||unloading){
         // A known surface directly below, bounded descent. No unsafe detach at altitude.
         float dz=p.z-gz-rootHeight;
@@ -334,39 +417,60 @@ static void tick(){
         if(clearPath(p,d,true)&&moveProp(c+d,game::heading(rider),0,0)){lastGoal=p+d;moved=true;}
         return;
     }
-    Input i{};i.position=p;i.origin=origin;i.dt=dt;i.ground=gz;i.groundKnown=true;i.rootHeight=rootHeight;
+    Input i{};i.position=p;i.origin=origin;i.dt=dt;i.ground=gz;i.groundKnown=known;i.rootHeight=rootHeight;
     const auto r=CAM::GET_GAMEPLAY_CAM_ROT(2);
     i.yaw=r.z*(game::rotIsDegrees()?.01745329252f:1.f);
     i.focus=focus();i.land=landing;
     if(!i.focus&&!landing)motion.brake();
     if(i.focus){i.forward=float(key('W')-key('S'));i.strafe=float(key('D')-key('A'));
-        i.vertical=float(key(VK_SPACE)-key(VK_CONTROL));i.boost=key(VK_SHIFT);}
+        i.vertical=float(key(VK_SPACE)-key(VK_CONTROL));i.boost=key(VK_SHIFT);
+        if(padConnected){
+            auto analog=rez85::flight::stick(float(pad.lx)/32767.f,float(pad.ly)/32767.f);
+            i.forward=rez85::flight::clamp(i.forward+analog.y,-1,1);i.strafe=rez85::flight::clamp(i.strafe+analog.x,-1,1);
+            i.vertical=rez85::flight::clamp(i.vertical+float((pad.buttons&0x1000)!=0)-float((pad.buttons&0x2000)!=0),-1,1);
+            i.boost=i.boost||(pad.buttons&0x0040);i.brake=(pad.buttons&0x4000)!=0; // L3, X/Square
+        }
+    }
     auto s=motion.tick(i);
     if(!s.valid){motion.brake();return;}
     if(s.touchdown){
         if(!landSince)landSince=now;
         if(now-landSince>.18){finish("Landed");return;}
     }else landSince=0;
-    // Verify a destination surface before moving horizontally, and do not descend into rising terrain.
-    float g2{};
-    if(s.delta.norm()>.001f&&(!ground(p+s.delta,g2)||p.z+s.delta.z-g2-rootHeight<(landing?.02f:.30f)||
-       !clearPath(p,s.delta,s.delta.z<0))){
-        motion.brake();if(status!="Obstacle / terrain blocked; holding")say("Obstacle / terrain blocked; holding");
-        return;
+    // Unknown ground no longer blocks ascent/level flight. Descent and landing still require a fresh verified surface.
+    auto safe=[&](Vec d){
+        if(d.norm()<=.001f)return true;
+        float g2{};
+        const bool destKnown=floorProbe(p+d,g2,landing||d.z<0);
+        if(d.z<0&&!destKnown)return false;
+        if(destKnown&&p.z+d.z-g2-rootHeight<(landing?.02f:.30f))return false;
+        return clearPath(p,d,d.z<0);
+    };
+    if(!safe(s.delta)){
+        // When a passing vehicle or nearby wall blocks diagonal ascent, try only the requested vertical component.
+        const Vec up{0,0,s.delta.z};
+        if(!landing&&up.z>0&&i.vertical>0&&safe(up)){motion.brake();s.delta=up;s.pitch=s.bank=0;}
+        else {hold("Obstacle / terrain blocked; holding",now);return;}
     }
+    if(status!="Flying"&&!landing)status="Flying";
+    else if(landing)status="Landing";
     if(!moveProp(c+s.delta,s.yaw,s.pitch,s.bank)){landing=emergency=true;return;}
     moved=true;lastGoal=p+s.delta;
     if(now>=nextLog){
         nextLog=now+.5;note(util::fmt("air=%d land=%d h=%.2f clip=%d fall=%d pose=%.2f,%.2f step=%.3f",
-            int(air),int(landing),p.z-gz-rootHeight,int(playing()),int(PED::IS_PED_FALLING(rider)),s.pitch,s.bank,s.delta.norm()));
+            int(air),int(landing),known?p.z-gz-rootHeight:-1.f,int(playing()),int(PED::IS_PED_FALLING(rider)),s.pitch,s.bank,s.delta.norm()));
     }
+    if(!landing)effects(now);
     // Existing native light primitive: original temporary repulsor/boot effects, no third-party animation assets.
     auto light=[&](float x,float y,float z,float radius,float strength){
         auto q=ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(rider,game::vec(x,y,z));
         vh::invoke<void>(0xF206D80B2D261FB3ull,q,105,210,255,radius,strength);
     };
-    light(0,.23f,.4f,.55f,3.f);light(-.16f,0,-.9f,.75f,4.f);light(.16f,0,-.9f,.75f,4.f);
+    const float power=landing?2.f:(i.boost?8.f:5.f);
+    light(0,.23f,.4f,.55f,3.f);light(-.16f,0,-rootHeight,.95f,power);light(.16f,0,-rootHeight,.95f,power);
+    light(0,0,-rootHeight-.45f,1.2f,power*.65f);
     light(-.38f,0,-.2f,.4f,2.f);light(.38f,0,-.2f,.4f,2.f);
 }
 static void unload(){unloading=true;requestLand();if(!preparing&&occupied()){emergency=true;tick();}}
 } // namespace carrierflight
+

@@ -5,7 +5,8 @@ Set-StrictMode -Version Latest
 # suit assets, archive replacement, version manifests, launcher executable or original pack.
 $root=$PSScriptRoot
 $active=Join-Path $env:LOCALAPPDATA 'ReZ\Mark85-backup'
-$backup=Join-Path $env:LOCALAPPDATA 'ReZ\Mark85-player-flight-backup'
+$backup=Join-Path $env:LOCALAPPDATA 'ReZ\Mark85-player-flight-beta-backup'
+$alpha=Join-Path $env:LOCALAPPDATA 'ReZ\Mark85-player-flight-backup'
 $store=Join-Path $env:LOCALAPPDATA 'ReZ\mods\menu-bogdy\BogdyMenu.asi'
 $src=Join-Path $root 'BogdyMenu.asi'
 function Hash([string]$p){(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()}
@@ -46,7 +47,7 @@ if($Mode -eq 'Apply'){
     if(Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'ReZ\Mark85-carrier-probe-backup')){
         throw 'Restore the prior carrier probe with RESTORE_CARRIER_PROBE.cmd first.'
     }
-    if(Test-Path -LiteralPath $backup){throw 'Existing player flight backup. Run RESTORE_PLAYER_FLIGHT.cmd first.'}
+    if(Test-Path -LiteralPath $backup){throw 'Existing beta backup. Run this ZIP RESTORE_PLAYER_FLIGHT.cmd first.'}
     Require-File $src
     $line=(Get-Content -LiteralPath (Join-Path $root 'SHA256SUMS.txt') -Raw).Trim()
     if($line -notmatch '^([a-fA-F0-9]{64})  BogdyMenu\.asi$'){throw 'Invalid build checksum file'}
@@ -55,10 +56,19 @@ if($Mode -eq 'Apply'){
     $previous=Hash $live
     if((Hash $store) -ne $previous){throw 'Active and launcher-store menus differ. Resolve that mismatch before testing.'}
     if($previous -eq $next){throw 'Player flight menu already present but no backup found. Refusing to overwrite.'}
-    $old=[Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($live))
-    if($old.Contains('REZ85 CARRIER:') -or $old.Contains('REZ85 PLAYER CARRIER:')){throw 'Prior diagnostic/flight menu still installed. Restore it first.'}
-    if(!$old.Contains('Equip Mark 85')){throw 'Existing menu is not the Mark85 menu. No files changed.'}
-    if((Read-Host 'Experimental player flight. Type APPLY to update both menu copies') -cne 'APPLY'){return}
+    Require-File (Join-Path $alpha 'state.json')
+    $alphaState=Get-Content -LiteralPath (Join-Path $alpha 'state.json') -Raw|ConvertFrom-Json
+    if($alphaState.live -ine $live -or $alphaState.store -ine $store -or $alphaState.new -ne $previous){
+        throw 'The active player-flight alpha installation does not match its backup record.'
+    }
+    if($previous -ne '9227000ecfff97f5bdf87f29e6258040e58c935b4a12e2e70f76687feb56ec97'){
+        throw 'Expected verified player carrier alpha build. No files changed.'
+    }
+    foreach($f in @('live.asi','store.asi')){
+        Require-File (Join-Path $alpha $f)
+        if((Hash (Join-Path $alpha $f)) -ne $alphaState.old){throw 'Alpha rollback backup is invalid'}
+    }
+    if((Read-Host 'Experimental player flight beta. Type APPLY to update both menu copies') -cne 'APPLY'){return}
     New-Item -ItemType Directory -Path $backup|Out-Null
     [IO.File]::Copy($live,(Join-Path $backup 'live.asi'))
     [IO.File]::Copy($store,(Join-Path $backup 'store.asi'))
@@ -79,7 +89,7 @@ if($Mode -eq 'Apply'){
         throw
     }
     Write-Host 'Applied. Launch normally without clicking Install/update. F2 > Iron Man | Mark 85 > Equip Mark 85 > Take off / Land.'
-    Write-Host 'Restore this temporary update BEFORE disabling Mark85 or updating the menu again.'
+    Write-Host 'Restore beta then alpha BEFORE disabling Mark85 or updating the menu again.'
 }else{
     Require-File (Join-Path $backup 'state.json')
     $saved=Get-Content -LiteralPath (Join-Path $backup 'state.json') -Raw|ConvertFrom-Json
@@ -93,6 +103,7 @@ if($Mode -eq 'Apply'){
         if((Hash $entry[0]) -ne $saved.old){Replace-Verified (Join-Path $backup $entry[1]) $entry[0] $saved.old}
     }
     Move-Item -LiteralPath $backup -Destination ($backup+'-restored-'+[guid]::NewGuid().ToString('N'))
-    Write-Host 'Previous menu restored and verified. You may now disable Mark85 normally.'
+    Write-Host 'Alpha menu restored and verified. Restore alpha using its original ZIP before disabling Mark85.'
 }
+
 
