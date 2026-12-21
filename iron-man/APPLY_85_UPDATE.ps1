@@ -8,7 +8,7 @@ if(Get-Process -Name 'ReZ-Launcher','rez-engine','bogdy','game_scarlett_master' 
 if(Test-Path -LiteralPath $installed){throw 'Run your existing 3_DISABLE.cmd first. Wait for it to finish.'}
 function Hash-File($p){(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash}
 function Verify-File($p,$hash){if((Hash-File $p) -ne $hash){throw "Unexpected SHA-256 for $p"}}
-$manifest=@(Get-Content -LiteralPath (Join-Path $update 'delta.json') -Raw|ConvertFrom-Json)
+$manifest=Get-Content -LiteralPath (Join-Path $update 'delta.json') -Raw|ConvertFrom-Json
 if($manifest.Count -ne 18){throw 'Expected 18 material changes'}
 $payload=Join-Path $root 'payload.sha256'
 $old=Join-Path $update 'payload-old.sha256'
