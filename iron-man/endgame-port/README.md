@@ -1,0 +1,9 @@
+# Endgame compatibility research
+
+Input: IronmanV-EndGame - GTA Enhanced.zip, user supplied. Static inspection only; no binaries executed or copied into this repository.
+
+Main OIV contains IronmanV3EG.ENdll (4,020,736 bytes), NAudio.dll, DirectShowLib-2005.dll, WAV sounds, YTD textures, YPT particles and YDR props including nibauxprop. Suit OIV contains INI profiles. No standalone animation dictionary or source was identified. README explicitly requires separate ped models.
+
+Assembly strings include TFlightSpeedMode, set_Velocity, get_Velocity, ApplyForce, AttachTo, ClearAnimation. These are references, not proof of call order or of a carrier-based flight implementation. Do not assume GTA V native signatures or bone IDs are compatible with VI.
+
+Port gates: recover method-level call graph using a managed IL reader; verify native equivalents and animation playback on installed ViceHook; test airborne physics and attachment carrier independently; map semantic skeleton bones; create original animation assets if no compatible clips exist; integrate original effects and HUD; test cleanup and landing. Keep original assets local until licensing is verified. Existing V2.1 branch is rollback reference.
