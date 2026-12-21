@@ -1,8 +1,8 @@
 name: Mark85 integrated ReZ menu
 on:
   push:
-    branches: ['feat/rez-iron-man-mk46']
-    paths: ['iron-man/mark85.inl','iron-man/integrate85.py','iron-man/flight_pose.inl','iron-man/flight_pose_api.inl','.github/workflows/mark85.yml']
+    branches: ['experiment/rez85-flight-v2']
+    paths: ['iron-man/mark85.inl','iron-man/integrate85.py','iron-man/flight_pose.inl','iron-man/flight_pose_api.inl','iron-man/flight_v2.h','iron-man/check_flight_v2.cpp','.github/workflows/mark85.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,7 +18,7 @@ jobs:
           SOURCE_TOKEN: ${{ github.token }}
         run: |
           $headers=@{Authorization="Bearer $env:SOURCE_TOKEN";Accept='application/vnd.github.raw+json';'X-GitHub-Api-Version'='2022-11-28'}
-          foreach($path in @('scripts/BUILD_REZ_MENU.ps1','mod-menu/rez-menu.patch','mod-menu/rez-logo.png.b64','mod-menu/check_typography.cpp','iron-man/mark85.inl','iron-man/integrate85.py','iron-man/mk46_core.h','iron-man/flight_assist.h','iron-man/flight_pose.inl','iron-man/flight_pose_api.inl','iron-man/check_flight_assist.cpp','LICENSE','NOTICE.md')){
+          foreach($path in @('scripts/BUILD_REZ_MENU.ps1','mod-menu/rez-menu.patch','mod-menu/rez-logo.png.b64','mod-menu/check_typography.cpp','iron-man/mark85.inl','iron-man/integrate85.py','iron-man/mk46_core.h','iron-man/flight_assist.h','iron-man/flight_pose.inl','iron-man/flight_pose_api.inl','iron-man/check_flight_assist.cpp','iron-man/flight_v2.h','iron-man/check_flight_v2.cpp','LICENSE','NOTICE.md')){
             $parent=Split-Path -Parent $path
             if($parent){New-Item -ItemType Directory -Force $parent | Out-Null}
             Invoke-WebRequest -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/contents/${path}?ref=$env:GITHUB_SHA" -Headers $headers -OutFile $path
@@ -41,15 +41,19 @@ jobs:
           if($LASTEXITCODE){throw 'Flight test compilation failed'}
           ./flight_test.exe
           if($LASTEXITCODE){throw 'Flight test failed'}
+          cl /nologo /std:c++17 /EHsc /MT iron-man/check_flight_v2.cpp /Fe:flight_v2_test.exe
+          if($LASTEXITCODE){throw 'Flight v2 compilation failed'}
+          ./flight_v2_test.exe
+          if($LASTEXITCODE){throw 'Flight v2 tests failed'}
           $script='scripts/BUILD_REZ_MENU.ps1'
           $hook="python iron-man/integrate85.py`nif(`$LASTEXITCODE){throw 'integration failed'}`n"
           [IO.File]::WriteAllText($script,[IO.File]::ReadAllText($script).Replace('Push-Location $source',$hook+'Push-Location $source'))
           ./scripts/BUILD_REZ_MENU.ps1 -BaseMenuZip verified-base/ReZ-Menu-1.0.0-rez.1.zip
           $asi='build/rez-menu/source/dist/BogdyMenu-1.0.0-rez.3-victory/mods/BogdyMenu.asi'
           $text=[Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes((Resolve-Path $asi)))
-          foreach($s in 'Equip Mark 85','Spotify Car Radio','ex_dtchdt_m_00','Flight pose test'){if(!$text.Contains($s)){throw $s}}
+          foreach($s in 'Equip Mark 85','Spotify Car Radio','ex_dtchdt_m_00','Flight pose test','REZ85 Flight v2'){if(!$text.Contains($s)){throw $s}}
       - uses: actions/upload-artifact@v4
         with:
-          name: REZ85-Menu
+          name: REZ85-Flight-v2-Menu
           path: build/rez-menu/source/dist/BogdyMenu-1.0.0-rez.3-victory/mods/BogdyMenu.asi
           if-no-files-found: error
