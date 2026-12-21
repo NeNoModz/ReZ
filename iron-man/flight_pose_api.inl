@@ -1,4 +1,4 @@
-bool armorPoseSet(const Ped& ped,int mode,float pitch,float bank){
+bool armorPoseSet(const Ped& ped,int mode,float pitch,float bank,float blend,float clock){
 #if defined(_WIN32) && defined(_MSC_VER)
     if(mode==0){
         g_armorTarget.store(0,std::memory_order_release);
@@ -7,37 +7,47 @@ bool armorPoseSet(const Ped& ped,int mode,float pitch,float bank){
         ReleaseSRWLockExclusive(&g_armorPoseLock);
         return true;
     }
-    if(!check()||!g_poseWhy.empty()||g_poseFault.load())return false;
+    static double retry=0;
+    if(!check()||!g_poseWhy.empty()||g_poseFault.load()){
+        if(util::now()>=retry){retry=util::now()+5;util::log("armor pose v2: unavailable: %s fault=%d",g_poseWhy.c_str(),int(g_poseFault.load()));}
+        return false;
+    }
     if(!g_poseOk){
-        static double retry=0;
         if(util::now()<retry)return false;
         retry=util::now()+5;
         std::string why=installHook(H_POSE);
-        if(!why.empty()){util::log("armor pose hook: %s",why.c_str());return false;}
+        if(!why.empty()){util::log("armor pose v2 hook: %s",why.c_str());return false;}
         attach(H_POSE,&poseCallback);g_poseOk=true;
     }
     Skel s;
-    if(!openSkel(uintptr_t(metaped::pedObject(ped)),s))return false;
+    if(!openSkel(uintptr_t(metaped::pedObject(ped)),s)){
+        if(util::now()>=retry){retry=util::now()+5;util::log("armor pose v2: no checked skeleton");}
+        return false;
+    }
     AcquireSRWLockExclusive(&g_armorPoseLock);
     auto& a=g_armorPose;
     if(a.obj!=s.obj||a.buf!=s.buf||a.n!=s.n){
         a=ArmorPose{};
-        if(mode==1){
+        if(mode==1&&util::now()>=retry){
+            retry=util::now()+2;
             const char* names[]={"skel_root","skel_pelvis","skel_spine0","skel_spine1","skel_spine2","skel_spine3",
               "skel_neck_1","skel_head","skel_l_clavicle","skel_r_clavicle","skel_l_upperarm","skel_r_upperarm",
               "skel_l_forearm","skel_r_forearm","skel_l_hand","skel_r_hand","skel_l_thigh","skel_r_thigh",
-              "skel_l_calf","skel_r_calf","skel_l_foot","skel_r_foot","skel_l_toe0","skel_r_toe0"};
-            for(auto name:names){
-                int i=slotOf(s,boneIndex(s.obj,name));
-                if(i<0){if(a.count==0)break;continue;}
-                bool duplicate=false;for(int j=0;j<a.count;++j)if(a.slots[j]==i)duplicate=true;
-                if(!duplicate)a.slots[a.count++]=i;
+              "skel_l_calf","skel_r_calf","skel_l_foot","skel_r_foot","skel_l_toe0"};
+            int count=0;
+            for(int j=0;j<23;++j){
+                int bone=boneIndex(s.obj,names[j]);int slot=slotOf(s,bone);
+                for(int k=0;k<j;++k)if(slot>=0&&a.slots[k]==slot)slot=-1;
+                a.slots[j]=slot;a.parents[j]=bone>=0?parentOf(s,bone):-1;
+                if(slot>=0)++count;
             }
-            if(a.count>=12){a.obj=s.obj;a.buf=s.buf;a.n=s.n;util::log("armor pose: bound %d bones",a.count);}
+            bool ready=a.slots[0]>=0&&a.slots[10]>=0&&a.slots[11]>=0&&a.slots[16]>=0&&a.slots[17]>=0&&count>=14;
+            util::log("armor pose v2: slots=%d root=%d arms=%d/%d legs=%d/%d",count,a.slots[0],a.slots[10],a.slots[11],a.slots[16],a.slots[17]);
+            if(ready){a.obj=s.obj;a.buf=s.buf;a.n=s.n;}
         }
     }
     a.mode=a.obj?mode:0;
-    a.pitch=pitch;a.bank=bank;
+    a.pitch=pitch;a.bank=bank;a.blend=blend;a.clock=clock;
     bool ready=a.captured&&a.obj!=0;
     g_armorTarget.store(a.mode?a.obj:0,std::memory_order_release);
     ReleaseSRWLockExclusive(&g_armorPoseLock);
