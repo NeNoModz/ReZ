@@ -1,0 +1,53 @@
+name: ReZ material update fixture
+on:
+  push:
+    branches: ['feat/rez-iron-man-mk46']
+    paths: ['.github/workflows/update22.yml']
+permissions:
+  contents: read
+jobs:
+  apply:
+    runs-on: windows-2025
+    steps:
+      - shell: powershell
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          $u="https://api.github.com/repos/$env:GITHUB_REPOSITORY/contents/iron-man/APPLY_85_UPDATE.ps1?ref=$env:GITHUB_SHA"
+          Invoke-WebRequest -UseBasicParsing -Uri $u -Headers @{Authorization="Bearer $env:TOKEN";Accept='application/vnd.github.raw+json'} -OutFile APPLY_85_UPDATE.ps1
+          [void][scriptblock]::Create((Get-Content APPLY_85_UPDATE.ps1 -Raw))
+      - shell: python
+        run: |
+          import hashlib,json
+          from pathlib import Path
+          h=lambda b:hashlib.sha256(b).hexdigest()
+          u=Path('Update22')
+          (u/'delta').mkdir(parents=True)
+          old=[];new=[];rows=[]
+          for i in range(18):
+              p=Path('Suit')/f'{i}.zdd'
+              p.parent.mkdir(exist_ok=True)
+              base=b'oldheader'+bytes([i])*100
+              head=b'newheader';tail=b'tail'
+              updated=head+base[9:]+tail
+              p.write_bytes(base)
+              a=Path('delta')/f'{i}.head'
+              b=Path('delta')/f'{i}.tail'
+              (u/a).write_bytes(head);(u/b).write_bytes(tail)
+              rows.append(dict(path=p.as_posix(),old=h(base),new=h(updated),oldOffset=9,header=a.as_posix(),tail=b.as_posix(),headerSha=h(head),tailSha=h(tail)))
+              old.append(h(base)+'  '+p.as_posix())
+              new.append(h(updated)+'  '+p.as_posix())
+          (u/'delta.json').write_text(json.dumps(rows))
+          Path('BogdyMenu.asi').write_bytes(b'old')
+          (u/'BogdyMenu.asi').write_bytes(b'new')
+          old.append(h(b'old')+'  BogdyMenu.asi')
+          new.append(h(b'new')+'  BogdyMenu.asi')
+          Path('payload.sha256').write_text('\n'.join(old)+'\n')
+          (u/'payload-old.sha256').write_bytes(Path('payload.sha256').read_bytes())
+          (u/'payload-new.sha256').write_text('\n'.join(new)+'\n')
+      - shell: powershell
+        run: |
+          & ./APPLY_85_UPDATE.ps1
+          if($LASTEXITCODE){throw 'Update failed'}
+          if((Get-Content BogdyMenu.asi -Raw) -ne 'new'){throw 'Wrong menu'}
+          if((Get-Content payload.sha256 -Raw) -ne (Get-Content Update22/payload-new.sha256 -Raw)){throw 'Wrong payload'}
