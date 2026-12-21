@@ -1,7 +1,7 @@
 from pathlib import Path
 from shutil import copyfile
 src=Path("build/rez-menu/source/src")
-for name in ("mk46_core.h","mark85.inl","flight_assist.h"):
+for name in ("mk46_core.h","mark85.inl","flight_assist.h","flight_pose.inl","flight_pose_api.inl"):
     copyfile(Path('iron-man')/name,src/name)
 def insert(file,anchor,line):
     p=src/file
@@ -9,8 +9,20 @@ def insert(file,anchor,line):
     assert s.count(anchor)==1,anchor
     p.write_text(s.replace(anchor,line+'\n'+anchor),encoding='utf8')
 insert('peds.cpp','#include "menu.h"','#include "mk46_core.h"\n#include "flight_assist.h"')
+insert('peds.cpp','namespace peds {','namespace bodyshape { bool armorPoseSet(const Ped&,int,float,float); }')
 insert('peds.cpp','void tick(double now) {','#include "mark85.inl"')
 insert('peds.cpp','    if (ui::hotkeyPressed(ui::Hotkey::RestoreCharacter))','    armor::tick();')
 insert('main.cpp','#include "rez_radio.h"','namespace peds { int buildMark85(); }')
 insert('main.cpp','    const int radioM','    const int armorM = peds::buildMark85();')
 insert('main.cpp','            .link("Player & Movement"','            .link("Iron Man | Mark 85", armorM, "Equip, fly, check reactor and restore your character.")')
+
+insert('bodyshape.cpp','void poseCallback(uintptr_t skel) {','#include "flight_pose.inl"')
+p=src/'bodyshape.cpp'
+s=p.read_text(encoding='utf8')
+s=s.replace('        hipPose(skel);','        armorPoseCallback(skel);\n        hipPose(skel);')
+s=s.replace('        g_poseFault.store(1);','        g_poseFault.store(1);',1)
+p.write_text(s,encoding='utf8')
+insert('bodyshape.cpp','bool supported(std::string* why) {','#include "flight_pose_api.inl"')
+insert('peds.cpp','#include "mark85.inl"','') if False else None
+insert('main.cpp','namespace peds { int buildMark85(); }','namespace peds { void armorStop(); }')
+insert('main.cpp','            bogdy::holdInput(false);','            peds::armorStop();')
