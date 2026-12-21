@@ -5,9 +5,43 @@ static mk46::Output state;
 static bool launch=false, enabled=false;
 static Ped bound{};
 static flight_assist::Lift lift;
+static bool protectedFlight=false, poseCaptured=false, usePose=true;
+static float flightYaw=0, lean=0, bank=0, recovery=0, speech=0;
+static constexpr int ragdollFlags=0x3FFFF & ~(1<<12);
+static void release(){
+    bodyshape::armorPoseSet(Ped{},0,0,0);
+    poseCaptured=false;
+    if(protectedFlight&&game::exists(bound)){
+        AUDIO::DISABLE_PED_PAIN_AUDIO(bound,FALSE);
+        AUDIO::STOP_PED_SPEAKING(bound,FALSE);
+        if(bound!=game::me()||!player::state().noRagdoll){
+            PED::SET_PED_CAN_RAGDOLL(bound,TRUE);
+            PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(bound,TRUE);
+            PED::CLEAR_RAGDOLL_BLOCKING_FLAGS(bound,Hash(ragdollFlags));
+        }
+        if(!ENTITY::IS_ENTITY_DEAD(bound)&&!PED::IS_PED_IN_ANY_VEHICLE(bound,0,0,0)){
+            TASK::CLEAR_PED_TASKS_IMMEDIATELY(bound,FALSE,FALSE);
+            if(!ENTITY::IS_ENTITY_IN_AIR(bound))ENTITY::SET_ENTITY_VELOCITY(bound,game::vec(0,0,0));
+        }
+    }
+    protectedFlight=false; lean=bank=recovery=speech=0;
+}
+static void startProtection(const Ped& me,float yaw){
+    flightYaw=yaw;lean=bank=recovery=speech=0;
+    protectedFlight=true;
+    PED::SET_PED_CAN_RAGDOLL(me,FALSE);
+    PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(me,FALSE);
+    PED::SET_RAGDOLL_BLOCKING_FLAGS(me,ragdollFlags);
+    TASK::CLEAR_PED_TASKS_IMMEDIATELY(me,FALSE,FALSE);
+    AUDIO::STOP_CURRENT_PLAYING_AMBIENT_SPEECH(me,0);
+    AUDIO::STOP_CURRENT_PLAYING_SPEECH(me,0);
+    AUDIO::STOP_PED_SPEAKING(me,TRUE);
+    AUDIO::DISABLE_PED_PAIN_AUDIO(me,TRUE);
+    util::log("armor flight: protection engaged; standing pose %s",poseCaptured?"captured":"unavailable");
+}
 static uint64_t donor(){return util::modelKey("ex_dtchdt_m_00");}
 static void reset(){
-    enabled=launch=false; lift.reset(); state={}; suit=mk46::Controller{}; bound=Ped{};
+    release(); enabled=launch=false; lift.reset(); state={}; suit=mk46::Controller{}; bound=Ped{};
 }
 static void tick(){
     static bool held=false;
@@ -16,7 +50,7 @@ static void tick(){
     if(!enabled)return;
     const auto me=game::me();
     if(!game::exists(me)||me!=bound||game::modelOf(me)!=donor()||
-       ENTITY::IS_ENTITY_DEAD(me)||PED::IS_PED_IN_ANY_VEHICLE(me,0,0,0)){
+       ENTITY::IS_ENTITY_DEAD(me)||PED::IS_PED_IN_ANY_VEHICLE(me,0,0,0)||noclip::active()||player::state().freeze||teleport::busy()){
         reset();return;
     }
     float dt=vh::invoke<float>(0xEB31C3C7A18DFDD6ULL);
@@ -42,9 +76,11 @@ static void tick(){
     if(!f.finite())return;
     in.move=f*float(key('W')-key('S'))+mk46::Vec{cosf(yaw),sinf(yaw),0}*float(key('D')-key('A'))+mk46::Vec{0,0,float(key(VK_SPACE)-(key(VK_CONTROL)))};
     in.boost=key(VK_SHIFT);in.repulsor=key(VK_NUMPAD1);in.unibeam=key(VK_NUMPAD3);
+    if(usePose&&!state.applyFlight&&in.grounded&&ENTITY::GET_ENTITY_SPEED(me)<.35f&&!in.takeoff)
+        poseCaptured=bodyshape::armorPoseSet(me,1,0,0);
     state=suit.tick(in);
-    if(in.takeoff&&state.applyFlight){lift.start();util::notify("Flight engaged");}
-    if(state.restoreFlight){lift.reset();util::notify("Flight ended");}
+    if(in.takeoff&&state.applyFlight){lift.start();startProtection(me,yaw);util::notify("Flight engaged");}
+    if(state.restoreFlight){release();lift.reset();util::notify("Flight ended");}
     auto light=[](Vector3 p,float radius,float strength){
         vh::invoke<void>(0xF206D80B2D261FB3ULL,p,105,210,255,radius,strength);
     };
@@ -53,6 +89,30 @@ static void tick(){
     light(chest,.55f,state.deployment*(1+state.charge*4));
     if(state.applyFlight){
         auto v=state.velocity;
+        PED::SET_PED_CAN_RAGDOLL(me,FALSE);
+        PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(me,FALSE);
+        PED::SET_RAGDOLL_BLOCKING_FLAGS(me,ragdollFlags);
+        recovery+=dt;speech+=dt;
+        if(recovery>.5f&&PED::IS_PED_RAGDOLL(me)){
+            TASK::CLEAR_PED_TASKS_IMMEDIATELY(me,FALSE,FALSE);
+            recovery=0;
+        }
+        if(speech>.5f){
+            AUDIO::STOP_PED_SPEAKING(me,TRUE);
+            AUDIO::DISABLE_PED_PAIN_AUDIO(me,TRUE);
+            if(AUDIO::IS_AMBIENT_SPEECH_PLAYING(me))AUDIO::STOP_CURRENT_PLAYING_AMBIENT_SPEECH(me,0);
+            speech=0;
+        }
+        float speed=std::hypot(v.x,v.y);
+        float goal=speed>1.f?std::atan2(-v.x,v.y):yaw;
+        float diff=std::remainder(goal-flightYaw,6.283185307f);
+        float blend=1-std::exp(-dt*6.f);
+        flightYaw=std::remainder(flightYaw+diff*blend,6.283185307f);
+        float tilt=state.mode==mk46::Mode::Landing?0.f:-std::clamp(speed/45.f,0.f,1.f)*1.05f;
+        lean+=(tilt-lean)*blend;
+        bank+=(std::clamp(-diff*.3f,-.35f,.35f)-bank)*blend;
+        ENTITY::SET_ENTITY_HEADING(me,flightYaw);
+        if(usePose)bodyshape::armorPoseSet(me,2,lean,bank);
         float z=game::coords(me).z;
         float vz=lift.vertical(v.z,z,dt,state.mode==mk46::Mode::Landing,std::fabs(in.move.z)>.01f||std::fabs(v.z)>.5f);
         ENTITY::SET_ENTITY_VELOCITY(me,game::vec(v.x,v.y,vz));
@@ -66,6 +126,7 @@ static void tick(){
     }
 }
 }
+void armorStop(){if(armor::enabled)armor::reset();}
 int buildMark85(){
     int id=ui::create("Iron Man | Mark 85","rez85");
     ui::get(id).action("Equip Mark 85","Free roam only. Requires the ReZ suit replacement. Wait two seconds on flat ground.",[]{
@@ -78,7 +139,14 @@ int buildMark85(){
         });
     }).action("Take off / Land","Num 7 toggles flight. WASD moves, Space rises, Ctrl descends and Shift boosts.",[]{
         if(armor::enabled){armor::launch=true;ui::close();}else util::notify("Equip Mark 85 first");
-    }).action("Reactor status","Num 1 pulses and Num 3 charges a light burst. Visual effects only.",[]{
+    }).action("Flight pose test","Experimental procedural standing / cruise pose. Toggle only on the ground.",[]{
+        if(armor::state.applyFlight)return util::notify("Land first");
+        armor::usePose=!armor::usePose;
+        bodyshape::armorPoseSet(Ped{},0,0,0);
+        armor::poseCaptured=false;
+        util::notify("Flight pose %s",armor::usePose?"on":"off");
+    }).val([]{return armor::usePose?std::string("On"):std::string("Off");})
+    .action("Reactor status","Num 1 pulses and Num 3 charges a light burst. Visual effects only.",[]{
         util::notify("Reactor %.0f%% | Heat %.0f%%",armor::state.reactor,armor::state.heat);
     }).action("Restore character","Land first. Restore before missions, saving or phone use.",[]{
         if(armor::state.applyFlight){armor::launch=true;return util::notify("Landing. Select Restore again on the ground");}
