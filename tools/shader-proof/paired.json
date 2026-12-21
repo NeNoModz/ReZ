@@ -1,0 +1,82 @@
+[
+  {
+    "mode": "baseline",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 3578498,
+      "48e74d16cbfa45e3.dxbc": 42135,
+      "5cf00dc39042edaf.dxbc": 103131,
+      "b37565055f2f7d3b.dxbc": 80950,
+      "f8425d3c03df62a0.dxbc": 23542
+    }
+  },
+  {
+    "mode": "memo",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 3050096,
+      "48e74d16cbfa45e3.dxbc": 40199,
+      "5cf00dc39042edaf.dxbc": 90711,
+      "b37565055f2f7d3b.dxbc": 73274,
+      "f8425d3c03df62a0.dxbc": 13480
+    }
+  },
+  {
+    "mode": "memo",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 2812343,
+      "48e74d16cbfa45e3.dxbc": 41427,
+      "5cf00dc39042edaf.dxbc": 91488,
+      "b37565055f2f7d3b.dxbc": 74142,
+      "f8425d3c03df62a0.dxbc": 13027
+    }
+  },
+  {
+    "mode": "baseline",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 2718172,
+      "48e74d16cbfa45e3.dxbc": 74259,
+      "5cf00dc39042edaf.dxbc": 106187,
+      "b37565055f2f7d3b.dxbc": 69542,
+      "f8425d3c03df62a0.dxbc": 12540
+    }
+  },
+  {
+    "mode": "baseline",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 2638482,
+      "48e74d16cbfa45e3.dxbc": 41065,
+      "5cf00dc39042edaf.dxbc": 91451,
+      "b37565055f2f7d3b.dxbc": 72971,
+      "f8425d3c03df62a0.dxbc": 12358
+    }
+  },
+  {
+    "mode": "memo",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 2671949,
+      "48e74d16cbfa45e3.dxbc": 44849,
+      "5cf00dc39042edaf.dxbc": 92864,
+      "b37565055f2f7d3b.dxbc": 78016,
+      "f8425d3c03df62a0.dxbc": 17531
+    }
+  },
+  {
+    "mode": "memo",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 2703707,
+      "48e74d16cbfa45e3.dxbc": 47844,
+      "5cf00dc39042edaf.dxbc": 115522,
+      "b37565055f2f7d3b.dxbc": 140463,
+      "f8425d3c03df62a0.dxbc": 16900
+    }
+  },
+  {
+    "mode": "baseline",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 3290349,
+      "48e74d16cbfa45e3.dxbc": 35864,
+      "5cf00dc39042edaf.dxbc": 80230,
+      "b37565055f2f7d3b.dxbc": 66542,
+      "f8425d3c03df62a0.dxbc": 11300
+    }
+  }
+]
