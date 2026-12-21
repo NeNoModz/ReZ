@@ -1,6 +1,7 @@
 bool armorPoseSet(const Ped& ped,int mode,float pitch,float bank){
 #if defined(_WIN32) && defined(_MSC_VER)
     if(mode==0){
+        g_armorTarget.store(0,std::memory_order_release);
         AcquireSRWLockExclusive(&g_armorPoseLock);
         g_armorPose=ArmorPose{};
         ReleaseSRWLockExclusive(&g_armorPoseLock);
@@ -38,6 +39,7 @@ bool armorPoseSet(const Ped& ped,int mode,float pitch,float bank){
     a.mode=a.obj?mode:0;
     a.pitch=pitch;a.bank=bank;
     bool ready=a.captured&&a.obj!=0;
+    g_armorTarget.store(a.mode?a.obj:0,std::memory_order_release);
     ReleaseSRWLockExclusive(&g_armorPoseLock);
     return ready;
 #else
