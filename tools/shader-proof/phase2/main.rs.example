@@ -1,0 +1,12 @@
+use rez_shader::emit::*;
+fn main(){
+ set_host_amd(true);set_host_rdna2(false);set_host_max_wave(64);set_amd_loops(true,false);
+ for path in std::env::args().skip(1){
+  let data=std::fs::read(&path).unwrap();
+  let now=std::time::Instant::now();
+  match translate(&data){
+   Ok(s)=>{println!("{path} {:?}: {} bytes, {} us",s.stage,s.dxil.len(),now.elapsed().as_micros());std::fs::write(format!("{path}.dxil"),&s.dxil).unwrap();},
+   Err(e)=>println!("{path}: {e}"),
+  }
+ }
+}
