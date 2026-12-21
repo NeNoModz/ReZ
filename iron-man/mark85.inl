@@ -56,7 +56,7 @@ static void takeoff(const Ped& me,Vector3 p,float yaw,float height){
 }
 static void tick(){
     static bool held=false;
-    bool down=(GetAsyncKeyState(VK_MENU)&0x8000)&&(GetAsyncKeyState('7')&0x8000);
+    bool down=ui::keyDown(VK_MENU)&&ui::keyDown('7');
     bool edge=down&&!held;held=down;
     carrierflight::recover();
     DWORD flightPid=0;GetWindowThreadProcessId(GetForegroundWindow(),&flightPid);

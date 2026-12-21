@@ -132,7 +132,19 @@ static bool focus(){
     DWORD pid=0;GetWindowThreadProcessId(GetForegroundWindow(),&pid);
     return pid==GetCurrentProcessId()&&!ui::isOpen()&&!bogdy::engineMenuOpen();
 }
-static bool key(int k){return (GetAsyncKeyState(k)&0x8000)!=0;}
+static bool key(int k){return ui::keyDown(k);}
+static void blockFlightKeys(){
+    // The menu already obtains real keyboard state from ViceHook's handler, independently of
+    // its GetAsyncKeyState hook. Block only the consumed keys for the next game frame.
+    using BlockKey=void(*)(int);
+    static const auto blockKey=[](){
+        HMODULE h=GetModuleHandleW(L"ViceHook.dll");
+        return h?reinterpret_cast<BlockKey>(GetProcAddress(h,"blockGameKey")):nullptr;
+    }();
+    if(!blockKey)return; // older hook; native input action suppression remains available
+    for(int k:{int('W'),int('A'),int('S'),int('D'),VK_SPACE,VK_CONTROL,VK_SHIFT})blockKey(k);
+    if(key(VK_MENU))blockKey('7');
+}
 static const char* context(){
     if(!riderOwned()||!PLAYER::IS_PLAYER_PLAYING(game::player()))return "player changed/not playing";
     if(PLAYER::IS_PLAYER_ONLINE())return "online guard";
@@ -272,6 +284,7 @@ static void recover(){
     say("Same-session carrier recovery; landing");
 }
 static void tick(){
+    if(preparing||(!journalFault&&prop.valid()&&rider.valid()&&attached()))blockFlightKeys();
     if(preparing||!occupied()||journalFault)return;
     if(!riderOwned()){
         // If the original ref no longer exists then no player remains attached to this carrier.
