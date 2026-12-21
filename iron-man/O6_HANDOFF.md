@@ -1,5 +1,15 @@
 # ReZ Mark 85 handoff — December 20, 2026
 
+## Alpha 2.3 • live flight confirmed, procedural pose and material tint diagnostic
+
+The user confirmed sustained flight on Alpha 2.2, but the character tumbles upside down in the falling state and screams. The suit looks mottled, with dark metallic areas. Existing Num keys work. Do not change renderer or Spotify.
+
+The menu now uses verified native ragdoll controls and speech/pain suppression during flight, restores ordinary speech/physics on normal landing and model invalidation, and clears stuck ragdoll tasks at bounded intervals. The bodyshape pose callback is reused only after its original build/signature checks. A stable standing pose is captured before launch, then selected local transforms are overridden with the captured pose and a smoothed visual root lean/bank. This is an experimental procedural pose, not custom limb animation or a validated in-game animation. Flight pose test menu switch permits disabling the visual override on the ground. Stand still for three seconds after equipping. Avoid live plugin reload while flying. The optimized callback rejects non-target skeletons before acquiring a lock.
+
+[Initial Windows integrated menu build](https://github.com/NeNoModz/ReZ/actions/runs/50702846936) passed. [Optimized menu build](https://github.com/NeNoModz/ReZ/actions/runs/50703170904) queued. [Windows PowerShell updater fixture](https://github.com/NeNoModz/ReZ/actions/runs/50703050902) passed. Lift/core regressions passed locally.
+
+COLOR0 copied from the donor is visibly non-white on lower body, faceplate, boots and accessories (e.g. 18 80 00 FF, 1A 80 18 FF); torso and helmet already white. neutral_vertex_tint.py changes only these 12 variant streams to white and keeps byte lengths unchanged. Independent drawable readback is byte-identical for all 12. Actual shader meaning and material result not established; if torso is still wrong, investigate kit tint, secondary UVs, metallic/roughness masks and native material parameters rather than claiming the conversion is complete. Updated payload is private and uses the old archive disable/check/enable sequence. 
+
 ## Alpha 2.2 • flight and material diagnostic
 
 The user's live test showed that the model registered and appeared in game, but the shading was visibly wrong. Takeoff lifted briefly and then dropped. F7, J and K conflicted with their existing controls.
