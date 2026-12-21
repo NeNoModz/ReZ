@@ -186,7 +186,7 @@ int buildMark85(){
     }).action("Take off / Land","Player carrier flight alpha. Alt+7 toggles; WASD, Space/Ctrl, Shift boosts. Offline open free roam only.",[]{
         if(armor::enabled){armor::launch=true;ui::close();}else util::notify("Equip Mark 85 first");
     }).val([]{return carrierflight::status;})
-    .action("Flight controller","Player carrier alpha (default) or previous force-flight fallback. Change only on the ground.",[]{
+    .action("Flight controller","Player carrier alpha (default) or REZ85 Flight v2 force-flight fallback. Change only on the ground.",[]{
         if(armor::active||carrierflight::occupied())return util::notify("Land first");
         armor::useCarrier=!armor::useCarrier;
     }).val([]{return armor::useCarrier?std::string("Player carrier"):std::string("Legacy force");})
