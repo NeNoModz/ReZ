@@ -1,0 +1,194 @@
+[
+  {
+    "mode": "off",
+    "run": 0,
+    "variant": "baseline",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 2602026,
+      "48e74d16cbfa45e3.dxbc": 39808,
+      "5cf00dc39042edaf.dxbc": 83042,
+      "b37565055f2f7d3b.dxbc": 64880,
+      "f8425d3c03df62a0.dxbc": 11046
+    }
+  },
+  {
+    "mode": "off",
+    "run": 0,
+    "variant": "candidate",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 1403532,
+      "48e74d16cbfa45e3.dxbc": 67155,
+      "5cf00dc39042edaf.dxbc": 139757,
+      "b37565055f2f7d3b.dxbc": 64392,
+      "f8425d3c03df62a0.dxbc": 12867
+    }
+  },
+  {
+    "mode": "off",
+    "run": 1,
+    "variant": "candidate",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 1251128,
+      "48e74d16cbfa45e3.dxbc": 33632,
+      "5cf00dc39042edaf.dxbc": 67904,
+      "b37565055f2f7d3b.dxbc": 66201,
+      "f8425d3c03df62a0.dxbc": 11150
+    }
+  },
+  {
+    "mode": "off",
+    "run": 1,
+    "variant": "baseline",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 2518865,
+      "48e74d16cbfa45e3.dxbc": 40945,
+      "5cf00dc39042edaf.dxbc": 121617,
+      "b37565055f2f7d3b.dxbc": 68499,
+      "f8425d3c03df62a0.dxbc": 13119
+    }
+  },
+  {
+    "mode": "off",
+    "run": 2,
+    "variant": "baseline",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 2633206,
+      "48e74d16cbfa45e3.dxbc": 46020,
+      "5cf00dc39042edaf.dxbc": 148681,
+      "b37565055f2f7d3b.dxbc": 81444,
+      "f8425d3c03df62a0.dxbc": 16736
+    }
+  },
+  {
+    "mode": "off",
+    "run": 2,
+    "variant": "candidate",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 1551352,
+      "48e74d16cbfa45e3.dxbc": 34065,
+      "5cf00dc39042edaf.dxbc": 73883,
+      "b37565055f2f7d3b.dxbc": 65524,
+      "f8425d3c03df62a0.dxbc": 12143
+    }
+  },
+  {
+    "mode": "off",
+    "run": 3,
+    "variant": "candidate",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 1369504,
+      "48e74d16cbfa45e3.dxbc": 35561,
+      "5cf00dc39042edaf.dxbc": 73384,
+      "b37565055f2f7d3b.dxbc": 66607,
+      "f8425d3c03df62a0.dxbc": 14129
+    }
+  },
+  {
+    "mode": "off",
+    "run": 3,
+    "variant": "baseline",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 2484504,
+      "48e74d16cbfa45e3.dxbc": 33896,
+      "5cf00dc39042edaf.dxbc": 79333,
+      "b37565055f2f7d3b.dxbc": 63836,
+      "f8425d3c03df62a0.dxbc": 11129
+    }
+  },
+  {
+    "mode": "hot",
+    "run": 0,
+    "variant": "baseline",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 2646421,
+      "48e74d16cbfa45e3.dxbc": 45303,
+      "5cf00dc39042edaf.dxbc": 92692,
+      "b37565055f2f7d3b.dxbc": 68445,
+      "f8425d3c03df62a0.dxbc": 11044
+    }
+  },
+  {
+    "mode": "hot",
+    "run": 0,
+    "variant": "candidate",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 1274120,
+      "48e74d16cbfa45e3.dxbc": 34307,
+      "5cf00dc39042edaf.dxbc": 69286,
+      "b37565055f2f7d3b.dxbc": 64708,
+      "f8425d3c03df62a0.dxbc": 10796
+    }
+  },
+  {
+    "mode": "hot",
+    "run": 1,
+    "variant": "candidate",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 1450093,
+      "48e74d16cbfa45e3.dxbc": 49341,
+      "5cf00dc39042edaf.dxbc": 102587,
+      "b37565055f2f7d3b.dxbc": 91565,
+      "f8425d3c03df62a0.dxbc": 15405
+    }
+  },
+  {
+    "mode": "hot",
+    "run": 1,
+    "variant": "baseline",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 2808841,
+      "48e74d16cbfa45e3.dxbc": 36484,
+      "5cf00dc39042edaf.dxbc": 112095,
+      "b37565055f2f7d3b.dxbc": 75293,
+      "f8425d3c03df62a0.dxbc": 10116
+    }
+  },
+  {
+    "mode": "hot",
+    "run": 2,
+    "variant": "baseline",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 2662512,
+      "48e74d16cbfa45e3.dxbc": 40407,
+      "5cf00dc39042edaf.dxbc": 88459,
+      "b37565055f2f7d3b.dxbc": 75937,
+      "f8425d3c03df62a0.dxbc": 11523
+    }
+  },
+  {
+    "mode": "hot",
+    "run": 2,
+    "variant": "candidate",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 1325148,
+      "48e74d16cbfa45e3.dxbc": 36957,
+      "5cf00dc39042edaf.dxbc": 70660,
+      "b37565055f2f7d3b.dxbc": 64535,
+      "f8425d3c03df62a0.dxbc": 11542
+    }
+  },
+  {
+    "mode": "hot",
+    "run": 3,
+    "variant": "candidate",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 1420488,
+      "48e74d16cbfa45e3.dxbc": 39286,
+      "5cf00dc39042edaf.dxbc": 81503,
+      "b37565055f2f7d3b.dxbc": 77507,
+      "f8425d3c03df62a0.dxbc": 13946
+    }
+  },
+  {
+    "mode": "hot",
+    "run": 3,
+    "variant": "baseline",
+    "times_us": {
+      "39f0e9aeb156a61c.dxbc": 2651815,
+      "48e74d16cbfa45e3.dxbc": 35225,
+      "5cf00dc39042edaf.dxbc": 86106,
+      "b37565055f2f7d3b.dxbc": 71057,
+      "f8425d3c03df62a0.dxbc": 10722
+    }
+  }
+]
