@@ -9,11 +9,16 @@ static bool protectedFlight=false, poseCaptured=false, usePose=false;
 static float flightYaw=0, lean=0, bank=0, recovery=0, speech=0;
 static float launchZ=0, launchTime=0, sampleTime=0, previousZ=0;
 static bool confirmed=false;
+static Vector3 flightPos{};
+static float groundOffset=1.f;
 static constexpr int ragdollFlags=0x3FFFF & ~(1<<12);
 static void release(){
     bodyshape::armorPoseSet(Ped{},0,0,0);
     poseCaptured=false;
     if(protectedFlight&&game::exists(bound)){
+        ENTITY::SET_ENTITY_COLLISION(bound,TRUE,TRUE,FALSE);
+        if(bound!=game::me()||!player::state().freeze) ENTITY::FREEZE_ENTITY_POSITION(bound,FALSE);
+        ENTITY::SET_ENTITY_VELOCITY(bound,game::vec(0,0,0));
         AUDIO::DISABLE_PED_PAIN_AUDIO(bound,FALSE);
         AUDIO::STOP_PED_SPEAKING(bound,FALSE);
         if(bound!=game::me()||!player::state().noRagdoll){
@@ -30,8 +35,12 @@ static void release(){
 }
 static void startProtection(const Ped& me,float yaw){
     flightYaw=yaw;lean=bank=recovery=speech=0;
-    launchZ=previousZ=game::coords(me).z; launchTime=sampleTime=0; confirmed=false;
+    flightPos=game::coords(me);
+    groundOffset=std::max(.5f,ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(me,TRUE));
+    launchZ=previousZ=flightPos.z; launchTime=sampleTime=0; confirmed=false;
     protectedFlight=true;
+    ENTITY::FREEZE_ENTITY_POSITION(me,TRUE);
+    ENTITY::SET_ENTITY_COLLISION(me,FALSE,FALSE,FALSE);
     PED::SET_PED_CAN_RAGDOLL(me,FALSE);
     PED::SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT(me,FALSE);
     PED::SET_RAGDOLL_BLOCKING_FLAGS(me,ragdollFlags);
@@ -68,6 +77,7 @@ static void tick(){
     lift.tick(dt,in.altitude);
     in.grounded=in.groundKnown&&lift.ground(ENTITY::IS_ENTITY_IN_AIR(me)!=0,in.altitude,state.applyFlight,
         state.mode==mk46::Mode::Landing,key(VK_CONTROL));
+    if(protectedFlight) in.grounded=state.mode==mk46::Mode::Landing && in.groundKnown && in.altitude<=groundOffset+.15f;
     in.suitUp=state.mode==mk46::Mode::Off;
     bool change=launch||(input&&edge);launch=false;
     in.takeoff=change&&state.mode==mk46::Mode::Grounded;
@@ -124,10 +134,11 @@ static void tick(){
             confirmed=true; lift.remaining=0; lift.holding=false;
             util::notify("Flight engaged: lift verified");
         }
-        float vz=lift.vertical(v.z,z,dt,landing,std::fabs(in.move.z)>.01f||std::fabs(v.z)>.5f);
+        float vz=v.z;
+        if(landing){v.x=v.y=0; vz=-2.f;}
         if(!confirmed&&!landing){
             // Keep requesting lift until measured displacement confirms takeoff.
-            vz=std::clamp((launchZ+3.5f-z)*5.f,3.f,12.f);
+            vz=std::clamp((launchZ+3.5f-flightPos.z)*4.f,1.f,6.f);
             v.x=v.y=0;
             if(launchTime>4.f){
                 util::log("armor flight: takeoff failed, dz=%.3f height=%.3f",z-launchZ,in.altitude);
@@ -139,7 +150,16 @@ static void tick(){
             util::log("armor flight: z=%.3f dz=%.3f height=%.3f requestedVz=%.3f observedVz=%.3f",z,z-launchZ,in.altitude,vz,(z-previousZ)/sampleTime);
             previousZ=z;sampleTime=0;
         }
-        ENTITY::SET_ENTITY_VELOCITY(me,game::vec(v.x,v.y,vz));
+        // Use the pinned upstream noclip movement primitive, not ped velocity.
+        const float step=std::min(dt,.05f);
+        if(!in.groundKnown){v.x=v.y=0;vz=std::max(0.f,vz);}
+        if(in.groundKnown && vz<0) vz=std::max(vz,(groundOffset-in.altitude)/step);
+        flightPos.x+=std::clamp(v.x,-20.f,20.f)*step;
+        flightPos.y+=std::clamp(v.y,-20.f,20.f)*step;
+        flightPos.z+=std::clamp(vz,-6.f,8.f)*step;
+        ENTITY::FREEZE_ENTITY_POSITION(me,TRUE);
+        ENTITY::SET_ENTITY_COLLISION(me,FALSE,FALSE,FALSE);
+        game::teleport(me,flightPos);
         light(pos(0,0,-1),1.4f,3.f);
     }
     if(state.handPulse||state.chestPulse){
@@ -161,7 +181,7 @@ int buildMark85(){
             armor::bound=game::me();armor::enabled=true;
             becameNote("Mark 85");
         });
-    }).action("Take off / Land","Alt+7 or Num 7 toggles flight. WASD moves, Space rises, Ctrl descends and Shift boosts.",[]{
+    }).action("Take off / Land","Experimental position flight: open outdoor areas only; wall collision disabled. Alt+7 toggles flight. WASD moves, Space rises, Ctrl descends.",[]{
         if(armor::enabled){armor::launch=true;ui::close();}else util::notify("Equip Mark 85 first");
     }).action("Flight pose test","Experimental procedural standing / cruise pose. Toggle only on the ground.",[]{
         if(armor::state.applyFlight)return util::notify("Land first");
