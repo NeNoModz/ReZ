@@ -7,3 +7,7 @@ Main OIV contains IronmanV3EG.ENdll (4,020,736 bytes), NAudio.dll, DirectShowLib
 Assembly strings include TFlightSpeedMode, set_Velocity, get_Velocity, ApplyForce, AttachTo, ClearAnimation. These are references, not proof of call order or of a carrier-based flight implementation. Do not assume GTA V native signatures or bone IDs are compatible with VI.
 
 Port gates: recover method-level call graph using a managed IL reader; verify native equivalents and animation playback on installed ViceHook; test airborne physics and attachment carrier independently; map semantic skeleton bones; create original animation assets if no compatible clips exist; integrate original effects and HUD; test cleanup and landing. Keep original assets local until licensing is verified. Existing V2.1 branch is rollback reference.
+
+## Latest handoff
+
+See [TRACE_AND_COMPATIBILITY.md](TRACE_AND_COMPATIBILITY.md) for the completed CIL trace, corrected API ownership, and acceptance gates. The [carrier probe](probe/carrier_probe.h) and [tests](probe/test_carrier_probe.cpp) are independent original code; eleven offline scenarios pass. The native adapter and actual in-game validation remain pending. No new playable build or ASI is provided at this stage.
