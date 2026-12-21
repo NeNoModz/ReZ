@@ -25,6 +25,7 @@ insert('main.cpp','#include "rez_radio.h"','namespace peds { int buildMark85(); 
 insert('main.cpp','    const int radioM','    const int armorM = peds::buildMark85();')
 insert('main.cpp','            .link("Player & Movement"','            .link("Iron Man | Mark 85", armorM, "Equip, fly, check reactor and restore your character.")')
 
+insert('bodyshape.cpp','#include "menu.h"','#include "player_flight.h"')
 insert('bodyshape.cpp','void poseCallback(uintptr_t skel) {','#include "flight_pose.inl"')
 p=src/'bodyshape.cpp'
 s=p.read_text(encoding='utf8')

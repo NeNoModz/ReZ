@@ -14,6 +14,17 @@ struct Vec {
 };
 inline float clamp(float v,float lo,float hi){return std::clamp(v,lo,hi);}
 constexpr float maxHeight=100.f, maxRadius=1200.f;
+constexpr unsigned takeoffChord=0x00c0; // L3 + R3, no weapon-wheel shoulder buttons
+inline bool takeoffHeld(unsigned buttons){return (buttons&takeoffChord)==takeoffChord;}
+// A small, verified vertical step only when a traversable rise infringes hover clearance.
+// Caller must ray-test the entire alternative path and honor range/height limits.
+inline float clearanceLift(float z,float currentFloor,float destFloor,float root,float dt,float vertical){
+    if(!std::isfinite(z)||!std::isfinite(currentFloor)||!std::isfinite(destFloor)||
+       !std::isfinite(root)||!std::isfinite(dt)||!std::isfinite(vertical)||dt<=0||vertical<-.05f)return 0;
+    const float clear=z-currentFloor-root, rise=destFloor-currentFloor;
+    if(clear<-.05f||clear>.85f||rise<-.08f||rise>.45f)return 0;
+    return clamp(destFloor+root+.65f-z,0.f,std::min(dt,.05f)*4.f);
+}
 struct Input {
     Vec position{}, origin{};
     float dt{},ground{},rootHeight{},yaw{},forward{},strafe{},vertical{};
@@ -61,11 +72,33 @@ public:
         fired=true;return true;
     }
 };
+// Original procedural limb curves in anatomical/object space; carrier already supplies root tilt.
+// No clip replacement or root translation. Return bounded angles for only the visual limbs.
+struct JointAngles{float x{},y{};bool used{};};
+inline JointAngles carrierJoint(int slot,float pitch,float bank,float clock){
+    if(!std::isfinite(pitch)||!std::isfinite(bank)||!std::isfinite(clock))return {};
+    float t=clamp(-pitch/1.32f,0,1);t=t*t*(3-2*t);
+    const float hover=1-t, turn=clamp(bank/.43f,-1,1);
+    const float idle=.018f*std::sin(clock*2.5f)*hover;
+    switch(slot){
+    case 5:return {.035f*hover,0,true}; // chest
+    case 7:return {.34f*t,-.10f*turn,true}; // chin forward in cruise
+    case 10:return {-.18f-.30f*t+idle,.18f*hover+.07f+.08f*turn,true};
+    case 11:return {-.18f-.30f*t-idle,-.18f*hover-.07f+.08f*turn,true};
+    case 12:case 13:return {.10f+.16f*hover,0,true}; // elbows
+    case 14:case 15:return {-.12f*hover+.08f*t,0,true}; // wrists
+    case 16:return {.10f*hover-.035f*t,.045f*hover,true};
+    case 17:return {.10f*hover-.035f*t,-.045f*hover,true};
+    case 18:case 19:return {-.18f*hover-.055f*t,0,true};
+    case 20:case 21:return {.11f*hover-.14f*t,0,true};
+    default:return {};
+    }
+}
 class Motion {
     Vec velocity{};
-    float heading{},pitch{},bank{};
+    float heading{},pitch{},bank{},previousForwardSpeed{};
 public:
-    void start(float yaw){velocity={};heading=yaw;pitch=bank=0;}
+    void start(float yaw){velocity={};heading=yaw;pitch=bank=previousForwardSpeed=0;}
     void brake(){velocity={};}
     Step tick(const Input& i){
         Step s{};
@@ -83,6 +116,8 @@ public:
             Vec d{-std::sin(i.yaw)*f+std::cos(i.yaw)*r,std::cos(i.yaw)*f+std::sin(i.yaw)*r,0};
             if(d.norm()>1)d=d*(1/d.norm());
             goal=d*speed;goal.z=clamp(i.vertical,-1,1)*6.f;
+            if(i.groundKnown&&i.vertical>=-.05f&&d.norm()>.08f&&clear>=-.05f&&clear<.75f)
+                goal.z=std::max(goal.z,clamp((.75f-clear)*4.5f,0.f,2.f));
         }
         if(i.brake&&!i.land)velocity={};
         Vec dv=goal-velocity;
@@ -116,11 +151,19 @@ public:
         float desired=horizontal>.5f?std::atan2(-velocity.x,velocity.y):heading;
         float turn=std::remainder(desired-heading,6.28318530718f);
         heading=std::remainder(heading+clamp(turn,-2.3f*dt,2.3f*dt),6.28318530718f);
-        float blend=1-std::exp(-5.f*dt);
-        float lean=i.land?0.f:-clamp(horizontal/16.f,0,1)*1.16f*clamp((clear-.5f)/1.5f,0,1);
+        // Ease into cruise and brake upright, using actual speed, not stick magnitude.
+        const float blend=1-std::exp(-3.8f*dt);
+        const float room=clamp((clear-.55f)/2.1f,0,1);
+        const float u=clamp(horizontal/22.f,0,1);
+        const float cruise=u*u*(3-2*u);
+        const float accel=clamp((horizontal-previousForwardSpeed)/std::max(dt,.001f),-26.f,16.f);
+        previousForwardSpeed=horizontal;
+        const float lean=i.land?0.f:clamp(-1.32f*cruise-.007f*accel+.024f*velocity.z,-1.36f,.15f)*room;
         pitch+=(lean-pitch)*blend;
-        float roll=i.land?0.f:clamp(-turn*.35f,-.32f,.32f)*clamp((clear-.5f)/1.5f,0,1);
-        bank+=(roll-bank)*blend;
+        // Include lateral command while steering, not just the heading error (which collapses rapidly).
+        const float strafe=i.focus&&!i.brake?i.strafe:0;
+        const float roll=i.land?0.f:clamp(-turn*.48f-strafe*.20f*cruise,-.43f,.43f)*room;
+        bank+=(roll-bank)*(1-std::exp(-4.8f*dt));
         s.delta=next-i.position;s.yaw=heading;s.pitch=pitch;s.bank=bank;
         s.touchdown=i.land&&clear<=.15f&&std::abs(pitch)<.06f&&std::abs(bank)<.06f;
         s.valid=s.delta.finite()&&s.delta.norm()<=1.251f;

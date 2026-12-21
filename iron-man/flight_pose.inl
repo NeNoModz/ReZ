@@ -56,7 +56,11 @@ static void armorPoseWork(uintptr_t skel){
         if(a.slots[i]<0)continue;
         auto* d=reinterpret_cast<float*>(buf+size_t(a.slots[i])*48);
         float x=0,y=0;
-        switch(i){
+        if(a.mode==4){
+            const auto angles=rez85::flight::carrierJoint(i,a.pitch,a.bank,a.clock);
+            if(!angles.used)continue; // root and other channels are still native
+            x=angles.x;y=angles.y;
+        }else switch(i){
         case 0:x=a.pitch;y=a.bank;break; // root
         case 5:x=.06f*hover;break; // upper spine
         case 7:x=.22f*cruise;break; // head looks forward
@@ -77,7 +81,14 @@ static void armorPoseWork(uintptr_t skel){
         float qx[4]={ax[0]*sinf(x),ax[1]*sinf(x),ax[2]*sinf(x),cosf(x)};
         float qy[4]={ay[0]*sinf(y),ay[1]*sinf(y),ay[2]*sinf(y),cosf(y)},q[4],out[4];
         qmul(qx,qy,q);qmul(q,a.base[i],out);
-        memcpy(d,a.base[i],32);memcpy(d,out,16);
+        if(a.mode!=4)memcpy(d,a.base[i],32);
+        else {
+            const float norm=sqrtf(out[0]*out[0]+out[1]*out[1]+out[2]*out[2]+out[3]*out[3]);
+            if(!(norm>.8f&&norm<1.2f))continue;
+            for(float& qv:out)qv/=norm;
+        }
+        // Only rotation on the carrier; retain the native clip's translations/scales.
+        memcpy(d,out,16);
     }
     reinterpret_cast<UpdateFn>(g_base+kSkelUpdate)(skel);
 }

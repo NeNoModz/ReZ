@@ -62,3 +62,23 @@ fallback positions, retry spark asset, visible screen-projected boot cores, part
 default on; new feet-together armsneutral catalog candidate, relaxed & stretch
 fallbacks retain playback/lift gate. No new custom clip asset, no real runtime testing yet.
 Beta 2 is a menu-only update requiring exact verified Beta; own restore layer.
+
+## Beta 3 (2026-12-21)
+Beta 2 real feedback: all previously advertised movement controls worked on DualSense;
+L1+R1 opened the weapon wheel. ViceHook(5).log confirms HID+GameInput route=3, two
+positive torch handles, stable native clip and no sampled falling. One Terrain clearance
+hold at .30-.50m near launch, not an obstacle ray hit. Video shows sustained flight,
+rigid arm/leg stance, detached torch trails, and inherited suit material issues.
+Beta 3: L3+R3 .25s chord with both-release latch and ground filtering; preserve other
+bindings. Only small verified terrain rises get bounded upward alternatives; no blind
+collision bypass. Low forward movement targets .75m hover clearance unless descending.
+Boost and non-boost smooth body lean, bank follows lateral command as well as heading.
+Original limb/head curves are fed to existing build-guarded skeleton hook (mode 4,
+no root tilt or translation overwrite), capture on verified held lift; missing pose
+falls back to unmodified native clip. Four measured nozzle points follow boot/hand bones,
+bounded particle scales and per-joint light with handle journaling/cleanup. Legacy pose
+and gameplay camera remain available/unchanged. Camera FOV and native metallic/emissive
+material conversion remain separate tasks: avoid guessing material channel semantics.
+Portable tests exercise movement at five rates, small-rise rejection, pose angles, input
+and bounds. Runtime appearance and controller chord require user test. Installer checks
+exact Beta2 menu and keeps separate rollback; no game assets/renderer changes.

@@ -184,10 +184,10 @@ int buildMark85(){
                 return util::notify("Donor unavailable. Check ViceHook.log");
             armor::bound=game::me();armor::enabled=true;becameNote("Mark 85");
         });
-    }).action("Take off / Land","Player carrier beta 2. Top-row 7 or hold L1+R1 toggles; WASD, Space/E up, Ctrl/Q down, Shift/R boost, X brake. Offline open free roam only.",[]{
+    }).action("Take off / Land","Player carrier beta 3. Top-row 7 or hold L3+R3 toggles; WASD, Space/E up, Ctrl/Q down, Shift/R boost, X brake. Offline open free roam only.",[]{
         if(armor::enabled){armor::launch=true;ui::close();}else util::notify("Equip Mark 85 first");
     }).val([]{return carrierflight::status;})
-    .action("Flight controller","Player carrier beta 2 (default) or REZ85 Flight v2 force-flight fallback. Change only on the ground.",[]{
+    .action("Flight controller","Player carrier beta 3 (default) or REZ85 Flight v2 force-flight fallback. Change only on the ground.",[]{
         if(armor::active||carrierflight::occupied())return util::notify("Land first");
         armor::useCarrier=!armor::useCarrier;
     }).val([]{return armor::useCarrier?std::string("Player carrier"):std::string("Legacy force");})
@@ -195,15 +195,19 @@ int buildMark85(){
         if(armor::active||carrierflight::occupied())return util::notify("Land first");
         carrierflight::poseChoice=(carrierflight::poseChoice+1)%3;
     }).val([]{return std::string(carrierflight::poseChoice==0?"Neutral arms":carrierflight::poseChoice==1?"Relaxed":"Proven stretch");})
-    .action("Controller flight","Hold LB+RB (L1+R1) to fly/land; left stick steer, right stick camera, Cross/R2 ascend, Circle/L2 descend, L3 boost, Square brake. Change on ground.",[]{
+    .action("Controller flight","Hold L3+R3 (both stick clicks) to fly/land; left stick steer, right stick camera, Cross/R2 ascend, Circle/L2 descend, L3 boost, Square brake. Change on ground.",[]{
         if(armor::active||carrierflight::occupied())return util::notify("Land first");
         carrierflight::controller=!carrierflight::controller;
     }).val([]{return carrierflight::controller?std::string("On"):std::string("Off");})
-    .action("Boot particles","Boot-position world particles plus a visual glow fallback. No gameplay fire. Trial; change on ground.",[]{
+    .action("Repulsor effects","Boot and palm world particles plus a visual glow fallback. No gameplay fire. Trial; change on ground.",[]{
         if(armor::active||carrierflight::occupied())return util::notify("Land first");
         carrierflight::thrusterFx=!carrierflight::thrusterFx;
     }).val([]{return carrierflight::thrusterFx?std::string("On (trial)"):std::string("Off");})
-    .action("Flight pose test","Original procedural hover/cruise pose. Toggle only on ground.",[]{
+    .action("Carrier limb animation","Original blended limb and head motion on the checked skeleton hook. Native clip remains the fallback. Toggle only on ground.",[]{
+        if(armor::active||carrierflight::occupied())return util::notify("Land first");
+        carrierflight::limbPose=!carrierflight::limbPose;
+    }).val([]{return carrierflight::limbPose?std::string("On (trial)"):std::string("Off");})
+    .action("Flight pose test","Legacy force-flight procedural hover/cruise pose. Toggle only on ground.",[]{
         if(armor::active||carrierflight::occupied())return util::notify("Land first");
         armor::usePose=!armor::usePose;bodyshape::armorPoseSet(Ped{},0,0,0,0,0);armor::poseReady=false;
         util::notify("Flight pose %s",armor::usePose?"on":"off");

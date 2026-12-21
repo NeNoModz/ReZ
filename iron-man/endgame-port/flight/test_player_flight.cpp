@@ -20,6 +20,29 @@ int main(){
     }
     assert(stick(.12f,.12f).norm()==0);assert(stick(1,1).norm()<=1.001f);
     assert(stick(0,.5f).y>.38f&&stick(0,.5f).y<.40f);
+    assert(takeoffHeld(0xc0)&&!takeoffHeld(0x300)&&!takeoffHeld(0x40)&&!takeoffHeld(0x80));
+    assert(clearanceLift(1.3f,0,.15f,1,.04f,0)>.15f);
+    assert(clearanceLift(1.3f,0,2,1,.04f,0)==0);
+    assert(clearanceLift(1.3f,0,.15f,1,.04f,-1)==0);
+    assert(clearanceLift(5,0,.15f,1,.04f,0)==0);
+    assert(clearanceLift(1.3f,0,.15f,1,.04f,0)<=.16f);
+    {
+        Motion m;m.start(0);
+        Input i{};i.position={0,0,1.3f};i.origin=i.position;i.groundKnown=i.focus=true;i.ground=0;i.rootHeight=1;i.dt=.016f;i.forward=1;
+        for(int n=0;n<90;n++){auto s=m.tick(i);assert(s.valid);i.position=i.position+s.delta;}
+        assert(i.position.z>1.6f&&i.position.z<1.9f); // settle into clearance, not forced ascent
+        i.position.z=10;i.strafe=1;i.boost=true;
+        float roll=0;for(int n=0;n<90;n++){auto s=m.tick(i);assert(s.valid);i.position=i.position+s.delta;roll=std::max(roll,std::abs(s.bank));}
+        assert(roll>.1f);
+    }
+    assert(!carrierJoint(0,-1,0,0).used); // no double root tilt
+    assert(!carrierJoint(10,NAN,0,0).used);
+    auto left=carrierJoint(10,0,0,0),right=carrierJoint(11,0,0,0);
+    assert(left.used&&right.used&&std::abs(left.y+right.y)<.001f);
+    assert(carrierJoint(10,-1.32f,0,0).x<left.x);
+    assert(carrierJoint(18,0,0,0).x<carrierJoint(18,-1.32f,0,0).x);
+    for(int j=0;j<23;j++)for(float p:{-2.f,-1.f,0.f,.2f})for(float b:{-1.f,0.f,1.f}){
+        auto a=carrierJoint(j,p,b,100);assert(std::abs(a.x)<=.55f&&std::abs(a.y)<=.4f);}
     HoldChord h;assert(!h.tick(true,true,1));assert(!h.tick(true,true,1.2));assert(h.tick(true,true,1.3));assert(!h.tick(true,true,2));
     assert(!h.tick(false,true,3));assert(!h.tick(true,false,4));assert(!h.tick(true,true,5));assert(!h.tick(false,true,6));assert(!h.tick(true,true,7));assert(h.tick(true,true,7.3));
     Vec slide=tangent({1,1,.2f},{-1,0,0});assert(std::abs(slide.x)<.001f&&slide.y>.99f&&slide.z>.19f);

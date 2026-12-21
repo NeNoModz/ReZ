@@ -1,27 +1,28 @@
-REZ85 PLAYER CARRIER FLIGHT BETA 2
-Requires the previous BETA installed. Do not restore it before applying this update.
-1. Close REZ Launcher and the game completely. Extract this ZIP to its own NEW folder.
-2. Run APPLY_PLAYER_FLIGHT.cmd and type APPLY. It verifies the BETA binary and backs up both copies.
-3. Open REZ normally. Do not click Install/update or disable/re-enable Mark85.
-4. F2 > Iron Man | Mark 85 > Equip Mark 85. Use offline free roam on clear ground.
-5. Top-row 7 (with or without Alt) toggles takeoff/landing. The menu action still works.
+REZ85 PLAYER CARRIER FLIGHT BETA 3
+Requires the exact previous BETA 2 installed. Do not restore or disable Mark85 first.
+1. Close REZ Launcher and game completely. Extract this ZIP to a NEW folder.
+2. Run APPLY_PLAYER_FLIGHT.cmd and type APPLY. It verifies Beta 2 and backs up both menu copies.
+3. Launch REZ normally; do NOT click Install/update or disable/re-enable Mark85.
+4. F2 > Iron Man | Mark 85 > Equip Mark 85. Offline free roam, open flat ground.
+5. Top-row 7 toggles takeoff/landing. NEW: hold L3+R3 (both analog stick clicks) for .25s.
+   Release both before toggling again. L1/R1 no longer control flight.
    WASD steers; Space or E rises; Ctrl or Q descends; Shift or R boosts; X brakes.
-   DualSense: hold L1+R1 for at least .25s; left stick steers, right stick camera;
-   Cross or R2 ascends, Circle or L2 descends, L3 boosts, Square brakes.
-   Controller flight defaults On. Try a few separate presses/holds while in the foreground.
-6. Boot particles defaults On. Actual world emitters follow the boot bones, with a little
-   screen-projected luminous core if native particles are unavailable. No gameplay fires.
-   Pose defaults to an untested neutral-arms/feet-together catalog clip; on failure the
-   takeoff gate tries the previous relaxed clip then proven stretch. Change Carrier pose on land.
-7. Flight now tries a safely re-probed wall tangent or separate movement components.
-   Real obstructions still block. Normal descent checks the static world and path; landing
-   needs a real physical floor. Range is 1200m from launch, altitude 100m above launch.
-   Limits and blocked reasons now show separately. Do not try to fly through buildings.
-8. Test takeoff, hover, controlled ascent/descent, boost, controller, then a clean landing.
-   Send ViceHook.log and a video. Find REZ85 INPUT, REZ85 PLAYER CARRIER BETA2,
-   REZ85 world boot, Blocked messages. The Windows build does not execute the game.
-9. For rollback: run RESTORE_PLAYER_FLIGHT.cmd from this Beta 2 folder with both processes
-   closed. Beta is restored. Restore Beta then Alpha separately before disabling Mark85.
-Do not hot-reload, switch characters, save, start missions, or clear objects while attached.
-If landing is blocked, toggle normal landing off and steer into a clear area. If emergency
-recovery cannot land, exit without saving. No texture changes or native custom animation.
+   DualSense: left stick steers, right stick camera; Cross/R2 ascends, Circle/L2 descends,
+   L3 boost, Square brake. All previously working flying controls are unchanged.
+6. Carrier limb animation defaults On (trial). Native neutral pose is still the takeoff gate.
+   Checked skeleton capture permits original blended limb/head motion without tilting the root twice.
+   Missing/invalid skeleton capture uses the proven native pose. Toggle on ground if needed.
+7. Repulsor effects: four measured boot/palm world emitters (palms are new), thrust-based size,
+   and luminous cores. Actual native asset appearance may vary. No gameplay fire.
+8. Near-ground flight adds a small verified clearance lift to move past minor rises.
+   Real collisions still block, and landing requires a verified physical floor.
+   1200m range, 100m launch height, and tracking/recovery gates are unchanged.
+9. Test the stick-click gesture, hover, forward flight, turns, boost, then a clean landing.
+   Send ViceHook.log and video. Relevant lines: REZ85 BETA3, BETA3 limb capture, REZ85 world nozzle,
+   Terrain rise, Blocked. Windows compilation is not a live game test.
+10. Rollback: close both processes and run RESTORE_PLAYER_FLIGHT.cmd in this folder.
+    It returns to Beta 2. Restore Beta 2, Beta, and Alpha in order before disabling Mark85.
+Do not reload ASI plugins, save, start missions, clear objects or switch character while attached.
+If normal landing is blocked, toggle it off and steer to clear ground. Emergency recovery unable
+to land: exit without saving. This update does not replace suit geometry, archives, textures,
+the renderer, Spotify, or gameplay camera. Existing camera remains in control.

@@ -8,7 +8,7 @@ bool armorPoseSet(const Ped& ped,int mode,float pitch,float bank,float blend,flo
         ReleaseSRWLockExclusive(&g_armorPoseLock);
         return true;
     }
-    static double retry=0;
+    static double retry=0,bindRetry=0;
     if(!check()||!g_poseWhy.empty()||g_poseFault.load()){
         if(util::now()>=retry){retry=util::now()+5;util::log("armor pose v2: unavailable: %s fault=%d",g_poseWhy.c_str(),int(g_poseFault.load()));}
         return false;
@@ -30,8 +30,8 @@ bool armorPoseSet(const Ped& ped,int mode,float pitch,float bank,float blend,flo
     auto& a=g_armorPose;
     if(a.obj!=s.obj||a.n!=s.n||a.count!=s.count){
         a=ArmorPose{};
-        if(mode==1&&util::now()>=retry){
-            retry=util::now()+2;
+        if(mode==1&&util::now()>=bindRetry){
+            bindRetry=util::now()+.5;
             const char* names[]={"skel_root","skel_pelvis","skel_spine0","skel_spine1","skel_spine2","skel_spine3",
               "skel_neck_1","skel_head","skel_l_clavicle","skel_r_clavicle","skel_l_upperarm","skel_r_upperarm",
               "skel_l_forearm","skel_r_forearm","skel_l_hand","skel_r_hand","skel_l_thigh","skel_r_thigh",
@@ -48,7 +48,7 @@ bool armorPoseSet(const Ped& ped,int mode,float pitch,float bank,float blend,flo
             if(ready){a.obj=s.obj;a.buf=s.buf;a.n=s.n;a.count=s.count;}
         }
     }
-    a.mode=a.obj?mode:0;
+    a.mode=a.obj&&(mode==1||a.captured)?mode:0;
     a.pitch=pitch;a.bank=bank;a.blend=blend;a.clock=clock;
     bool ready=a.captured&&a.obj!=0&&a.reject==0;
     static double nextDiag=0;
