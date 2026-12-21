@@ -36,3 +36,16 @@ insert('peds.cpp','#include "mark85.inl"','') if False else None
 insert('main.cpp','namespace peds { int buildMark85(); }','namespace peds { void armorStop(); }')
 insert('main.cpp','            bogdy::holdInput(false);','            peds::armorStop();')
 
+
+
+# REZ85 flight input: sample the layer's original GameInput reading before filters.
+insert('core.h','bool cameraPadKept();','bool readFlightLayerPad(uint32_t state[7]);')
+insert('pads.cpp','bool cameraPadKept() { return g_filterEnabled && !g_stubs.empty(); }',"""bool readFlightLayerPad(uint32_t state[7]) {
+    if (!g_giInput || g_giUnreachable) return false;
+    static bool fault=false;
+    if(fault)return false;
+    const int result=giLayerPadGuarded(state);
+    if(result<0){fault=true;util::log("REZ85: GameInput flight fallback unavailable");}
+    return result==1;
+}""")
+insert('pads.cpp','bool cameraPadKept() { return true; }  // the simulated game reads no pad of its own: nothing turns twice','bool readFlightLayerPad(uint32_t state[7]) { (void)state; return false; }')

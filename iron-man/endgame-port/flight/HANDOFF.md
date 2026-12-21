@@ -45,3 +45,20 @@ does not implement native animation conversion; plan original hover, cruise,
 banking and landing clips only after a skeletal export/retarget/playback route
 is validated. Beta installer checks exact tested Alpha and creates a separate
 backup layer. Restore Beta then Alpha, in that order.
+
+
+## Beta 2 (2026-12-21): real user feedback
+ViceHook(4).log: detected DualSense USB via HID, 415/415 sampled clip=1 and fall=0,
+4 confirmed takeoffs, 2 clean landings, max observed surface clearance 67.57m.
+19 obstacle holds, and native entity particle start returned two zero handles despite
+the user enabling the option. User confirmed WASD but other keys/controller not
+working, low/high blockages, and disliked hands-on-hips wait pose.
+Changes: normalize generic/side modifiers, plain top-row 7 and letter alternatives,
+GameInput original-reading fallback (guarded existing ABI), physical-pad and VK route
+diagnostics; static terrain descent + fresh collision probes, tangential and
+component-wise escape with each candidate re-probed, 1200m range/100m launch height
+with explicit limits; native world-loop emitters and verified bone/local attachment
+fallback positions, retry spark asset, visible screen-projected boot cores, particles
+default on; new feet-together armsneutral catalog candidate, relaxed & stretch
+fallbacks retain playback/lift gate. No new custom clip asset, no real runtime testing yet.
+Beta 2 is a menu-only update requiring exact verified Beta; own restore layer.

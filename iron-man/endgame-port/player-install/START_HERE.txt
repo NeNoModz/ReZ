@@ -1,33 +1,27 @@
-REZ85 PLAYER CARRIER FLIGHT BETA
-Menu-only update for the previously tested Player Flight Alpha. Keep Mark85 and Alpha installed.
-No launcher, engine, texture, or suit assets changed.
-
-1. Land and exit the game and launcher completely. Do not restore Alpha yet.
-2. Extract this entire Beta ZIP to a NEW folder outside the game and separate from Alpha.
-3. Run APPLY_PLAYER_FLIGHT.cmd from the BETA folder. Type APPLY when prompted.
-   It checks the known Alpha build and both backup stores before replacing both ASI copies.
-4. Open REZ normally. Do not click Install/update, or disable/re-enable the suit.
-5. F2 > Iron Man | Mark 85 > Equip Mark 85. Stand still on flat clear ground, offline free roam.
-6. Select Take off / Land or use Alt+7 (top-row key). Wait for the verified lift message.
-   Controller: hold LB+RB / L1+R1 for 0.25s. Release before toggling again.
-   Keyboard: WASD, Space ascend, Ctrl descend, Shift boost.
-   Controller: left stick move, right stick camera, A/Cross ascend, B/Circle descend,
-   press left stick for boost, X/Square to brake. Controller must be recognized by REZ.
-7. First test hover, tap movement, accelerate, ascend, land. Then test over moving traffic.
-   Cruise target 16 m/s, boost 30 m/s, launch radius 250m and absolute rise limit 80m.
-   Native movement is capped per step. Unknown ground permits level/ascent only if
-   the obstacle path clears. Descending and detaching still need verified ground.
-   If regular landing is blocked, toggle again to resume flight and find clear ground.
-8. If the relaxed clip fails or looks worse, land and select Carrier pose > Proven stretch.
-   Boot particles defaults off. Enable on land to try the experimental visual emitters.
-   Neither trial pose nor controller nor particles has been verified in the live game.
-9. Do not hot-reload, clear spawned objects, save, switch characters, use other movement mods,
-   or enter missions while attached. If emergency landing stalls, exit without saving.
-   Send the ViceHook.log and a short gameplay video. Look for REZ85 PLAYER CARRIER BETA.
-10. To undo, close both game and launcher, run RESTORE_PLAYER_FLIGHT.cmd from the BETA folder,
-    type RESTORE. This returns to Alpha. To disable Mark85 later, restore Alpha separately
-    using its ORIGINAL package before disabling the suit.
-
-The relaxed stance uses a native catalog clip, not custom skeletal animation. Carrier lean
-and banking are procedural. Boot effects are temporary native visual flames/lights,
-not custom jet exhaust. Sound and custom animations require further native-format validation.
+REZ85 PLAYER CARRIER FLIGHT BETA 2
+Requires the previous BETA installed. Do not restore it before applying this update.
+1. Close REZ Launcher and the game completely. Extract this ZIP to its own NEW folder.
+2. Run APPLY_PLAYER_FLIGHT.cmd and type APPLY. It verifies the BETA binary and backs up both copies.
+3. Open REZ normally. Do not click Install/update or disable/re-enable Mark85.
+4. F2 > Iron Man | Mark 85 > Equip Mark 85. Use offline free roam on clear ground.
+5. Top-row 7 (with or without Alt) toggles takeoff/landing. The menu action still works.
+   WASD steers; Space or E rises; Ctrl or Q descends; Shift or R boosts; X brakes.
+   DualSense: hold L1+R1 for at least .25s; left stick steers, right stick camera;
+   Cross or R2 ascends, Circle or L2 descends, L3 boosts, Square brakes.
+   Controller flight defaults On. Try a few separate presses/holds while in the foreground.
+6. Boot particles defaults On. Actual world emitters follow the boot bones, with a little
+   screen-projected luminous core if native particles are unavailable. No gameplay fires.
+   Pose defaults to an untested neutral-arms/feet-together catalog clip; on failure the
+   takeoff gate tries the previous relaxed clip then proven stretch. Change Carrier pose on land.
+7. Flight now tries a safely re-probed wall tangent or separate movement components.
+   Real obstructions still block. Normal descent checks the static world and path; landing
+   needs a real physical floor. Range is 1200m from launch, altitude 100m above launch.
+   Limits and blocked reasons now show separately. Do not try to fly through buildings.
+8. Test takeoff, hover, controlled ascent/descent, boost, controller, then a clean landing.
+   Send ViceHook.log and a video. Find REZ85 INPUT, REZ85 PLAYER CARRIER BETA2,
+   REZ85 world boot, Blocked messages. The Windows build does not execute the game.
+9. For rollback: run RESTORE_PLAYER_FLIGHT.cmd from this Beta 2 folder with both processes
+   closed. Beta is restored. Restore Beta then Alpha separately before disabling Mark85.
+Do not hot-reload, switch characters, save, start missions, or clear objects while attached.
+If landing is blocked, toggle normal landing off and steer into a clear area. If emergency
+recovery cannot land, exit without saving. No texture changes or native custom animation.

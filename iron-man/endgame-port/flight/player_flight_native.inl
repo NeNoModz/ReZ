@@ -1,4 +1,4 @@
-// In namespace peds. Original player carrier flight beta; separate from the NPC probe.
+// In namespace peds. Original player carrier flight beta 2; separate from the NPC probe.
 namespace carrierflight {
 using rez85::flight::Vec;
 using rez85::flight::Motion;
@@ -9,19 +9,63 @@ static Motion motion;
 static bool preparing=false,requested=false,air=false,landing=false,unloading=false;
 static bool recovered=false,journalFault=false,animOwned=false,dictOwned=false;
 static bool moved=false,detachIssued=false,emergency=false;
-static bool relaxedPose=true,thrusterFx=false,controller=true,worldFloor=false;
+static int poseChoice=0; // neutral / relaxed / proven stretch
+static bool thrusterFx=true,controller=true,worldFloor=false;
 static util::Pad pad{};
 static bool padConnected=false;
+static unsigned padRoute=0;
+static double nextInputLog=0;
+static bool key(int k);
 static rez85::flight::HoldChord chord;
 static int animDict=0,animClip=0,fx[2]{};
+static int fxAttempts[2]{},footIndex[2]{-2,-2};
 static bool fxTried=false;
 static double fxDeadline=0,nextHold=0;
+static int neutralDict(){return int(util::joaat("ambient@scenarios@shared@stand@feettogether@armsneutral@male_a@average@base"));}
 static int relaxedDict(){return int(util::joaat("ambient@scenarios@stand@wait@male_a@average@base"));}
 static int relaxedClip(){return int(util::joaat("base"));}
 static bool pollPad(bool enabled,bool focused){
-    pad={};padConnected=enabled&&controller&&util::padState(&pad);
-    constexpr unsigned both=0x0300; // XInput LB + RB / L1 + R1
-    return chord.tick(padConnected&&(pad.buttons&both)==both,enabled&&focused,util::now());
+    pad={};padConnected=false;padRoute=0;
+    if(enabled&&controller&&focused){
+        const bool direct=util::padState(&pad);
+        if(direct)padRoute|=1;
+        // Raw layer GameInput, not the state filtered for the game. Prefer real USB/HID/SDL input.
+        uint32_t raw[7]{};
+        const bool keyboard=key('W')||key('A')||key('S')||key('D')||key('Q')||key('E')||key(VK_SPACE)||key(VK_CONTROL)||key(VK_SHIFT);
+        if(!keyboard&&pads::readFlightLayerPad(raw)){
+            float axes[6]{};std::memcpy(axes,raw+1,sizeof axes);
+            auto q=rez85::flight::gameInputFrame(raw[0],axes);
+            const auto ax=[](float v){return SHORT(std::lround(v*32767));};
+            auto merge=[&](SHORT& x,SHORT& y,float nx,float ny){
+                if(std::abs(nx)+std::abs(ny)>(std::abs(int(x))+std::abs(int(y)))/32767.f){x=ax(nx);y=ax(ny);}
+            };
+            // If the layer has a keyboard-emulated pad, its idle reading cannot erase a real HID reading.
+            pad.buttons|=WORD(q.buttons);merge(pad.lx,pad.ly,q.lx,q.ly);merge(pad.rx,pad.ry,q.rx,q.ry);
+            pad.leftTrigger=std::max(pad.leftTrigger,BYTE(std::lround(q.lt*255)));
+            pad.rightTrigger=std::max(pad.rightTrigger,BYTE(std::lround(q.rt*255)));
+            padRoute|=2;
+        }
+        // ViceHook also delivers controller button events to the menu keyboard handler.
+        const std::pair<int,WORD> buttons[]={{VK_GAMEPAD_A,0x1000},{VK_GAMEPAD_B,0x2000},{VK_GAMEPAD_X,0x4000},
+            {VK_GAMEPAD_Y,0x8000},{VK_GAMEPAD_LEFT_SHOULDER,0x100},{VK_GAMEPAD_RIGHT_SHOULDER,0x200},
+            {VK_GAMEPAD_LEFT_THUMBSTICK_BUTTON,0x40},{VK_GAMEPAD_RIGHT_THUMBSTICK_BUTTON,0x80}};
+        // Use virtual events only if neither direct route supplies the pad. Prevent stale virtual buttons.
+        if(!padRoute){
+            for(const auto& b:buttons)if(ui::keyDown(b.first)){pad.buttons|=b.second;padRoute|=4;}
+            if(ui::keyDown(VK_GAMEPAD_LEFT_TRIGGER)){pad.leftTrigger=255;padRoute|=4;}
+            if(ui::keyDown(VK_GAMEPAD_RIGHT_TRIGGER)){pad.rightTrigger=255;padRoute|=4;}
+        }
+        padConnected=padRoute!=0;
+    }
+    const double now=util::now();
+    if(enabled&&focused&&now>=nextInputLog){
+        nextInputLog=now+.65;
+        util::log("REZ85 INPUT: route=%u pad=%04x LX=%d LY=%d LT=%u RT=%u keys7=%d up=%d down=%d boost=%d",
+            padRoute,unsigned(pad.buttons),int(pad.lx),int(pad.ly),unsigned(pad.leftTrigger),unsigned(pad.rightTrigger),
+            int(key('7')),int(key(VK_SPACE)||key('E')),int(key(VK_CONTROL)||key('Q')),int(key(VK_SHIFT)||key('R')));
+    }
+    constexpr unsigned both=0x0300;
+    return chord.tick(padConnected&&(pad.buttons&both)==both,enabled&&focused,now);
 }
 static float rootHeight=1,rotationScale=0;
 static Vec origin{},lastGoal{};
@@ -61,9 +105,9 @@ static bool ready(){
 }
 enum class Ray { Unknown, Clear, Hit };
 struct RayHit { Vec pos{},normal{}; Entity e{}; };
-static Ray ray(Vec a,Vec b,int flags,RayHit* out=nullptr){
+static Ray ray(Vec a,Vec b,int flags,RayHit* out=nullptr,bool ignoreProp=false){
     if(!a.finite()||!b.finite())return Ray::Unknown;
-    const int handle=SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(gv(a),gv(b),flags,rider,7);
+    const int handle=SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(gv(a),gv(b),flags,ignoreProp?Entity(prop):Entity(rider),7);
     if(handle<=0)return Ray::Unknown;
     // Exact output ABI from the existing Spooner / weapons ray implementation.
     alignas(16) uint64_t hit[2]{},end[2]{},normal[2]{},ent[2]{};
@@ -76,7 +120,7 @@ static Ray ray(Vec a,Vec b,int flags,RayHit* out=nullptr){
     }
     return Ray::Hit;
 }
-static bool ground(Vec p,float& z,int flags=7,float depth=110.f){
+static bool ground(Vec p,float& z,int flags=7,float depth=160.f){
     // Probe from below the upper torso so the currently attached, collisionless prop is ignored.
     RayHit h;
     if(ray(p+Vec{0,0,.15f},p-Vec{0,0,depth},flags,&h)!=Ray::Hit||
@@ -87,22 +131,30 @@ static bool ground(Vec p,float& z,int flags=7,float depth=110.f){
 }
 static bool floorProbe(Vec p,float& z,bool landingProbe){
     int flags=(!landingProbe&&worldFloor)?1:7;
-    return ground(p,z,flags,20.f)||ground(p,z,flags,110.f);
+    return ground(p,z,flags,20.f)||ground(p,z,flags,160.f);
 }
 static void hold(const char* reason,double now){
     motion.brake();
-    if(status!=reason||now>=nextHold){status=reason;note(reason);if(now>=nextHold){util::notify("REZ85: %s",reason);nextHold=now+2;}}
+    status=reason;if(now>=nextHold){note(reason);util::notify("REZ85: %s",reason);nextHold=now+2;}
 }
+static RayHit lastObstacle{};
+static const char* pathWhy="Path clear";
 static bool clearPath(Vec p,Vec d,bool descending){
+    lastObstacle={};pathWhy="Path clear";
     if(d.norm()<.001f)return true;
     Vec dir=d*(1/d.norm());
     // Multiple short rays around the rider, with lookahead. Not a full swept-body collision guarantee.
     Vec lateral{dir.y,-dir.x,0};
-    Vec ahead=dir*.5f;
+    Vec ahead=dir*.25f;
     if(descending)ahead.z=0; // touchdown ray must not predict through the ground
     for(Vec off:{Vec{0,0,.75f},Vec{0,0,.1f}+lateral*.32f,Vec{0,0,.1f}-lateral*.32f,
-                 Vec{0,0,-std::max(0.f,rootHeight-.28f)}}){
-        if(ray(p+off,p+off+d+ahead,-1)!=Ray::Clear)return false;
+                 Vec{0,0,-std::max(0.f,rootHeight-.38f)}}){
+        RayHit h{};
+        const Vec a=p+off,b=a+d+ahead;
+        Ray r=ray(a,b,-1,&h);
+        // The invisible carrier can be returned by shape tests. Retry with that exact entity excluded.
+        if(r==Ray::Hit&&h.e==prop){h={};r=ray(a,b,-1,&h,true);}
+        if(r!=Ray::Clear){lastObstacle=h;pathWhy=r==Ray::Unknown?"Collision query unavailable":"Collision ray hit";return false;}
     }
     return true;
 }
@@ -117,30 +169,73 @@ static void stopClip(){
 // Optional native visual emitters; never modify health or start a gameplay fire.
 static bool fxReady(){
     for(uint64_t n:{0x6EC70A299A448D0Dull,0x43F2B1700D4DCAC4ull,0x3DCB22ED5EF24F80ull,
-        0x5841BD5608DDAE5Full,0x9E1770D5622A500Aull,0xF774ECC4DD68F0C5ull,0x863676D6BA6A670Aull})
+        0x98DF1D7AC33CD18Cull,0x36B017C42C5B56A0ull,0x9E1770D5622A500Aull,
+        0xF774ECC4DD68F0C5ull,0x863676D6BA6A670Aull})
         if(!game::nativeOk(n))return false;
     return true;
 }
 static void stopEffects(){
-    if(fxReady())for(int& h:fx)if(h>0){
-        if(GRAPHICS::DOES_PARTICLE_FX_LOOPED_EXIST(h)){GRAPHICS::STOP_PARTICLE_FX_LOOPED(h,FALSE);GRAPHICS::REMOVE_PARTICLE_FX(h,FALSE);}
-        h=0;
+    if(game::nativeOk(0x9E1770D5622A500Aull)&&game::nativeOk(0xF774ECC4DD68F0C5ull)&&game::nativeOk(0x863676D6BA6A670Aull)){
+        for(int& h:fx)if(h>0){
+            if(GRAPHICS::DOES_PARTICLE_FX_LOOPED_EXIST(h)){GRAPHICS::STOP_PARTICLE_FX_LOOPED(h,FALSE);GRAPHICS::REMOVE_PARTICLE_FX(h,FALSE);}
+            h=0;
+        }
+    }
+}
+static Vec bootPoint(int j){
+    const Vec center=v(game::coords(rider));
+    if(footIndex[j]==-2){
+        footIndex[j]=-1;
+        if(game::nativeOk(0x3893EDB145357016ull)&&game::nativeOk(0xCB97E35A7D305AF1ull))
+            footIndex[j]=ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME(rider,int(util::joaat(j?"SKEL_R_Foot":"SKEL_L_Foot")));
+        note(util::fmt("Boot %d bone index %d",j,footIndex[j]));
+    }
+    if(footIndex[j]>=0&&footIndex[j]<4096){
+        Vec at=v(ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE(rider,footIndex[j]));
+        if(at.finite()&&(at-center).norm()<2.f&&(at-center).norm()>.05f)return at;
+    }
+    return v(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(rider,game::vec(j?.16f:-.16f,0,-std::max(.75f,rootHeight))));
+}
+static void glow(Vec at){
+    // A small screen-projected luminous core remains visible if the native emitter rejects its asset.
+    float sx{},sy{};
+    if(!at.finite()||!game::worldToScreen(gv(at),&sx,&sy)||sx<0||sx>1||sy<0||sy>1)return;
+    for(int n=0;n<3;++n){
+        const float size=float(10-3*n);
+        const uint32_t colors[]={0x38A9FF35u,0x78DEFF80u,0xF2FCFFFFu};
+        ui::rect(sx-ui::PX(size)*.5f,sy-ui::PY(size)*.5f,ui::PX(size),ui::PY(size),colors[n]);
     }
 }
 static void effects(double now){
-    if(!thrusterFx||fxTried||!attached()||!fxReady())return;
-    if(!fxDeadline)fxDeadline=now+3;
-    if(now>fxDeadline){fxTried=true;note("Optional thruster asset unavailable");return;}
+    if(!thrusterFx||!attached())return;
+    const bool native=fxReady();
+    const bool canRetry=now>=fxDeadline;
     constexpr uint32_t core=0xC27BFEA1u;
-    if(!STREAMING::HAS_NAMED_PTFX_ASSET_LOADED(core)){STREAMING::REQUEST_NAMED_PTFX_ASSET(core);return;}
-    fxTried=true;
+    bool loaded=false;
+    if(native){
+        loaded=STREAMING::HAS_NAMED_PTFX_ASSET_LOADED(core)!=FALSE;
+        if(!loaded&&canRetry){STREAMING::REQUEST_NAMED_PTFX_ASSET(core);fxDeadline=now+1;}
+    }else if(!fxTried){fxTried=true;note("World particle natives unavailable; luminous core fallback");}
+    bool changed=false;
     for(int j=0;j<2;++j){
-        GRAPHICS::USE_PARTICLE_FX_ASSET(int(core));
-        fx[j]=vh::invoke<int>(0x5841BD5608DDAE5Full,int(util::joaat("ent_amb_fire_torch")),prop,
-            game::vec(j?.16f:-.16f,0,-rootHeight),game::vec(0,0,0),.45f,FALSE,FALSE,FALSE,FALSE,0);
+        Vec at=bootPoint(j);
+        if(!at.finite())continue;
+        if(native&&fx[j]>0&&!GRAPHICS::DOES_PARTICLE_FX_LOOPED_EXIST(fx[j])){fx[j]=0;changed=true;}
+        if(native&&loaded&&fx[j]<=0&&canRetry&&fxAttempts[j]<3){
+            // Known world-loop effect in the existing sandbox. Try torch, then verified electrical sparks.
+            const char* name=fxAttempts[j]==0?"ent_amb_fire_torch":"ent_amb_electric_sparks_lrg";
+            ++fxAttempts[j];
+            GRAPHICS::USE_PARTICLE_FX_ASSET(int(core));
+            fx[j]=vh::invoke<int>(0x98DF1D7AC33CD18Cull,int(util::joaat(name)),gv(at),game::vec(0,0,0),.9f,FALSE,FALSE,FALSE,FALSE,0);
+            note(util::fmt("REZ85 world boot %d effect %s handle=%d",j,name,fx[j]));
+            changed=changed||fx[j]>0;fxDeadline=now+1;
+            if(fx[j]>0&&game::nativeOk(0x9E39EF33DC678603ull))GRAPHICS::SET_PARTICLE_FX_LOOPED_COLOUR(fx[j],.3f,.8f,1.f,FALSE);
+        }
+        if(native&&fx[j]>0)GRAPHICS::SET_PARTICLE_FX_LOOPED_OFFSETS(fx[j],gv(at),game::vec(0,0,0));
+        if(!ui::isOpen())glow(at);
+        vh::invoke<void>(0xF206D80B2D261FB3ull,gv(at),95,205,255,1.35f,8.f);
     }
-    if(!journal()){stopEffects();landing=emergency=true;}
-    note(util::fmt("Optional boot particles %d %d",fx[0],fx[1]));
+    if(changed&&!journal()){stopEffects();landing=emergency=true;}
 }
 // No normal movement or emergency path writes player coordinates / gravity, or disables player collision.
 static bool moveProp(Vec dest,float yaw,float pitch,float bank){
@@ -174,7 +269,7 @@ static bool cleanup(){
         if(id==carrierdiag::Identity::Owned&&!game::deleteEntity(prop))return false;
     }
     prop={};rider={};air=landing=moved=detachIssued=emergency=false;requested=false;
-    lastTick=nextLog=landSince=missSince=fxDeadline=nextHold=0;fxTried=false;worldFloor=false;
+    lastTick=nextLog=landSince=missSince=fxDeadline=nextHold=0;fxTried=false;worldFloor=false;fxAttempts[0]=fxAttempts[1]=0;footIndex[0]=footIndex[1]=-2;
     return journal();
 }
 static void finish(const std::string& why){
@@ -185,7 +280,13 @@ static bool focus(){
     DWORD pid=0;GetWindowThreadProcessId(GetForegroundWindow(),&pid);
     return pid==GetCurrentProcessId()&&!ui::isOpen()&&!bogdy::engineMenuOpen();
 }
-static bool key(int k){return ui::keyDown(k);}
+static bool key(int k){
+    auto held=[](int v){return ui::keyDown(v)||(GetAsyncKeyState(v)&0x8000)!=0;};
+    if(k==VK_CONTROL)return held(k)||held(VK_LCONTROL)||held(VK_RCONTROL);
+    if(k==VK_SHIFT)return held(k)||held(VK_LSHIFT)||held(VK_RSHIFT);
+    if(k==VK_MENU)return held(k)||held(VK_LMENU)||held(VK_RMENU);
+    return held(k);
+}
 static void blockFlightKeys(){
     // The menu already obtains real keyboard state from ViceHook's handler, independently of
     // its GetAsyncKeyState hook. Block only the consumed keys for the next game frame.
@@ -195,8 +296,7 @@ static void blockFlightKeys(){
         return h?reinterpret_cast<BlockKey>(GetProcAddress(h,"blockGameKey")):nullptr;
     }();
     auto consume=[&](int k){if(blockKey)blockKey(k);else pads::blockKey(k);};
-    for(int k:{int('W'),int('A'),int('S'),int('D'),VK_SPACE,VK_CONTROL,VK_SHIFT})consume(k);
-    if(key(VK_MENU))consume('7');
+    for(int k:{int('W'),int('A'),int('S'),int('D'),int('Q'),int('E'),int('R'),int('X'),int('7'),VK_SPACE,VK_CONTROL,VK_LCONTROL,VK_RCONTROL,VK_SHIFT,VK_LSHIFT,VK_RSHIFT})consume(k);
 }
 static const char* context(){
     if(!riderOwned()||!PLAYER::IS_PLAYER_PLAYING(game::player()))return "player changed/not playing";
@@ -252,11 +352,11 @@ static void prepare(Ped expected){
     // Native catalog candidate: relaxed wait. Only attach after confirmed playback.
     double deadline=0;
     bool confirmed=false;
-    const int options=relaxedPose?2:1;
+    const int options=3-poseChoice;
     for(int attempt=0;attempt<options&&!confirmed;++attempt){
-        const bool candidate=relaxedPose&&attempt==0;
-        const int dh=candidate?relaxedDict():carrierdiag::dictHash();
-        const int ch=candidate?relaxedClip():carrierdiag::clipHash();
+        const int choice=attempt+poseChoice;
+        const int dh=choice==0?neutralDict():choice==1?relaxedDict():carrierdiag::dictHash();
+        const int ch=choice<2?relaxedClip():carrierdiag::clipHash();
         animDict=dh;animClip=ch;
         if(!STREAMING::DOES_ANIM_DICT_EXIST(dh))continue;
         if(!STREAMING::HAS_ANIM_DICT_LOADED(dh)){STREAMING::REQUEST_ANIM_DICT(dh);dictOwned=true;}
@@ -285,7 +385,7 @@ static void prepare(Ped expected){
         confirmed=clipSince>=0&&util::now()-clipSince>=.25&&playing();
         const Vec test=v(game::coords(rider));float surface{};
         confirmed=confirmed&&ground(test,surface)&&test.z-surface>=.10f&&test.z-surface<=1.8f;
-        if(confirmed){note(candidate?"Relaxed pose playback confirmed":"Proven stretch playback confirmed");break;}
+        if(confirmed){note(choice==0?"Neutral arms/feet pose playback confirmed":choice==1?"Relaxed pose playback confirmed":"Proven stretch playback confirmed");break;}
         stopClip();if(!journal()){fail("Could not journal clip cleanup");return;}WAIT(0);
     }
     if(!confirmed){fail("Player did not confirm native animation");return;}
@@ -295,7 +395,7 @@ static void prepare(Ped expected){
     if(!ground(settled,gz)||settled.z-gz<.10f||settled.z-gz>1.8f){fail("Animated ground height unavailable");return;}
     rootHeight=settled.z-gz;
     float mapZ{};worldFloor=ground(settled,mapZ,1,20.f)&&std::abs(mapZ-gz)<.25f;
-    note(util::fmt("REZ85 PLAYER CARRIER BETA world-floor=%d",int(worldFloor)));
+    note(util::fmt("REZ85 PLAYER CARRIER BETA2 world-floor=%d",int(worldFloor)));
     if(!journal()){fail("Cannot record calibrated height");return;}
     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(prop,gv(settled),FALSE,FALSE,FALSE,-1.f);
     WAIT(0);
@@ -324,7 +424,7 @@ static void prepare(Ped expected){
     if(hold<0||util::now()-hold<.40){fail("Player did not follow and hold");return;}
     motion.start(yaw);origin=base;lastGoal=v(game::coords(rider));
     preparing=false;air=true;landing=false;emergency=false;lastTick=util::now();nextLog=lastTick;
-    say("Player lift + native clip verified. Alt+7 or LB+RB: land");
+    say("Player lift + native clip verified. 7 or LB+RB: land");
 }
 static void start(Ped p){
     if(!recovered||unloading||occupied()||carrierdiag::occupied()||jobs::busy()){util::notify("Flight or cleanup busy");return;}
@@ -356,7 +456,7 @@ static void recover(){
     animOwned=ini.geti("anim",0)==1;landing=emergency=true;
     animDict=ini.geti("dict",carrierdiag::dictHash());animClip=ini.geti("clip",carrierdiag::clipHash());
     if(!((animDict==carrierdiag::dictHash()&&animClip==carrierdiag::clipHash())||
-         (animDict==relaxedDict()&&animClip==relaxedClip()))){animOwned=false;note("Unrecognized clip in journal");}
+         ((animDict==relaxedDict()||animDict==neutralDict())&&animClip==relaxedClip()))){animOwned=false;note("Unrecognized clip in journal");}
     if(propOwned()&&riderOwned()){
         fx[0]=ini.geti("fx0",0);fx[1]=ini.geti("fx1",0);stopEffects();journal();
     }
@@ -408,6 +508,8 @@ static void tick(){
     }
     float gz{};
     const bool known=floorProbe(p,gz,landing||emergency||unloading);
+    if(!landing&&!emergency&&!unloading)effects(now);
+    else if(fx[0]>0||fx[1]>0){stopEffects();journal();}
     if(!known&&(landing||emergency||unloading)){hold("Landing surface not verified; holding",now);return;}
     if(emergency||unloading){
         // A known surface directly below, bounded descent. No unsafe detach at altitude.
@@ -423,12 +525,13 @@ static void tick(){
     i.focus=focus();i.land=landing;
     if(!i.focus&&!landing)motion.brake();
     if(i.focus){i.forward=float(key('W')-key('S'));i.strafe=float(key('D')-key('A'));
-        i.vertical=float(key(VK_SPACE)-key(VK_CONTROL));i.boost=key(VK_SHIFT);
+        i.vertical=float((key(VK_SPACE)||key('E'))-(key(VK_CONTROL)||key('Q')));i.boost=key(VK_SHIFT)||key('R');i.brake=key('X');
         if(padConnected){
             auto analog=rez85::flight::stick(float(pad.lx)/32767.f,float(pad.ly)/32767.f);
-            i.forward=rez85::flight::clamp(i.forward+analog.y,-1,1);i.strafe=rez85::flight::clamp(i.strafe+analog.x,-1,1);
-            i.vertical=rez85::flight::clamp(i.vertical+float((pad.buttons&0x1000)!=0)-float((pad.buttons&0x2000)!=0),-1,1);
-            i.boost=i.boost||(pad.buttons&0x0040);i.brake=(pad.buttons&0x4000)!=0; // L3, X/Square
+            if(std::abs(analog.y)>std::abs(i.forward))i.forward=analog.y;if(std::abs(analog.x)>std::abs(i.strafe))i.strafe=analog.x;
+            const float vert=float((pad.buttons&0x1000)!=0||pad.rightTrigger>128)-float((pad.buttons&0x2000)!=0||pad.leftTrigger>128);
+            if(std::abs(vert)>std::abs(i.vertical))i.vertical=vert;
+            i.boost=i.boost||(pad.buttons&0x0040);i.brake=i.brake||(pad.buttons&0x4000)!=0; // L3, X/Square
         }
     }
     auto s=motion.tick(i);
@@ -439,28 +542,52 @@ static void tick(){
     }else landSince=0;
     // Unknown ground no longer blocks ascent/level flight. Descent and landing still require a fresh verified surface.
     auto safe=[&](Vec d){
+        pathWhy="Path clear";lastObstacle={};
         if(d.norm()<=.001f)return true;
         float g2{};
-        const bool destKnown=floorProbe(p+d,g2,landing||d.z<0);
-        if(d.z<0&&!destKnown)return false;
-        if(destKnown&&p.z+d.z-g2-rootHeight<(landing?.02f:.30f))return false;
+        const bool destKnown=floorProbe(p+d,g2,landing);
+        if(d.z<0&&!destKnown){pathWhy="Descent surface unknown";return false;}
+        if(destKnown&&p.z+d.z-g2-rootHeight<(landing?.02f:.30f)){
+            // Permit only a vertical escape that improves verified clearance; never move into terrain.
+            if(landing||d.z<=0||std::hypot(d.x,d.y)>.001f||!known||p.z+d.z-g2<=p.z-gz){
+                pathWhy="Terrain clearance";return false;
+            }
+        }
         return clearPath(p,d,d.z<0);
     };
     if(!safe(s.delta)){
-        // When a passing vehicle or nearby wall blocks diagonal ascent, try only the requested vertical component.
-        const Vec up{0,0,s.delta.z};
-        if(!landing&&up.z>0&&i.vertical>0&&safe(up)){motion.brake();s.delta=up;s.pitch=s.bank=0;}
-        else {hold("Obstacle / terrain blocked; holding",now);return;}
+        const RayHit first=lastObstacle;const char* reason=pathWhy;
+        bool escaped=false;
+        if(!landing){
+            // Try a tangent to the actual blocker, then independently safe requested components.
+            Vec candidates[]={rez85::flight::tangent(s.delta,first.normal),{0,0,s.delta.z},{s.delta.x,s.delta.y,0},
+                {s.delta.x,0,0},{0,s.delta.y,0}};
+            for(Vec d:candidates){
+                if(d.norm()<.005f)continue;
+                if(d.z>0&&i.vertical<=0)continue;
+                if(d.z<0&&i.vertical>=0)continue;
+                // A tangent can alter the horizontal direction. Respect the launch radius independently.
+                if(std::hypot(p.x+d.x-origin.x,p.y+d.y-origin.y)>rez85::flight::maxRadius&&
+                   std::hypot(p.x+d.x-origin.x,p.y+d.y-origin.y)>std::hypot(p.x-origin.x,p.y-origin.y))continue;
+                if(safe(d)){motion.brake();s.delta=d;s.pitch=s.bank=0;escaped=true;break;}
+            }
+        }
+        if(!escaped){
+            if(now>=nextHold)note(util::fmt("Blocked: %s normal=%.2f,%.2f,%.2f entity=%s",reason,
+                first.normal.x,first.normal.y,first.normal.z,first.e.valid()?"yes":"world/none"));
+            hold(reason,now);return;
+        }
     }
-    if(status!="Flying"&&!landing)status="Flying";
-    else if(landing)status="Landing";
+    if(landing)status="Landing";
+    else if(s.heightLimited&&i.vertical>0)status="Launch altitude limit (100m)";
+    else if(s.radiusLimited)status="Launch range limit (1200m)";
+    else status="Flying";
     if(!moveProp(c+s.delta,s.yaw,s.pitch,s.bank)){landing=emergency=true;return;}
     moved=true;lastGoal=p+s.delta;
     if(now>=nextLog){
         nextLog=now+.5;note(util::fmt("air=%d land=%d h=%.2f clip=%d fall=%d pose=%.2f,%.2f step=%.3f",
             int(air),int(landing),known?p.z-gz-rootHeight:-1.f,int(playing()),int(PED::IS_PED_FALLING(rider)),s.pitch,s.bank,s.delta.norm()));
     }
-    if(!landing)effects(now);
     // Existing native light primitive: original temporary repulsor/boot effects, no third-party animation assets.
     auto light=[&](float x,float y,float z,float radius,float strength){
         auto q=ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(rider,game::vec(x,y,z));
@@ -473,4 +600,5 @@ static void tick(){
 }
 static void unload(){unloading=true;requestLand();if(!preparing&&occupied()){emergency=true;tick();}}
 } // namespace carrierflight
+
 
