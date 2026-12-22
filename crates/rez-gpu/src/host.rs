@@ -11096,8 +11096,8 @@ impl Host {
         let waited = self.waited.lock().unwrap_or_else(|e| e.into_inner())[crate::queues::other(of)];
         // A covered prefix cannot contribute any flights even if the device
         // has made no progress. Diagnostics still inspect host-ordered work.
-        #[cfg(all(feature = "genesis-iii", not(feature = "diagnostics")))]
-        if crate::genesis::iii::enabled(crate::genesis::iii::SYNC) && latest <= flight_window::covered(floor, 0, waited) {
+        #[cfg(not(feature = "diagnostics"))]
+        if latest <= flight_window::covered(floor, 0, waited) {
             return None;
         }
         // SAFETY: a plain query.
