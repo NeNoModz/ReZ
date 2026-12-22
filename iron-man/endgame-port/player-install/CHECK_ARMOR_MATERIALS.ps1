@@ -10,10 +10,27 @@ function Scalar([string]$v){
     return ''
 }
 function Tokens([string]$s){
-    $a=$s.Trim().ToLowerInvariant()
-    $a=$a -replace '^_?0x',''
-    if($a -match '^[0-9a-f]{8,16}$'){return @($a,('0x'+$a))}
-    return @($a)
+    $raw=$s.Trim().ToLowerInvariant()
+    if(!$raw){return}
+    $a=$raw -replace '^_?0x',''
+    $out=New-Object 'System.Collections.Generic.List[string]'
+    $out.Add($raw)
+    if($a -match '^[0-9a-f]{8,16}$'){
+        $out.Add($a);$out.Add('0x'+$a)
+    }
+    [uint64]$u=0
+    if($raw -match '^\d+$' -and [uint64]::TryParse($raw,[ref]$u)){
+        $h=if($u -le [uint32]::MaxValue){'{0:x8}' -f $u}else{'{0:x16}' -f $u}
+        $out.Add($h);$out.Add('0x'+$h)
+    }elseif($raw -match '^-\d+$'){
+        [int64]$i=0
+        if([int64]::TryParse($raw,[ref]$i)){
+            if($i -ge [int32]::MinValue){$h='{0:x8}' -f ([BitConverter]::ToUInt32([BitConverter]::GetBytes([int32]$i),0))}
+            else{$h='{0:x16}' -f ([BitConverter]::ToUInt64([BitConverter]::GetBytes($i),0))}
+            $out.Add($h);$out.Add('0x'+$h)
+        }
+    }
+    return @($out.ToArray())
 }
 function Field([string]$n){
     $a=$n.ToLowerInvariant() -replace '^_?0x',''
@@ -22,6 +39,10 @@ function Field([string]$n){
         '080eec39' {return 'KitParent'}
         '41acf8eb' {return 'Drawable'}
         'e7cb9e1b' {return 'StateDrawables'}
+        'b70a22c1' {return 'StateOverrides'}
+        '7deba6f8' {return 'OverrideValue'}
+        '3d780b74' {return 'DrawableOverride'}
+        '12f85293' {return 'KitProperties'}
         'kitname' {return 'KitHash'}
         'kithash' {return 'KitHash'}
         'kitparent' {return 'KitParent'}
@@ -61,6 +82,29 @@ function CaseHash([string]$n){
 }
 foreach($name in 'Albedo','Normal','Material','GarmentPreset','Name','Value','Index','TilePresets','SurfacePresets','States'){
     $script:fieldHashes[(CaseHash $name)]=$name
+}
+# Resolve the known extensionless archive-entry hash, not the PSIN payload magic.
+function FindEntry($lines,[string]$hash){
+    $hits=New-Object 'System.Collections.Generic.List[object]'
+    foreach($line in @($lines)){
+        if(!("$line" -match ('"hash"\s*:\s*"'+[regex]::Escape($hash)+'"'))){continue}
+        try{$row=ConvertFrom-Json -InputObject "$line"}catch{continue}
+        if($row.hash -ieq $hash -and $row.type -ne 'rpf'){
+            $hits.Add(@{hash=$hash;type=[string]$row.type;size=[long]$row.size})
+        }
+    }
+    return @($hits.ToArray())
+}
+function XmlStatus([string]$XmlPath){
+    $r=[IO.File]::OpenText($XmlPath)
+    try{
+        $block=New-Object char[] 1024
+        $n=$r.ReadBlock($block,0,$block.Length)
+        if($n -eq 0){return 'empty_xml'}
+        $head=-join $block
+        if($head.Contains('PSIN schema: the instance data is not decoded')){return 'schema_only'}
+        return 'instance_xml'
+    }finally{$r.Dispose()}
 }
 function Scan([string]$XmlPath,[hashtable]$Targets){
     $settings=New-Object Xml.XmlReaderSettings
@@ -137,7 +181,21 @@ try{
         if($rows.Count -ne 2){throw "Expected 2 matches, got $($rows.Count)"}
         $encoded=ConvertTo-Json -InputObject $rows -Depth 12
         foreach($v in '0xA1234567','0x98765432','0x0000000011223344','test_material'){if(!$encoded.Contains($v)){throw "Missing $v"}}
-        Write-Host 'REZ85_MATERIAL_SCAN_OK'
+        $decimal=([uint64]::Parse('33362b5ba05a336f',[Globalization.NumberStyles]::HexNumber)).ToString()
+        if(@(Tokens $decimal) -notcontains '33362b5ba05a336f'){throw 'Unsigned decimal normalization failed'}
+        if(@(Tokens '-1') -notcontains 'ffffffff'){throw 'Signed normalization failed'}
+        $numeric=Join-Path $temp 'numeric.xml'
+        "<Root><Item><Drawable>$decimal</Drawable><Albedo>12345678901234567890</Albedo></Item></Root>"|Set-Content -LiteralPath $numeric -Encoding UTF8
+        $decimalRows=@(Scan $numeric @{'33362b5ba05a336f'='torso'})
+        if($decimalRows.Count -ne 1){throw 'Decimal PSO fixture did not match'}
+        $list=@('{"hash":"f06b207fe115dd02","type":"meta","size":456}', '{"hash":"4cea80659ef19fb7","type":null,"size":789}', '{"hash":"f06b207fe115dd02","type":"rpf","size":999}')
+        $found=@(FindEntry $list 'f06b207fe115dd02')
+        if($found.Count -ne 1 -or $found[0].type -ne 'meta'){throw 'Archive entry resolution failed'}
+        $untyped=@(FindEntry $list '4cea80659ef19fb7')
+        if($untyped.Count -ne 1 -or $untyped[0].type -ne ''){throw 'Untyped archive entry resolution failed'}
+        '<!-- PSIN schema: the instance data is not decoded --><psin/>'|Set-Content -LiteralPath $numeric -Encoding UTF8
+        if((XmlStatus $numeric) -ne 'schema_only' -or (XmlStatus $fixture) -ne 'instance_xml'){throw 'Schema-only detection failed'}
+        Write-Host 'REZ85_MATERIAL_SCAN_V2_OK'
         return
     }
     if(!$GameDirectory -and $env:REZ_GAME_DIR){$GameDirectory=$env:REZ_GAME_DIR}
@@ -174,32 +232,84 @@ try{
             foreach($tok in @(Tokens "$v")){$targets[$tok]=$n}
         }
     }
-    function ReadXml([string]$archive,[string]$entry,[hashtable]$keys){
-        $dest=Join-Path $temp ([guid]::NewGuid().ToString('N'))
-        New-Item -ItemType Directory -Path $dest|Out-Null
-        $full=Join-Path $GameDirectory ($archive+'/'+$entry)
-        # Reader only converts the exact requested entry into temp, never modifies an archive.
-        Write-Host "Reading $entry..."
-        $ErrorActionPreference='Continue'
-        $log=@(& $tool --exe $exe convert $full -o $dest 2>&1)
-        $code=$LASTEXITCODE
-        $ErrorActionPreference='Stop'
-        if($code -ne 0){return @{entry=$entry;status='unavailable';matches=@()}}
-        $xml=@(Get-ChildItem -LiteralPath $dest -Filter '*.xml' -Recurse -File)
-        if($xml.Count -ne 1){return @{entry=$entry;status='no_single_xml';matches=@()}}
-        $matches=@(Scan $xml[0].FullName $keys)
-        return @{entry=$entry;status='read';matches=$matches}
+    function ErrorKind([string]$log){
+        switch -Regex ($log){
+            'not in |no such entry|no archive file' {return 'entry_not_found'}
+            'PSIN|PSO|schema|struct|block' {return 'metadata_decode_failed'}
+            'key|decrypt|cipher|encrypt' {return 'archive_decode_failed'}
+            'denied|permission|access' {return 'access_failed'}
+            'memory|allocat' {return 'memory_failed'}
+            default {return 'native_reader_error'}
+        }
     }
-    $kits=ReadXml 'packs.rpf' 'packs/base/data/character_kits_streamed.psin' $targets
+    function ReadXml([string]$archive,[string]$entry,[hashtable]$keys){
+        $hash=((& $tool hash name64 $entry) -replace '^0x','').Trim().ToLowerInvariant()
+        if($LASTEXITCODE -ne 0 -or $hash -notmatch '^[0-9a-f]{16}$'){throw 'Entry hash lookup failed.'}
+        $result=@{entry=$entry;hash=$hash;status='unavailable';matches=@();attempts=@()}
+        $archives=@($archive)+@('packs.rpf','data.rpf','common.rpf'|Where-Object{$_ -ne $archive})
+        foreach($candidate in $archives){
+            $archiveFile=Join-Path $GameDirectory $candidate
+            if(!(Test-Path -LiteralPath $archiveFile -PathType Leaf)){continue}
+            $dest=Join-Path $temp ([guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $dest|Out-Null
+            $err=Join-Path $dest 'reader-errors.txt'
+            Write-Host "Locating $entry in $candidate..."
+            $ErrorActionPreference='Continue'
+            $lines=@(& $tool --exe $exe --json ls $archiveFile 2> $err|Where-Object{"$_" -match ('"hash"\s*:\s*"'+$hash+'"')})
+            $code=$LASTEXITCODE
+            $ErrorActionPreference='Stop'
+            if($code -ne 0){
+                $result.attempts+=@{archive=$candidate;stage='list';exit=$code;error=(ErrorKind (Get-Content -LiteralPath $err -Raw))}
+                continue
+            }
+            $hits=@(FindEntry $lines $hash)
+            if($hits.Count -ne 1){
+                $matchStatus=if($hits.Count -eq 0){'hash_not_found'}else{'ambiguous_hash'}
+                $result.attempts+=@{archive=$candidate;stage='list';status=$matchStatus}
+                continue
+            }
+            $hit=$hits[0]
+            $result.archive=$candidate;$result.entryType=$hit.type;$result.entrySize=$hit.size
+            # Use the actual extension from the archive index, if any, and its exact hash.
+            $leaf=$hash
+            if($hit.type){
+                if($hit.type -notmatch '^[a-zA-Z0-9]{1,12}$'){throw 'Unexpected archive entry type.'}
+                $leaf+='.'+$hit.type
+            }
+            $full=Join-Path $archiveFile $leaf
+            Write-Host "Reading $entry (archive type: $($hit.type))..."
+            $ErrorActionPreference='Continue'
+            $log=@(& $tool --exe $exe convert $full -o $dest 2> $err)
+            $code=$LASTEXITCODE
+            $ErrorActionPreference='Stop'
+            if($code -ne 0){
+                $result.attempts+=@{archive=$candidate;stage='convert';exit=$code;type=$hit.type;error=(ErrorKind (Get-Content -LiteralPath $err -Raw))}
+                $result.status='conversion_failed'
+                continue
+            }
+            $xml=@(Get-ChildItem -LiteralPath $dest -Filter '*.xml' -Recurse -File)
+            if($xml.Count -ne 1){$result.status='no_single_xml';$result.attempts+=@{archive=$candidate;stage='convert';status='no_single_xml'};continue}
+            $kind=XmlStatus $xml[0].FullName
+            if($kind -ne 'instance_xml'){$result.status=$kind;$result.attempts+=@{archive=$candidate;stage='convert';status=$kind};continue}
+            try{$result.matches=@(Scan $xml[0].FullName $keys)}catch{
+                $result.status='scan_failed';$result.attempts+=@{archive=$candidate;stage='scan';error='xml_parse_or_size_limit'}
+                continue
+            }
+            $result.status='read';$result.attempts+=@{archive=$candidate;stage='scan';status='read'}
+            return $result
+        }
+        return $result
+    }
+    $kits=ReadXml 'packs.rpf' 'packs/base/data/character_kits_streamed' $targets
     $presetKeys=@{}
     foreach($row in $kits.matches){foreach($ctx in $row.contexts){foreach($f in $ctx.fields){
         if($f.field -eq 'GarmentPreset' -and $f.value -notin @('0','0x00000000')){
             foreach($tok in @(Tokens $f.value)){$presetKeys[$tok]='kit garment preset'}
         }
     }}}
-    $presets=if($presetKeys.Count){ReadXml 'data.rpf' 'data/pedgarmentpresets_v2.psin' $presetKeys}else{@{entry='data/pedgarmentpresets_v2.psin';status='no_kit_preset_match';matches=@()}}
+    $presets=if($presetKeys.Count){ReadXml 'data.rpf' 'data/pedgarmentpresets_v2' $presetKeys}else{@{entry='data/pedgarmentpresets_v2';status='no_kit_preset_match';matches=@()}}
     $output=Join-Path $PSScriptRoot ('REZ85-Material-Check-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'.json')
-    @{format=1;read_only=$true;reader='vicerpf 0.6.0';kits=$kits;presets=$presets;note='Contexts are nearby scalar references, not proof of the active material variant.'}|ConvertTo-Json -Depth 15|Set-Content -LiteralPath $output -Encoding UTF8
+    @{format=2;read_only=$true;reader='vicerpf 0.6.0';kits=$kits;presets=$presets;note='Contexts are nearby scalar references, not proof of the active material variant.'}|ConvertTo-Json -Depth 15|Set-Content -LiteralPath $output -Encoding UTF8
     Write-Host "Report: $output"
     Write-Host "Kit matches: $($kits.matches.Count); preset matches: $($presets.matches.Count). Send only the JSON report. Nothing was installed."
 }finally{
