@@ -1,0 +1,134 @@
+name: Publish ReZ 1.0 Essential
+on:
+  push:
+    branches: [release/essential-1.0]
+    paths: [.github/workflows/essential-1.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  package:
+    permissions:
+      contents: read
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - name: Clone public source with automatic Git object format
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/NeNoModz/ReZ .
+          if ($LASTEXITCODE) { throw 'Clone failed' }
+          git checkout --detach 1ffed3459d47a4d8f80b792d38d0bb256dcb39bb467b491dd238755a0def8bad
+          if ($LASTEXITCODE) { throw 'Checkout failed' }
+      - name: Preserve package shell script line endings
+        shell: pwsh
+        run: |
+          Get-ChildItem linux -Filter *.sh | ForEach-Object {
+            $text = [IO.File]::ReadAllText($_.FullName).Replace("`r`n", "`n")
+            [IO.File]::WriteAllText($_.FullName, $text, [Text.UTF8Encoding]::new($false))
+          }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Validate baseline and focused cache tests
+        shell: pwsh
+        run: |
+          python tools/check_baseline.py
+          if ($LASTEXITCODE) { throw 'Baseline check failed' }
+          ./scripts/TEST_REZ_ENV.ps1
+          cargo test --locked -p rez-pipeline --lib
+          if ($LASTEXITCODE) { throw 'Cache tests failed' }
+      - name: Build engine
+        shell: pwsh
+        run: ./scripts/BUILD_AMD.ps1 -CpuTarget x86-64-v3
+      - name: Test and build launcher
+        shell: pwsh
+        run: |
+          npm ci --prefix launcher
+          if ($LASTEXITCODE) { throw 'npm install failed' }
+          cargo test --locked --manifest-path launcher/src-tauri/Cargo.toml
+          if ($LASTEXITCODE) { throw 'Launcher tests failed' }
+          Push-Location launcher
+          npm run build
+          if ($LASTEXITCODE) { throw 'Launcher build failed' }
+          Pop-Location
+      - name: Fetch verified dependencies and package
+        shell: pwsh
+        run: |
+          ./scripts/FETCH_PACKAGE_DEPS.ps1 -OutDirectory "$PWD/package-deps"
+          $artifact = Get-ChildItem build/artifacts -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          ./scripts/PACKAGE_AMD.ps1 -Artifact $artifact.FullName -Version 2.4.0-rez.1 -RuntimeDlls "$PWD/package-deps" -Sdl3Dll "$PWD/package-deps/SDL3.dll" -OutDirectory "$PWD/dist"
+          $inner = Get-ChildItem dist -Filter *.zip | Select-Object -First 1
+          New-Item -ItemType Directory -Force dist/package/local-releases | Out-Null
+          Copy-Item $inner.FullName dist/package/local-releases/v2.4.0-rez.1.zip
+          (Get-FileHash $inner.FullName -Algorithm SHA256).Hash | Set-Content dist/package/local-releases/v2.4.0-rez.1.zip.sha256
+          Copy-Item launcher/src-tauri/target/release/rez-launcher.exe dist/package/ReZ-Launcher.exe
+          Copy-Item scripts/START_REZ_LAUNCHER.cmd dist/package/START_REZ_LAUNCHER.cmd
+          Copy-Item docs/REZ_STATUS.md dist/package/DEVELOPMENT-STATUS.md
+          Compress-Archive -Path dist/package/* -DestinationPath dist/ReZ-Windows-x64-development.zip -Force
+          (Get-FileHash dist/ReZ-Windows-x64-development.zip -Algorithm SHA256).Hash | Set-Content dist/ReZ-Windows-x64-development.zip.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReZ-Windows-x64-development
+          path: |
+            dist/ReZ-Windows-x64-development.zip
+            dist/ReZ-Windows-x64-development.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+  release:
+    needs: package
+    runs-on: ubuntu-24.04
+    if: github.repository == 'NeNoModz/ReZ'
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE: 1ffed3459d47a4d8f80b792d38d0bb256dcb39bb467b491dd238755a0def8bad
+      TARGET: 09a44aeae0d5bd476261964b15c6e3b15838bfed1e56b5b1e9652ed8f3e5a3a1
+      ZIP: ReZ-1.0-Windows-x64.zip
+    steps:
+      - name: Validate Windows inputs and produce portable ZIP
+        run: |
+          set -euo pipefail
+          repo="repos/$GH_REPO"
+          run=$GITHUB_RUN_ID
+          test "$GITHUB_REF_NAME" = release/essential-1.0
+          gh api "$repo/actions/runs/$run/artifacts" > artifacts.json
+          id=$(jq -er '.artifacts[] | select(.name=="ReZ-Windows-x64-development") | .id' artifacts.json)
+          gh api "$repo/actions/artifacts/$id/zip" > artifact.zip
+          python3 - <<'PY'
+          import zipfile as z,os,hashlib,io
+          def nested(b,digest):
+              assert hashlib.sha256(b).hexdigest()==digest.decode('utf-8-sig').split()[0].lower()
+              return z.ZipFile(io.BytesIO(b))
+          a=z.ZipFile('artifact.zip')
+          n='ReZ-Windows-x64-development.zip'
+          d=nested(a.read(n),a.read(n+'.sha256'))
+          n='local-releases/v2.4.0-rez.1.zip'
+          e=nested(d.read(n),d.read(n+'.sha256'))
+          files={'ReZ-Launcher.exe':d.read('ReZ-Launcher.exe')}
+          root='versions/v1.0.0/'
+          for k in e.namelist():
+              p=k.replace(chr(92),'/')
+              if p.endswith('/') or p.startswith(('linux/','mods/')) or p in ('README.md','PLAY.cmd','PREPARE.cmd','scripts/START_PACKAGE.cmd'):continue
+              assert '..' not in p and ':' not in p and not p.startswith('/') and not p.lower().endswith(('.zip','.pdb','.asi','.log'))
+              files[root+p]=e.read(k)
+          for p in ['rez-engine.exe','scripts/PLAY_AMD.ps1','scripts/PREPARE_AMD.ps1','scripts/ENV_AMD.ps1','scripts/default-settings.ini','D3D12/D3D12Core.dll','SDL3.dll','LICENSE','NOTICE.md','licenses/THIRD-PARTY.txt']:
+              assert files[root+p],p
+          for folder in ['fsr','xess','shader-replace','shader-replace-amd']:
+              assert any(p.startswith(root+folder+'/') for p in files),folder
+          assert b'3200x1800' in files[root+'scripts/default-settings.ini']
+          with z.ZipFile(os.environ['ZIP'],'w',z.ZIP_DEFLATED) as out:
+              for p,b in files.items():
+                  if p.endswith('.exe'):assert b.startswith(b'MZ')
+                  out.writestr(p,b)
+          assert z.ZipFile(os.environ['ZIP']).testzip() is None
+          PY
+          sha=$(sha256sum "$ZIP" | cut -d' ' -f1)
+          gh release create v1.0.0 "$ZIP" --target "$TARGET" --latest --title "ReZ 1.0 Essential" --notes "Windows x64 (x86-64-v3). Extract to a fresh folder and run ReZ-Launcher.exe. Requires your own game files. Standard AMD build with F10 3200x1800 support. Unsigned. In-game hardware validation pending.
+
+          SHA-256: $sha"
+          gh release download v1.0.0 -p "$ZIP" -D verify
+          cmp "$ZIP" "verify/$ZIP"
