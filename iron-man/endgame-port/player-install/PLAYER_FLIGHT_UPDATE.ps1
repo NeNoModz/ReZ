@@ -5,8 +5,7 @@ Set-StrictMode -Version Latest
 # suit assets, archive replacement, version manifests, launcher executable or original pack.
 $root=$PSScriptRoot
 $active=Join-Path $env:LOCALAPPDATA 'ReZ\Mark85-backup'
-$backup=Join-Path $env:LOCALAPPDATA 'ReZ\Mark85-player-flight-beta31-backup'
-$alpha=Join-Path $env:LOCALAPPDATA 'ReZ\Mark85-player-flight-beta3-backup'
+$backup=Join-Path $env:LOCALAPPDATA 'ReZ\Mark85-player-flight-beta4-backup'
 $store=Join-Path $env:LOCALAPPDATA 'ReZ\mods\menu-bogdy\BogdyMenu.asi'
 $src=Join-Path $root 'BogdyMenu.asi'
 function Hash([string]$p){(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()}
@@ -47,7 +46,7 @@ if($Mode -eq 'Apply'){
     if(Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'ReZ\Mark85-carrier-probe-backup')){
         throw 'Restore the prior carrier probe with RESTORE_CARRIER_PROBE.cmd first.'
     }
-    if(Test-Path -LiteralPath $backup){throw 'Existing beta3.1 backup. Run this ZIP RESTORE_PLAYER_FLIGHT.cmd first.'}
+    if(Test-Path -LiteralPath $backup){throw 'Existing Beta 4 backup. Run this ZIP RESTORE_PLAYER_FLIGHT.cmd first.'}
     Require-File $src
     $line=(Get-Content -LiteralPath (Join-Path $root 'SHA256SUMS.txt') -Raw).Trim()
     if($line -notmatch '^([a-fA-F0-9]{64})  BogdyMenu\.asi$'){throw 'Invalid build checksum file'}
@@ -56,26 +55,31 @@ if($Mode -eq 'Apply'){
     $previous=Hash $live
     if((Hash $store) -ne $previous){throw 'Active and launcher-store menus differ. Resolve that mismatch before testing.'}
     if($previous -eq $next){throw 'Player flight menu already present but no backup found. Refusing to overwrite.'}
+    # Accept the exact previously delivered build, with its own verified rollback
+    # record. Beta 3 users may skip Beta 3.1; Beta 4 includes the input hotfix.
+    switch($previous){
+        'd934f24056e511e198e285b9319e1135a431d599590abf8a448f323b0800da7f' {$prior='beta3'; $priorLabel='Beta 3'}
+        '6f5454df7d815b933ef50be42147769f2bb5469980c890dbc85a11a052658e90' {$prior='beta31'; $priorLabel='Beta 3.1'}
+        default {throw 'Expected verified Beta 3 or Beta 3.1. No files changed.'}
+    }
+    $alpha=Join-Path $env:LOCALAPPDATA ('ReZ\Mark85-player-flight-'+$prior+'-backup')
     Require-File (Join-Path $alpha 'state.json')
     $alphaState=Get-Content -LiteralPath (Join-Path $alpha 'state.json') -Raw|ConvertFrom-Json
     if($alphaState.live -ine $live -or $alphaState.store -ine $store -or $alphaState.new -ne $previous){
-        throw 'The active player-flight beta3 installation does not match its backup record.'
-    }
-    if($previous -ne 'd934f24056e511e198e285b9319e1135a431d599590abf8a448f323b0800da7f'){
-        throw 'Expected verified player carrier beta3 build. No files changed.'
+        throw 'The active player-flight installation does not match its backup record.'
     }
     foreach($f in @('live.asi','store.asi')){
         Require-File (Join-Path $alpha $f)
-        if((Hash (Join-Path $alpha $f)) -ne $alphaState.old){throw 'Beta3 rollback backup is invalid'}
+        if((Hash (Join-Path $alpha $f)) -ne $alphaState.old){throw 'Prior rollback backup is invalid'}
     }
-    if((Read-Host 'Experimental player flight beta 3.1. Type APPLY to update both menu copies') -cne 'APPLY'){return}
+    if((Read-Host 'Experimental player flight Beta 4. Type APPLY to update both menu copies') -cne 'APPLY'){return}
     New-Item -ItemType Directory -Path $backup|Out-Null
     [IO.File]::Copy($live,(Join-Path $backup 'live.asi'))
     [IO.File]::Copy($store,(Join-Path $backup 'store.asi'))
     if((Hash (Join-Path $backup 'live.asi')) -ne $previous -or (Hash (Join-Path $backup 'store.asi')) -ne $previous){
         throw 'Backup verification failed. No menu changes made.'
     }
-    @{live=$live;store=$store;old=$previous;new=$next}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $backup 'state.json') -Encoding UTF8
+    @{live=$live;store=$store;old=$previous;new=$next;prior=$priorLabel}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $backup 'state.json') -Encoding UTF8
     try{
         Replace-Verified $src $live $next
         Replace-Verified $src $store $next
@@ -89,7 +93,7 @@ if($Mode -eq 'Apply'){
         throw
     }
     Write-Host 'Applied. Launch normally without clicking Install/update. F2 > Iron Man | Mark 85 > Equip Mark 85 > Take off / Land.'
-    Write-Host 'Restore beta3.1, beta3, beta2, beta, then alpha BEFORE disabling Mark85 or updating the menu again.'
+    Write-Host "Restore Beta 4 first (returns to $priorLabel), then restore the installed earlier updates in reverse order BEFORE disabling Mark85 or updating the menu."
 }else{
     Require-File (Join-Path $backup 'state.json')
     $saved=Get-Content -LiteralPath (Join-Path $backup 'state.json') -Raw|ConvertFrom-Json
@@ -103,7 +107,7 @@ if($Mode -eq 'Apply'){
         if((Hash $entry[0]) -ne $saved.old){Replace-Verified (Join-Path $backup $entry[1]) $entry[0] $saved.old}
     }
     Move-Item -LiteralPath $backup -Destination ($backup+'-restored-'+[guid]::NewGuid().ToString('N'))
-    Write-Host 'Beta3 menu restored and verified. Restore beta3, beta2, beta and alpha using their original ZIPs before disabling Mark85.'
+    Write-Host "$($saved.prior) menu restored and verified. Restore the installed earlier updates in reverse order before disabling Mark85."
 }
 
 

@@ -86,6 +86,115 @@ inline JointAngles carrierJoint(int slot,float pitch,float bank,float clock){
     default:return {};
     }
 }
+// Presentation math: independent of the native adapter and movement integrator.
+inline Vec cross(Vec a,Vec b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
+inline Vec unit(Vec v){const float n=v.norm();return v.finite()&&n>1e-5f?v*(1/n):Vec{};}
+inline float ease(float t){t=clamp(t,0,1);return t*t*(3-2*t);}
+inline float smoothAlpha(float rate,float dt){return 1-std::exp(-rate*clamp(dt,0,.05f));}
+struct Quat{
+    float x{},y{},z{},w{1};
+    float norm2()const{return x*x+y*y+z*z+w*w;}
+    Quat inverse()const{return {-x,-y,-z,w};} // normalized
+    Quat mul(Quat b)const{return {w*b.x+x*b.w+y*b.z-z*b.y,w*b.y-x*b.z+y*b.w+z*b.x,w*b.z+x*b.y-y*b.x+z*b.w,w*b.w-x*b.x-y*b.y-z*b.z};}
+    Vec rotate(Vec v)const{Vec q{x,y,z};Vec t=cross(q,v)*2;return v+t*w+cross(q,t);}
+    bool good()const{const float n=norm2();return std::isfinite(n)&&n>.8f&&n<1.2f;}
+    Quat normalized()const{const float n=norm2();if(!std::isfinite(n)||n<1e-8f)return {};const float r=1/std::sqrt(n);return {x*r,y*r,z*r,w*r};}
+};
+inline float qdot(Quat a,Quat b){return a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w;}
+inline Quat mix(Quat a,Quat b,float t){
+    if(qdot(a,b)<0)b={-b.x,-b.y,-b.z,-b.w};
+    t=clamp(t,0,1);return Quat{a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,a.z+(b.z-a.z)*t,a.w+(b.w-a.w)*t}.normalized();
+}
+inline Quat turn(Vec axis,float radians){axis=unit(axis);float s=std::sin(radians*.5f);return {axis.x*s,axis.y*s,axis.z*s,std::cos(radians*.5f)};}
+inline bool swing(Vec a,Vec b,float maxAngle,Quat& out){
+    a=unit(a);b=unit(b);
+    if(a.norm()<.9f||b.norm()<.9f)return false;
+    const float d=clamp(dot(a,b),-1,1);
+    if(d>.99999f){out={};return true;}
+    Vec ax=cross(a,b);
+    if(ax.norm()<1e-4f)return false; // antiparallel has no unambiguous anatomical bend plane
+    out=turn(ax,std::min(std::acos(d),maxAngle));return out.good();
+}
+struct ChainSample{Vec upper{},lower{};Quat upperObject{},lowerObject{},upperLocal{},lowerLocal{},upperParent{},lowerParent{};};
+struct ChainResult{Quat upper{},lower{};bool valid{};};
+// Rotate the captured segment vectors, not an arbitrary fixed elbow/knee axis.
+// Parent-local transforms are reconstructed analytically; no extra skeleton update per joint.
+inline ChainResult aimChain(const ChainSample& s,Vec upperDir,Vec lowerDir,float blend){
+    if(!std::isfinite(blend)||!s.upperObject.good()||!s.lowerObject.good()||!s.upperLocal.good()||
+       !s.lowerLocal.good()||!s.upperParent.good()||!s.lowerParent.good())return {};
+    if(s.upper.norm()<.08f||s.upper.norm()>.8f||s.lower.norm()<.08f||s.lower.norm()>.8f)return {};
+    if(std::abs(qdot(s.upperParent.mul(s.upperLocal),s.upperObject))<.96f||
+       std::abs(qdot(s.lowerParent.mul(s.lowerLocal),s.lowerObject))<.96f)return {};
+    Quat first{},second{};
+    if(!swing(s.upper,upperDir,1.20f,first)||!swing(first.rotate(s.lower),lowerDir,1.35f,second))return {};
+    const Quat upper=first.mul(s.upperObject).normalized();
+    const Quat lower=second.mul(first).mul(s.lowerObject).normalized();
+    const Quat upperL=s.upperParent.inverse().mul(upper).normalized();
+    const Quat lowerL=first.mul(s.lowerParent).inverse().mul(lower).normalized();
+    // Bound the change relative to the observed native stance.
+    if(std::abs(qdot(upperL,s.upperLocal))<.78f||std::abs(qdot(lowerL,s.lowerLocal))<.70f)return {};
+    return {mix(s.upperLocal,upperL,blend),mix(s.lowerLocal,lowerL,blend),true};
+}
+struct BodyFrame{Vec right{},forward{},up{};bool valid{};};
+inline BodyFrame bodyFrame(Vec left,Vec right,Vec pelvis,Vec head){
+    Vec u=unit(head-pelvis),r=right-left;
+    if((head-pelvis).norm()<.25f||(right-left).norm()<.15f)return {};
+    r=unit(r-u*dot(r,u));Vec f=unit(cross(u,r));
+    if(r.norm()<.9f||u.norm()<.9f||f.norm()<.9f||u.z<.72f)return {};
+    return {r,f,u,true};
+}
+struct ChainTarget{Vec upper{},lower{};};
+inline ChainTarget flightTarget(BodyFrame f,bool leg,bool right,float pitch,float bank,float clock){
+    if(!f.valid||!std::isfinite(pitch)||!std::isfinite(bank)||!std::isfinite(clock))return {};
+    const float cruise=ease(-pitch/1.25f),hover=1-cruise,side=right?1.f:-1.f;
+    const float turnIn=clamp(bank/.43f,-1,1)*side;
+    const float idle=.014f*std::sin(clock*2.3f+side*.75f)*hover;
+    auto direction=[&](float x,float y,float z){return unit(f.right*x+f.forward*y+f.up*z);};
+    if(leg){
+        // Slight hover stagger; extend both legs in accelerated flight. No locked hyperextension.
+        return {direction(side*(.10f*hover+.035f*cruise),.08f*hover+side*.05f*hover+idle,-1),
+                direction(side*(.08f*hover+.025f*cruise),-.18f*hover-.04f*cruise,-1)};
+    }
+    return {direction(side*(.25f*hover+.09f*cruise+.045f*turnIn),-.07f*hover-.23f*cruise,-1),
+            direction(side*(.30f*hover+.07f*cruise+.05f*turnIn),.18f*hover-.19f*cruise+idle,-1)};
+}
+// Orient an emitter's local +Z along its measured exhaust direction (radians;
+ // native adapter converts to its rotation convention). No camera-facing fake trail.
+inline Vec exhaustAngles(Vec axis){
+    axis=unit(axis);if(axis.norm()<.9f)return {};
+    return {std::atan2(-axis.y,axis.z),std::asin(clamp(axis.x,-1,1)),0};
+}
+// Camera target and obstruction clamp are pure math; the host raycasts before applying.
+struct CameraTarget{Vec eye{},look{};float fov{},yaw{},pitch{};};
+inline CameraTarget followTarget(Vec p,float yaw,float pitch,float speed){
+    const float t=ease(speed/30.f);const Vec h{-std::sin(yaw),std::cos(yaw),0};
+    const float distance=4.0f+2.1f*t;
+    pitch=clamp(pitch,-.6f,.45f);
+    const Vec look=p+Vec{0,0,.48f}+h*(.30f+.65f*t);
+    const Vec eye=look-h*(distance*std::cos(pitch))+Vec{0,0,1.12f-distance*std::sin(pitch)};
+    Vec diff=look-eye;
+    return {eye,look,59.f+13.f*t,yaw,std::atan2(diff.z,std::hypot(diff.x,diff.y))};
+}
+inline Vec clipCamera(Vec look,Vec eye,Vec hit,float margin=.24f){
+    Vec d=eye-look;const float n=d.norm();
+    if(!d.finite()||!hit.finite()||n<.1f)return look;
+    const float t=clamp(dot(hit-look,d)/(n*n)-margin/n,0,1);
+    return look+d*t;
+}
+// A short lapse in camera availability while airborne is a stationary hold, not a fall.
+enum class CameraGap { Clear, Hold, Recover };
+class CameraGrace{
+    double since=-1;
+public:
+    CameraGap tick(bool ready,double now){
+        if(ready){since=-1;return CameraGap::Clear;}
+        if(!std::isfinite(now)){since=-1;return CameraGap::Recover;}
+        if(since<0||now<since)since=now;
+        return now-since<1.25?CameraGap::Hold:CameraGap::Recover;
+    }
+    void reset(){since=-1;}
+};
+
 class Motion {
     Vec velocity{};
     float heading{},pitch{},bank{},previousForwardSpeed{};

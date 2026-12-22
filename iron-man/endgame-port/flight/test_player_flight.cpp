@@ -52,6 +52,64 @@ int main(){
     assert(carrierJoint(18,0,0,0).x<carrierJoint(18,-1.32f,0,0).x);
     for(int j=0;j<23;j++)for(float p:{-2.f,-1.f,0.f,.2f})for(float b:{-1.f,0.f,1.f}){
         auto a=carrierJoint(j,p,b,100);assert(std::abs(a.x)<=.55f&&std::abs(a.y)<=.4f);}
+    // Synthetic checked skeleton: neutral upper arm and bent forearm. The recovered
+    // parent-relative rotations must actually straighten the two segments.
+    {
+        ChainSample c{};c.upper={0,0,-.28f};c.lower={0,.22f,-.12f};
+        c.upperObject=c.lowerObject=c.upperParent=c.lowerParent=c.upperLocal=c.lowerLocal={};
+        auto a=aimChain(c,{0,-.12f,-1},{0,-.12f,-1},1);
+        assert(a.valid&&a.upper.good()&&a.lower.good());
+        const Vec u=a.upper.rotate(c.upper);
+        const Vec v=a.upper.mul(a.lower).rotate(c.lower);
+        assert(dot(unit(u),unit(Vec{0,-.12f,-1}))>.998f);
+        assert(dot(unit(v),unit(Vec{0,-.12f,-1}))>.998f);
+        const auto z=aimChain(c,{0,-.12f,-1},{0,-.12f,-1},0);
+        assert(z.valid&&std::abs(qdot(z.upper,c.upperLocal))>.999f);
+        c.lower={};assert(!aimChain(c,{0,0,-1},{0,0,-1},1).valid);
+    }
+    {
+        // Nonidentity rig axes and parent rotations. Verify local reconstruction
+        // is invariant to the captured bone joint axes.
+        ChainSample c{};c.upper={0,.1f,-.3f};c.lower={0,.2f,-.2f};
+        c.upperParent=turn({0,0,1},.4f);c.upperLocal=turn({1,0,0},.2f);
+        c.upperObject=c.upperParent.mul(c.upperLocal);
+        c.lowerParent=c.upperObject.mul(turn({0,1,0},.3f));
+        c.lowerLocal=turn({0,0,1},.2f);c.lowerObject=c.lowerParent.mul(c.lowerLocal);
+        const auto a=aimChain(c,{0,0,-1},{0,-.12f,-1},1);assert(a.valid);
+        const Quat newU=c.upperParent.mul(a.upper);
+        const Vec u=newU.mul(c.upperObject.inverse()).rotate(c.upper);
+        const Quat newParent=newU.mul(c.upperObject.inverse()).mul(c.lowerParent);
+        const Vec v=newParent.mul(a.lower).mul(c.lowerObject.inverse()).rotate(c.lower);
+        assert(dot(unit(u),{0,0,-1})>.998f&&dot(unit(v),unit(Vec{0,-.12f,-1}))>.998f);
+        c.lowerParent=turn({0,1,0},2.4f);assert(!aimChain(c,{0,0,-1},{0,0,-1},1).valid);
+    }
+    BodyFrame frame=bodyFrame({-.2f,0,1.5f},{.2f,0,1.5f},{0,0,1},{0,0,1.8f});
+    assert(frame.valid&&frame.forward.y>.99f);
+    assert(!bodyFrame({0,0,0},{0,0,0},{0,0,1},{0,0,2}).valid);
+    for(bool leg:{false,true})for(bool right:{false,true}){
+        auto hover=flightTarget(frame,leg,right,0,0,0),cruise=flightTarget(frame,leg,right,-1.32f,0,0);
+        assert(hover.upper.finite()&&std::abs(hover.upper.norm()-1)<1e-4f);
+        assert(dot(cruise.upper,cruise.lower)>dot(hover.upper,hover.lower));
+        for(float bank:{-.43f,0.f,.43f})for(float p:{0.f,-.5f,-1.32f}){
+            const auto tar=flightTarget(frame,leg,right,p,bank,1.7f);
+            assert(std::abs(tar.upper.norm()-1)<1e-4f&&std::abs(tar.lower.norm()-1)<1e-4f);
+        }
+    }
+    for(Vec axis:{Vec{0,0,-1},Vec{0,0,1},Vec{1,0,0},Vec{-1,2,-3}}){
+        const Vec angle=exhaustAngles(axis);
+        const Vec actual=turn({1,0,0},angle.x).mul(turn({0,1,0},angle.y)).rotate({0,0,1});
+        assert(dot(actual,unit(axis))>.999f);
+    }
+    {
+        auto slow=followTarget({0,0,10},0,0,0),fast=followTarget({0,0,10},0,0,30);
+        assert(fast.fov>slow.fov&&(fast.eye-fast.look).norm()>(slow.eye-slow.look).norm());
+        const auto eye=clipCamera(fast.look,fast.eye,fast.look+(fast.eye-fast.look)*.5f);
+        assert((eye-fast.look).norm()<(fast.eye-fast.look).norm()*.5f);
+        CameraGrace g;assert(g.tick(false,0)==CameraGap::Hold);
+        assert(g.tick(false,1.2)==CameraGap::Hold&&g.tick(true,1.21)==CameraGap::Clear);
+        assert(g.tick(false,2)==CameraGap::Hold&&g.tick(false,3.26)==CameraGap::Recover);
+        g.reset();assert(g.tick(false,4)==CameraGap::Hold);
+    }
     Vec slide=tangent({1,1,.2f},{-1,0,0});assert(std::abs(slide.x)<.001f&&slide.y>.99f&&slide.z>.19f);
     assert(tangent({1,0,0},{-1,0,0}).norm()<.001f);
     assert(tangent({1,1,.2f},{0,0,0}).norm()==0);
@@ -59,6 +117,6 @@ int main(){
     auto gi=gameInputFrame(0x4|0x400|0x800|0x1000,a);
     assert(gi.buttons==(0x1000|0x100|0x200|0x40)&&gi.lx==.5f&&gi.ly==-.8f&&gi.rt==1.f);
     a[2]=INFINITY;assert(gameInputFrame(0,a).lx==0);
-    std::cout<<"player flight: bounds, unknown floor, landing, analog input and focus-chord removal passed\n";
+    std::cout<<"player flight: bounds, unknown floor, landing, analog, focus-chord removal, measured pose, nozzle axes and camera grace passed\n";
 }
 

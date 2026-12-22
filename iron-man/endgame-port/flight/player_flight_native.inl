@@ -1,4 +1,4 @@
-// In namespace peds. Original player carrier flight beta 3.1; separate from the NPC probe.
+// In namespace peds. Original player carrier flight beta 4; separate from the NPC probe.
 namespace carrierflight {
 using rez85::flight::Vec;
 using rez85::flight::Motion;
@@ -11,7 +11,15 @@ static bool recovered=false,journalFault=false,animOwned=false,dictOwned=false;
 static bool moved=false,detachIssued=false,emergency=false;
 static int poseChoice=0; // neutral / relaxed / proven stretch
 static bool thrusterFx=true,controller=true,worldFloor=false;
-static bool limbPose=true,limbReady=false;
+static bool limbPose=true,limbReady=false,adaptivePose=true;
+static bool cinematicCamera=false, directionalFx=true;
+static int chaseCam=-1;
+static bool chaseVerified=false,chaseTried=false,chaseHaveGp=false,chaseLastPlayerValid=false;
+static rez85::flight::CameraGrace cameraGrace;
+static Vec chaseEye{},chaseLastGp{},chaseLastPlayer{};
+static float chaseYaw=0,chasePitch=0,chaseFov=60,presentationSpeed=0;
+static double chaseVerifyAt=0;
+
 static double poseStarted=0;
 static float effectPower=.5f;
 static util::Pad pad{};
@@ -91,7 +99,7 @@ static bool journal(){
     util::Ini ini;ini.set("format","1");ini.set("session",util::gameSessionId());
     ini.set("rider",carrierdiag::refText(rider));ini.set("prop",carrierdiag::refText(prop));
     ini.setf("rootHeight",rootHeight);ini.setf("rotationScale",rotationScale);ini.seti("anim",animOwned?1:0);
-    ini.seti("dict",animDict);ini.seti("clip",animClip);
+    ini.seti("dict",animDict);ini.seti("clip",animClip);ini.seti("chaseCam",chaseCam);
     for(int j=0;j<4;++j)ini.seti(util::fmt("fx%d",j),fx[j]);
     bool ok=!util::gameSessionId().empty()&&ini.save(util::dataDir()+journalFile,"# REZ85 player carrier: same process only\n");
     journalFault=!ok;return ok;
@@ -123,6 +131,103 @@ static Ray ray(Vec a,Vec b,int flags,RayHit* out=nullptr,bool ignoreProp=false){
     }
     return Ray::Hit;
 }
+// Optional chase camera. The default remains the known gameplay camera. Never fall
+// back to the freecam's no-clip mode. Camera ownership is paired with the carrier journal.
+static bool chaseNatives(){
+    for(uint64_t id:{0x15B993B9A8320786ull,0x89B028FBEAC52BA8ull,0x2802AEBAB1981F49ull,
+        0x9EC7FF3778D6A435ull,0x1B6BD1B0CCD7EE98ull,0x3AC92C60BBEA0759ull,
+        0x611B6219061182BEull,0xF52878E69C20597Eull,0x77262BD6D89991A6ull,
+        0x13D4BE90ACAD1FDAull,0xE7EF47199C103381ull})
+        if(!game::nativeOk(id))return false;
+    return true;
+}
+static bool chaseOwned(){return chaseCam>=0&&chaseNatives()&&CAM::DOES_CAM_EXIST(chaseCam);}
+static bool chaseRendering(){return chaseOwned()&&CAM::IS_CAM_RENDERING(chaseCam);}
+static void stopChase(bool recovery=false){
+    if(chaseOwned()){
+        // Never disable another script camera. During a failed initial activation only
+        // undo our own active request; recovery uses a stricter actually-rendering check.
+        if(chaseRendering()||(!recovery&&!chaseVerified&&CAM::IS_CAM_ACTIVE(chaseCam)&&!CAM::IS_GAMEPLAY_CAM_RENDERING()))
+            CAM::RENDER_SCRIPT_CAMS(FALSE,FALSE,0,TRUE,FALSE,0);
+        CAM::SET_CAM_ACTIVE(chaseCam,FALSE);
+        CAM::DESTROY_CAM(chaseCam,FALSE);
+    }
+    chaseCam=-1;chaseVerified=false;chaseHaveGp=false;
+}
+static bool safeCamera(Vec look,Vec& eye){
+    RayHit h{};
+    auto r=ray(look,eye,7,&h);
+    if(r==Ray::Hit&&h.e==prop)r=ray(look,eye,7,&h,true);
+    if(r==Ray::Unknown)return false;
+    if(r==Ray::Hit)eye=rez85::flight::clipCamera(look,eye,h.pos);
+    return eye.finite()&&(eye-look).norm()>.85f;
+}
+static void updateChase(Vec p,float speed,float dt,double now,bool focused){
+    using namespace rez85::flight;
+    if(!cinematicCamera||!air||landing||emergency||unloading){if(chaseCam>=0){stopChase();journal();}return;}
+    if(chaseCam<0){
+        if(chaseTried||!focused||!CAM::IS_GAMEPLAY_CAM_RENDERING())return;
+        chaseTried=true;
+        if(!chaseNatives()){note("BETA4 chase camera natives missing; gameplay camera retained");return;}
+        auto r=CAM::GET_GAMEPLAY_CAM_ROT(2);const float scale=game::rotIsDegrees()?.01745329252f:1.f;
+        chaseYaw=r.z*scale;chasePitch=clamp(r.x*scale,-.6f,.45f);
+        if(!std::isfinite(chaseYaw)||!std::isfinite(chasePitch))return;
+        auto t=followTarget(p,chaseYaw,chasePitch,speed);if(!safeCamera(t.look,t.eye))return;
+        chaseCam=CAM::CREATE_CAMERA(util::joaat("DEFAULT_SCRIPTED_CAMERA"),FALSE);
+        if(chaseCam<0||!chaseOwned()){chaseCam=-1;note("BETA4 chase camera unavailable; gameplay camera retained");return;}
+        // Journal only our handle before requesting a camera render.
+        if(!journal()){stopChase();return;}
+        chaseEye=t.eye;chaseLastPlayer=p;chaseLastPlayerValid=true;chaseFov=t.fov;chaseVerifyAt=now+.45;
+        CAM::SET_CAM_COORD(chaseCam,gv(t.eye),FALSE);
+        CAM::SET_CAM_ROT(chaseCam,game::vec(t.pitch/scale,0,t.yaw/scale),2,FALSE);
+        CAM::SET_CAM_FOV(chaseCam,chaseFov);
+        CAM::SET_CAM_ACTIVE(chaseCam,TRUE);
+        CAM::RENDER_SCRIPT_CAMS(TRUE,FALSE,0,TRUE,FALSE,0);
+        note(util::fmt("BETA4 chase camera candidate handle=%d",chaseCam));
+        return;
+    }
+    if(!chaseOwned()){chaseCam=-1;chaseVerified=false;journal();return;}
+    if(!chaseVerified&&now>=chaseVerifyAt){
+        const Vec actual=v(CAM::GET_FINAL_RENDERED_CAM_COORD());
+        if(chaseRendering()&&actual.finite()&&(actual-chaseEye).norm()<1.1f){
+            chaseVerified=true;note("BETA4 chase camera verified");
+        }else{note("BETA4 chase camera rejected; gameplay camera retained");stopChase();journal();return;}
+    }else if(chaseVerified&&!chaseRendering()){
+        note("BETA4 chase camera interrupted; released");stopChase();journal();return;
+    }
+    // Preserve mouse look (sample the game's underlying camera deltas) and use real
+    // right-stick values if present. Never add both routes for the same stick motion.
+    const float scale=game::rotIsDegrees()?.01745329252f:1.f;
+    const auto g=CAM::GET_GAMEPLAY_CAM_ROT(2);const Vec gp{g.x*scale,0,g.z*scale};
+    auto look=padConnected?stick(float(pad.rx)/32767.f,float(pad.ry)/32767.f):Vec{};
+    if(focused&&chaseVerified){
+        if(look.norm()>.005f){
+            chaseYaw-=look.x*2.25f*std::min(dt,.05f);
+            chasePitch+=look.y*1.35f*std::min(dt,.05f);
+        }else if(gp.finite()&&chaseHaveGp){
+            chaseYaw+=clamp(std::remainder(gp.z-chaseLastGp.z,6.2831853f),-.20f,.20f);
+            chasePitch+=clamp(gp.x-chaseLastGp.x,-.12f,.12f);
+        }
+        chaseYaw=std::remainder(chaseYaw,6.2831853f);chasePitch=clamp(chasePitch,-.6f,.45f);
+    }
+    chaseLastGp=gp;chaseHaveGp=gp.finite();
+    auto t=followTarget(p,chaseYaw,chasePitch,speed);
+    // Smooth only the offset from the player rather than lagging the camera behind at
+    // high speed. Re-check the smoothed position itself; snap inward at walls.
+    Vec translated=chaseEye+(p-chaseLastPlayer);
+    if(!chaseLastPlayerValid)translated=chaseEye;
+    Vec eye=translated+(t.eye-translated)*smoothAlpha(7,dt);
+    if(!safeCamera(t.look,eye)){
+        note("BETA4 chase camera obstructed; gameplay camera retained");stopChase();journal();return;
+    }
+    chaseEye=eye;chaseLastPlayer=p;chaseLastPlayerValid=true;
+    chaseFov+=(t.fov-chaseFov)*smoothAlpha(3.8f,dt);
+    const Vec d=t.look-eye;
+    CAM::SET_CAM_COORD(chaseCam,gv(eye),FALSE);
+    CAM::SET_CAM_ROT(chaseCam,game::vec(std::atan2(d.z,std::hypot(d.x,d.y))/scale,0,std::atan2(-d.x,d.y)/scale),2,FALSE);
+    CAM::SET_CAM_FOV(chaseCam,chaseFov);
+}
+
 static bool ground(Vec p,float& z,int flags=7,float depth=160.f){
     // Probe from below the upper torso so the currently attached, collisionless prop is ignored.
     RayHit h;
@@ -186,7 +291,8 @@ static void stopEffects(){
     }
 }
 static bool hasEffects(){for(int h:fx)if(h>0)return true;return false;}
-static Vec nozzlePoint(int j){
+struct Nozzle{Vec at{},axis{};};
+static Nozzle nozzlePoint(int j){
     const Vec center=v(game::coords(rider));
     // Measured ankle/hand and calf/forearm positions give a point slightly beyond each joint.
     // If the metaped has no checked bone, fall back to its local visual offset.
@@ -205,14 +311,13 @@ static Vec nozzlePoint(int j){
         return pos.finite()&&(pos-center).norm()<2.f&&(pos-center).norm()>.05f;
     };
     Vec tip{},parent{};
-    if(bone(j,tip)){
-        if(bone(j+4,parent)){
-            Vec axis=tip-parent;const float n=axis.norm();
-            if(n>.05f&&n<.85f)tip=tip+axis*((j<2?.075f:.06f)/n);
-        }
-        return tip;
+    if(bone(j,tip)&&bone(j+4,parent)){
+        const Vec d=tip-parent;const float n=d.norm();
+        if(n>.05f&&n<.85f){const Vec axis=d*(1/n);return {tip+axis*(j<2?.075f:.055f),axis};}
     }
-    return v(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(rider,game::vec(j%2?(j<2?.16f:.38f):(j<2?-.16f:-.38f),0,j<2?-std::max(.75f,rootHeight):-.2f)));
+    const Vec at=bone(j,tip)?tip:v(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(rider,game::vec(j%2?(j<2?.16f:.38f):(j<2?-.16f:-.38f),0,j<2?-std::max(.75f,rootHeight):-.2f)));
+    const Vec down=v(ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(rider,game::vec(0,0,-.8f)))-center;
+    return {at,rez85::flight::unit(down)};
 }
 static void glow(Vec at,float power){
     // A small screen-projected luminous core remains visible if the native emitter rejects its asset.
@@ -236,27 +341,38 @@ static void effects(double now){
     }else if(!fxTried){fxTried=true;note("World particle natives unavailable; luminous core fallback");}
     bool changed=false;
     for(int j=0;j<4;++j){
-        Vec at=nozzlePoint(j);
+        const auto nozzle=nozzlePoint(j);const Vec at=nozzle.at;
         if(!at.finite())continue;
+        const auto angles=rez85::flight::exhaustAngles(nozzle.axis);
+        const float k=game::rotIsDegrees()?57.2957795f:1.f;
+        const Vector3 rot=directionalFx?gv(angles*k):game::vec(0,0,0);
         if(native&&fx[j]>0&&!GRAPHICS::DOES_PARTICLE_FX_LOOPED_EXIST(fx[j])){fx[j]=0;changed=true;}
         if(native&&loaded&&fx[j]<=0&&canRetry&&fxAttempts[j]<3){
             // Known world-loop effect in the existing sandbox. Try torch, then verified electrical sparks.
             const char* name=(j<2&&fxAttempts[j]==0)?"ent_amb_fire_torch":"ent_amb_electric_sparks_lrg";
             ++fxAttempts[j];
             GRAPHICS::USE_PARTICLE_FX_ASSET(int(core));
-            fx[j]=vh::invoke<int>(0x98DF1D7AC33CD18Cull,int(util::joaat(name)),gv(at),game::vec(0,0,0),j<2?.75f:.30f,FALSE,FALSE,FALSE,FALSE,0);
+            fx[j]=vh::invoke<int>(0x98DF1D7AC33CD18Cull,int(util::joaat(name)),gv(at),rot,j<2?.65f:.30f,FALSE,FALSE,FALSE,FALSE,0);
             note(util::fmt("REZ85 world nozzle %d effect %s handle=%d",j,name,fx[j]));
             changed=changed||fx[j]>0;fxDeadline=now+1;
             if(fx[j]>0&&game::nativeOk(0x9E39EF33DC678603ull))GRAPHICS::SET_PARTICLE_FX_LOOPED_COLOUR(fx[j],.3f,.8f,1.f,FALSE);
+            if(directionalFx&&fx[j]>0&&game::nativeOk(0xDCB08FAB77879189ull))
+                GRAPHICS::SET_PARTICLE_FX_LOOPED_ALPHA(fx[j],j<2?.72f:.80f);
         }
         if(native&&fx[j]>0){
             // World-space offsets are updated from the actual animated joint every tick.
-            GRAPHICS::SET_PARTICLE_FX_LOOPED_OFFSETS(fx[j],gv(at),game::vec(0,0,0));
+            GRAPHICS::SET_PARTICLE_FX_LOOPED_OFFSETS(fx[j],gv(at),rot);
             if(game::nativeOk(0x672F6C48E561E3F2ull))
-                GRAPHICS::SET_PARTICLE_FX_LOOPED_SCALE(fx[j],(j<2?.54f:.25f)*(1+.65f*effectPower));
+                GRAPHICS::SET_PARTICLE_FX_LOOPED_SCALE(fx[j],directionalFx?((j<2?.27f:.14f)+(j<2?.60f:.30f)*effectPower):(j<2?.54f:.25f)*(1+.65f*effectPower));
         }
-        if(!ui::isOpen())glow(at,effectPower);
+        if(!ui::isOpen()&&(!directionalFx||fx[j]<=0))glow(at,effectPower);
         vh::invoke<void>(0xF206D80B2D261FB3ull,gv(at),95,205,255,j<2?1.35f:.7f,(j<2?5.f:2.f)*(1+effectPower));
+        if(directionalFx&&nozzle.axis.norm()>.9f){
+            // A small blue-white light along the exhaust, not a HUD sprite. The native
+            // particles still own their trails and visibility.
+            Vec tip=at+nozzle.axis*((j<2?.24f:.10f)*(1+effectPower));
+            vh::invoke<void>(0xF206D80B2D261FB3ull,gv(tip),165,225,255,j<2?.48f:.23f,(j<2?2.2f:1.1f)*effectPower);
+        }
     }
     if(changed&&!journal()){stopEffects();landing=emergency=true;}
 }
@@ -275,6 +391,7 @@ static void releaseLimbs(){
 }
 static bool cleanup(){
     releaseLimbs();
+    stopChase();
     // Never delete the carrier from under the player, even if the current character/identity changed.
     if(rider.valid()&&game::exists(rider)){
         if(!riderOwned())return false;
@@ -297,7 +414,7 @@ static bool cleanup(){
         if(id==carrierdiag::Identity::Owned&&!game::deleteEntity(prop))return false;
     }
     prop={};rider={};air=landing=moved=detachIssued=emergency=false;requested=false;
-    lastTick=nextLog=landSince=missSince=fxDeadline=nextHold=0;fxTried=false;worldFloor=false;for(int& n:fxAttempts)n=0;for(int& n:boneIndexCache)n=-2;effectPower=.5f;
+    lastTick=nextLog=landSince=missSince=fxDeadline=nextHold=0;fxTried=false;worldFloor=false;for(int& n:fxAttempts)n=0;for(int& n:boneIndexCache)n=-2;effectPower=.5f;presentationSpeed=0;cameraGrace.reset();chaseTried=false;chaseLastPlayerValid=false;
     return journal();
 }
 static void finish(const std::string& why){
@@ -326,12 +443,12 @@ static void blockFlightKeys(){
     auto consume=[&](int k){if(blockKey)blockKey(k);else pads::blockKey(k);};
     for(int k:{int('W'),int('A'),int('S'),int('D'),int('Q'),int('E'),int('R'),int('X'),int('7'),VK_SPACE,VK_CONTROL,VK_LCONTROL,VK_RCONTROL,VK_SHIFT,VK_LSHIFT,VK_RSHIFT})consume(k);
 }
-static const char* context(){
+static const char* context(bool requireCamera=true){
     if(!riderOwned()||!PLAYER::IS_PLAYER_PLAYING(game::player()))return "player changed/not playing";
     if(PLAYER::IS_PLAYER_ONLINE())return "online guard";
     if(ENTITY::IS_ENTITY_DEAD(rider)||PED::IS_PED_IN_ANY_VEHICLE(rider,0,0,0))return "dead/in vehicle";
     if(ENTITY::IS_ENTITY_IN_WATER(rider)||noclip::active()||freecam::active()||teleport::busy()||player::state().freeze)return "movement context changed";
-    if(!CAM::IS_SCREEN_FADED_IN()||!CAM::IS_GAMEPLAY_CAM_RENDERING())return "gameplay camera unavailable";
+    if(!CAM::IS_SCREEN_FADED_IN()||(requireCamera&&!CAM::IS_GAMEPLAY_CAM_RENDERING()&&!chaseRendering()))return "gameplay camera unavailable";
     return nullptr;
 }
 static void prepare(Ped expected){
@@ -423,7 +540,7 @@ static void prepare(Ped expected){
     if(!ground(settled,gz)||settled.z-gz<.10f||settled.z-gz>1.8f){fail("Animated ground height unavailable");return;}
     rootHeight=settled.z-gz;
     float mapZ{};worldFloor=ground(settled,mapZ,1,20.f)&&std::abs(mapZ-gz)<.25f;
-    note(util::fmt("REZ85 PLAYER CARRIER BETA3.1 world-floor=%d",int(worldFloor)));
+    note(util::fmt("REZ85 PLAYER CARRIER BETA4 world-floor=%d",int(worldFloor)));
     if(!journal()){fail("Cannot record calibrated height");return;}
     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(prop,gv(settled),FALSE,FALSE,FALSE,-1.f);
     WAIT(0);
@@ -457,7 +574,7 @@ static void prepare(Ped expected){
     motion.start(yaw);origin=base;lastGoal=v(game::coords(rider));
     preparing=false;air=true;landing=false;emergency=false;lastTick=util::now();nextLog=lastTick;
     poseStarted=limbPose?lastTick:0;
-    if(limbReady)note("BETA3 limb capture verified in lift gate");
+    if(limbReady)note("BETA4 limb capture verified in lift gate");
     say("Player lift + native clip verified. 7 or REZ menu: land");
 }
 static void start(Ped p){
@@ -492,6 +609,8 @@ static void recover(){
     if(!((animDict==carrierdiag::dictHash()&&animClip==carrierdiag::clipHash())||
          ((animDict==relaxedDict()||animDict==neutralDict())&&animClip==relaxedClip()))){animOwned=false;note("Unrecognized clip in journal");}
     if(propOwned()&&riderOwned()){
+        // A camera can be cached only for the same process and verified rider/prop.
+        chaseCam=ini.geti("chaseCam",-1);stopChase(true);
         for(int j=0;j<4;++j)fx[j]=ini.geti(util::fmt("fx%d",j),0);
         stopEffects();journal();
     }
@@ -503,23 +622,23 @@ static void recover(){
 }
 static void tick(){
     if((preparing||(!journalFault&&prop.valid()&&rider.valid()&&attached()))&&focus()){
-        blockFlightKeys();if(padConnected)pads::keepCameraPad(false);
+        blockFlightKeys();if(padConnected)pads::keepCameraPad(chaseCam>=0);
     }
     if(preparing||!occupied()||journalFault)return;
     if(!riderOwned()){
-        releaseLimbs();
+        releaseLimbs();if(chaseCam>=0){stopChase();journal();}
         // If the original ref no longer exists then no player remains attached to this carrier.
         if(!rider.valid()||!game::exists(rider)){finish("Player reference gone");}
         else if(status!="Player changed; restart game"){say("Player changed; restart game");}
         return;
     }
     if(!attached()){
-        releaseLimbs();
+        releaseLimbs();if(chaseCam>=0){stopChase();journal();}
         if(ENTITY::IS_ENTITY_ATTACHED(rider)){if(status!="Unexpected parent; restart game")say("Unexpected parent; restart game");return;}
         finish(detachIssued?"Landed":"Attachment released");return;
     }
     if(PLAYER::IS_PLAYER_ONLINE()||!PLAYER::IS_PLAYER_PLAYING(game::player())||!CAM::IS_SCREEN_FADED_IN()){
-        releaseLimbs();
+        releaseLimbs();if(chaseCam>=0){stopChase();journal();}
         if(status!="Context unavailable; restart if necessary")say("Context unavailable; restart if necessary");
         return;
     }
@@ -539,18 +658,29 @@ static void tick(){
     for(const char* action:{"INPUT_MOVE_LR","INPUT_MOVE_UD","INPUT_MOVE","INPUT_SPRINT","INPUT_JUMP","INPUT_DUCK","INPUT_ENTER"})
         PAD::DISABLE_CONTROL_ACTION(0,util::joaat(action),TRUE);
     if(!landing){
-        const char* why=context();
+        const char* why=context(false);
         if(why||!playing()||PED::IS_PED_FALLING(rider)||PED::IS_PED_RAGDOLL(rider)){
             landing=emergency=true;motion.brake();say(std::string("Recovering: ")+(why?why:"clip/falling/ragdoll gate"));
+        }else{
+            updateChase(p,presentationSpeed,dt,now,focus());
+            if(journalFault)return;
+            // Temporary focus/transition: hold the carrier still; recover only after a
+            // sustained camera loss. No movement is integrated during the gap.
+            const bool camReady=CAM::IS_GAMEPLAY_CAM_RENDERING()||chaseRendering();
+            const auto gap=cameraGrace.tick(camReady,now);
+            if(gap==rez85::flight::CameraGap::Hold){motion.brake();presentationSpeed=0;hold("Camera transition: holding",now);return;}
+            if(gap==rez85::flight::CameraGap::Recover){
+                landing=emergency=true;motion.brake();say("Recovering: sustained gameplay camera loss");
+            }
         }
     }
+    if((landing||emergency||unloading)&&chaseCam>=0){stopChase();journal();}
     float gz{};
     const bool known=floorProbe(p,gz,landing||emergency||unloading);
-    if(!landing&&!emergency&&!unloading)effects(now);
-    else if(hasEffects()){stopEffects();journal();}
     if(emergency||unloading)releaseLimbs();
     if(!known&&(landing||emergency||unloading)){hold("Landing surface not verified; holding",now);return;}
     if(emergency||unloading){
+        if(hasEffects()){stopEffects();journal();}
         // A known surface directly below, bounded descent. No unsafe detach at altitude.
         float dz=p.z-gz-rootHeight;
         if(dz<=.15f){finish("Recovery landing");return;}
@@ -560,7 +690,7 @@ static void tick(){
     }
     Input i{};i.position=p;i.origin=origin;i.dt=dt;i.ground=gz;i.groundKnown=known;i.rootHeight=rootHeight;
     const auto r=CAM::GET_GAMEPLAY_CAM_ROT(2);
-    i.yaw=r.z*(game::rotIsDegrees()?.01745329252f:1.f);
+    i.yaw=landing?game::heading(rider):(chaseCam>=0?chaseYaw:r.z*(game::rotIsDegrees()?.01745329252f:1.f));
     i.focus=focus();i.land=landing;
     if(!i.focus&&!landing)motion.brake();
     if(i.focus){i.forward=float(key('W')-key('S'));i.strafe=float(key('D')-key('A'));
@@ -575,22 +705,24 @@ static void tick(){
     }
     auto s=motion.tick(i);
     if(!s.valid){motion.brake();return;}
-    const float thrust=landing?0.f:(i.boost?1.f:(.35f+.25f*std::abs(i.vertical)+.25f*std::hypot(i.forward,i.strafe)));
+    const float thrust=landing?.22f:(i.boost?1.f:(.35f+.25f*std::abs(i.vertical)+.25f*std::hypot(i.forward,i.strafe)));
     effectPower+=(rez85::flight::clamp(thrust,0,1)-effectPower)*(1-std::exp(-5.f*std::min(dt,.05f)));
     if(poseStarted>0){
         if(!limbReady){
             if(now-poseStarted<3&&!landing&&std::abs(s.pitch)<.14f&&std::abs(s.bank)<.14f){
                 limbReady=bodyshape::armorPoseSet(rider,1,0,0,0,0);
-                if(limbReady){poseStarted=now;note("BETA3 limb capture verified");}
-            }else{note("BETA3 limb capture unavailable; native pose retained");releaseLimbs();}
+                if(limbReady){poseStarted=now;note("BETA4 limb capture verified");}
+            }else{note("BETA4 limb capture unavailable; native pose retained");releaseLimbs();}
         }else{
             float blend=rez85::flight::clamp(float(now-poseStarted)*1.6f,0,1);
             if(landing)blend*=rez85::flight::clamp((known?p.z-gz-rootHeight:0.f)/1.5f,0,1);
-            if(!bodyshape::armorPoseSet(rider,4,s.pitch,s.bank,blend,float(now-poseStarted))){
-                note("BETA3 limb pose lost; native pose retained");releaseLimbs();
+            if(!bodyshape::armorPoseSet(rider,adaptivePose?5:4,s.pitch,s.bank,blend,float(now-poseStarted))){
+                note("BETA4 limb pose lost; native pose retained");releaseLimbs();
             }
         }
     }
+    if(!landing||effectPower>.24f)effects(now);else if(hasEffects()){stopEffects();journal();}
+    if(journalFault)return;
     if(s.touchdown){
         if(!landSince)landSince=now;
         if(now-landSince>.18){finish("Landed");return;}
@@ -650,6 +782,7 @@ static void tick(){
     else status="Flying";
     if(!moveProp(c+s.delta,s.yaw,s.pitch,s.bank)){landing=emergency=true;return;}
     moved=true;lastGoal=p+s.delta;
+    presentationSpeed+=(std::hypot(s.delta.x,s.delta.y)/std::max(.001f,std::min(dt,.05f))-presentationSpeed)*rez85::flight::smoothAlpha(5,dt);
     if(now>=nextLog){
         nextLog=now+.5;note(util::fmt("air=%d land=%d h=%.2f clip=%d fall=%d pose=%.2f,%.2f step=%.3f",
             int(air),int(landing),known?p.z-gz-rootHeight:-1.f,int(playing()),int(PED::IS_PED_FALLING(rider)),s.pitch,s.bank,s.delta.norm()));

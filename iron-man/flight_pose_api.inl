@@ -43,6 +43,16 @@ bool armorPoseSet(const Ped& ped,int mode,float pitch,float bank,float blend,flo
                 a.slots[j]=slot;a.bones[j]=bone;a.parents[j]=bone>=0?parentOf(s,bone):-1;
                 if(slot>=0)++count;
             }
+            const int chains[4][2]={{10,12},{11,13},{16,18},{17,19}};
+            for(int k=0;k<4;++k){
+                const int u=chains[k][0],v=chains[k][1];
+                // Only permit descendants connected by the checked donor hierarchy.
+                int parent=a.parents[v];
+                for(int depth=0;parent>=0&&parent<int(s.count)&&depth<8;++depth){
+                    if(parent==a.bones[u]){a.chainBound[k]=true;break;}
+                    const int next=parentOf(s,parent);if(next==parent)break;parent=next;
+                }
+            }
             bool ready=a.slots[0]>=0&&a.slots[10]>=0&&a.slots[11]>=0&&a.slots[16]>=0&&a.slots[17]>=0&&count>=14;
             util::log("armor pose v2: slots=%d root=%d arms=%d/%d legs=%d/%d",count,a.slots[0],a.slots[10],a.slots[11],a.slots[16],a.slots[17]);
             if(ready){a.obj=s.obj;a.buf=s.buf;a.n=s.n;a.count=s.count;}
@@ -54,7 +64,7 @@ bool armorPoseSet(const Ped& ped,int mode,float pitch,float bank,float blend,flo
     static double nextDiag=0;
     if(util::now()>=nextDiag){
         nextDiag=util::now()+1;
-        util::log("armor pose v2.1: mode=%d bound=%d captured=%d callbacks=%u samples=%u reject=%d bone=%d",mode,int(a.obj!=0),int(ready),a.callbacks,a.samples,a.reject,a.rejectBone);
+        util::log("armor pose v2.1: mode=%d bound=%d captured=%d callbacks=%u samples=%u reject=%d bone=%d adaptive=%d applied=%u fallback=%u",mode,int(a.obj!=0),int(ready),a.callbacks,a.samples,a.reject,a.rejectBone,int(a.adaptiveReady),a.adaptiveApplied,a.adaptiveFallback);
     }
     g_armorTarget.store(a.mode?a.obj:0,std::memory_order_release);
     ReleaseSRWLockExclusive(&g_armorPoseLock);

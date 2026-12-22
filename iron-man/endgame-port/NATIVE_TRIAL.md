@@ -24,3 +24,33 @@ The published filename list also contains `gameplay@locomotion@airborne@skydive@
 
 ## Beta 3.1 — input conflict hotfix
 User confirms the L3+R3 shortcut enters native focus mode. Removed all raw controller takeoff gestures (including the earlier shoulder gesture), leaving the existing top-row 7 and explicit REZ menu action. Controller menu is R1+D-pad Left by default; Cross selects Take off / Land. The other movement mappings, pose hook, emitter logic, collision gates and camera recovery remain Beta 3. The raw pad polling routine is now void and cannot trigger takeoff/landing. L3 boost is ignored while R3 is also pressed. Installer requires and backs up exact Beta 3. No asset/material changes. Live testing remains required.
+
+## Beta 4 — presentation pass
+Based on exact Beta 3.1 (focus-mode toggle eliminated), accepts exact Beta 3
+or 3.1 rollback records. Existing motion integrator, collision/clearance and
+range/height limits unchanged. Measured neutral-clip object-space segment
+vectors and local/parent quaternions are sampled under the existing build
+guard. Four bounded shortest-arc two-joint chain targets extend legs and arms
+during cruise and bend slightly in hover; verified parent lineage, quaternion
+composition and finite bounds are required. Mode 5 is a rotation-only
+experimental solver; if a chain cannot be solved the complete frame falls back
+to mode 4. Counts logged; user can choose Beta 3 or native-only on the ground.
+Directional repulsors use real measured foot/palm-to-parent axes, native
+rotation/scale/colour and attenuated alpha plus world lights. Existing emitter
+assets may ignore tint or rotate differently; previous style remains selectable.
+Optional chase camera defaults OFF. Uses guarded native script-camera handles,
+read-only ray probes and speed-dependent FOV. Journals an owned handle; releases
+on exit/interruption/obstruction. No freecam fallback or changes to streaming.
+Camera-only loss while otherwise safe holds for up to 1.25 seconds before
+existing checked descent; other context gates remain unchanged.
+Armor: user-supplied texture source red/gold colors exist, prior embedded
+diffuse/normal changes and COLOR0 neutralization did not establish runtime
+kit/albedo/garment override ownership. OpenSix metadata reader documents the
+kit/garment path. Included optional read-only collector uses the previously
+pinned vicerpf 0.6.0 to convert two exact local PSIN entries, filters only scalar
+references for relevant parts/kit presets and deletes temp XML. No native
+asset or archive modified; live report required before another material patch.
+Offline tests exercise quaternion chain reconstruction with nonidentity
+joint axes, fail-closed geometry, pose endpoints, nozzle Euler math and camera
+grace/obstruction target. Windows CI builds the retained ASI and validates
+collector fixture; live verification still required.
