@@ -231,10 +231,8 @@ fn next_tick(kind: u32, limit: Duration) -> (u64, Duration, bool, Option<Instant
     let wait = Duration::from_nanos(at.saturating_sub(elapsed) as u64);
     let interval = c.interval;
     drop(state);
-    if !crate::genesis::enabled() {
-        let poll = limit < clock().timer.as_ref().map_or(SIXTIETH, |c| c.interval);
-        return (tick, wait, poll, None);
-    }
+    // Use one clock snapshot even if F10 changes the cap during this wait.
+    // The timer depends only on the cap, not the renderer variant.
     let poll = limit < interval;
     let deadline = if !poll
         && crate::genesis::pacing::use_timer(configured_fps, interval, wait, SPIN_MARGIN)
