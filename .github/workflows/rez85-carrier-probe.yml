@@ -1,4 +1,4 @@
-name: REZ85 player carrier flight beta 3
+name: REZ85 player carrier flight beta 3.1
 on:
   push:
     branches: ['experiment/rez85-endgame-port']
@@ -67,7 +67,7 @@ jobs:
           ./scripts/BUILD_REZ_MENU.ps1 -BaseMenuZip verified-base/ReZ-Menu-1.0.0-rez.1.zip
           $asi='build/rez-menu/source/dist/BogdyMenu-1.0.0-rez.3-victory/mods/BogdyMenu.asi'
           $text=[Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes((Resolve-Path $asi)))
-          foreach($s in 'Equip Mark 85','Spotify Car Radio','ex_dtchdt_m_00','Flight pose test','REZ85 Flight v2','Run carrier probe (NPC only)','REZ85 CARRIER','Run native animation probe','REZ85 PLAYER CARRIER','Player lift + native clip verified','Flight controller','Controller flight','Carrier pose','Repulsor effects','Carrier limb animation','REZ85 PLAYER CARRIER BETA3','REZ85 INPUT:','Neutral arms','REZ85 world nozzle'){if(!$text.Contains($s)){throw $s}}
+          foreach($s in 'Equip Mark 85','Spotify Car Radio','ex_dtchdt_m_00','Flight pose test','REZ85 Flight v2','Run carrier probe (NPC only)','REZ85 CARRIER','Run native animation probe','REZ85 PLAYER CARRIER','Player lift + native clip verified','Flight controller','Controller flight','Carrier pose','Repulsor effects','Carrier limb animation','REZ85 PLAYER CARRIER BETA3.1','REZ85 INPUT:','Neutral arms','REZ85 world nozzle'){if(!$text.Contains($s)){throw $s}}
           New-Item -ItemType Directory -Path 'carrier-trial' | Out-Null
           Copy-Item -LiteralPath $asi -Destination 'carrier-trial/BogdyMenu.asi'
           Copy-Item -Path 'iron-man/endgame-port/player-install/*' -Destination 'carrier-trial'
@@ -76,7 +76,7 @@ jobs:
           "$digest  BogdyMenu.asi" | Set-Content -LiteralPath 'carrier-trial/SHA256SUMS.txt' -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
-          name: REZ85-Player-Flight-Beta3
+          name: REZ85-Player-Flight-Beta31
           path: carrier-trial/
           if-no-files-found: error
 

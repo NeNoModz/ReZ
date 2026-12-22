@@ -61,9 +61,9 @@ static void tick(){
     carrierflight::recover();
     DWORD flightPid=0;GetWindowThreadProcessId(GetForegroundWindow(),&flightPid);
     const bool flightInput=flightPid==GetCurrentProcessId()&&!ui::isOpen()&&!bogdy::engineMenuOpen();
-    const bool padEdge=carrierflight::pollPad((enabled&&useCarrier)||carrierflight::occupied(),flightInput);
+    carrierflight::pollPad((enabled&&useCarrier)||carrierflight::occupied(),flightInput);
     if(carrierflight::occupied()){
-        if(launch||(flightInput&&(edge||padEdge)))carrierflight::toggleLanding();
+        if(rez85::flight::toggleRequested(launch,edge,flightInput))carrierflight::toggleLanding();
         launch=false;carrierflight::tick();return;
     }
     if(!enabled)return;
@@ -73,10 +73,9 @@ static void tick(){
        player::state().freeze||teleport::busy()){reset();return;}
     float dt=vh::invoke<float>(0xEB31C3C7A18DFDD6ULL);
     if(!(dt>0&&dt<1))return;
-    DWORD pid=0;GetWindowThreadProcessId(GetForegroundWindow(),&pid);
-    const bool input=pid==GetCurrentProcessId()&&!ui::isOpen();
+    const bool input=flightInput;
     auto key=[&](int k){return input&&(GetAsyncKeyState(k)&0x8000)!=0;};
-    const bool change=launch||(input&&edge)||(useCarrier&&padEdge);launch=false;
+    const bool change=rez85::flight::toggleRequested(launch,edge,flightInput);launch=false;
     if(useCarrier&&change){
         bodyshape::armorPoseSet(Ped{},0,0,0,0,0);poseReady=false;
         carrierflight::start(me);return;
@@ -184,10 +183,10 @@ int buildMark85(){
                 return util::notify("Donor unavailable. Check ViceHook.log");
             armor::bound=game::me();armor::enabled=true;becameNote("Mark 85");
         });
-    }).action("Take off / Land","Player carrier beta 3. Top-row 7 or hold L3+R3 toggles; WASD, Space/E up, Ctrl/Q down, Shift/R boost, X brake. Offline open free roam only.",[]{
+    }).action("Take off / Land","Player carrier beta 3.1. Top-row 7 or select this action with Cross/Enter; WASD, Space/E up, Ctrl/Q down, Shift/R boost, X brake. Offline open free roam only.",[]{
         if(armor::enabled){armor::launch=true;ui::close();}else util::notify("Equip Mark 85 first");
     }).val([]{return carrierflight::status;})
-    .action("Flight controller","Player carrier beta 3 (default) or REZ85 Flight v2 force-flight fallback. Change only on the ground.",[]{
+    .action("Flight controller","Player carrier beta 3.1 (default) or REZ85 Flight v2 force-flight fallback. Change only on the ground.",[]{
         if(armor::active||carrierflight::occupied())return util::notify("Land first");
         armor::useCarrier=!armor::useCarrier;
     }).val([]{return armor::useCarrier?std::string("Player carrier"):std::string("Legacy force");})
@@ -195,7 +194,7 @@ int buildMark85(){
         if(armor::active||carrierflight::occupied())return util::notify("Land first");
         carrierflight::poseChoice=(carrierflight::poseChoice+1)%3;
     }).val([]{return std::string(carrierflight::poseChoice==0?"Neutral arms":carrierflight::poseChoice==1?"Relaxed":"Proven stretch");})
-    .action("Controller flight","Hold L3+R3 (both stick clicks) to fly/land; left stick steer, right stick camera, Cross/R2 ascend, Circle/L2 descend, L3 boost, Square brake. Change on ground.",[]{
+    .action("Controller flight","Use Take off / Land in the REZ menu (Cross) or top-row 7. Left stick steer, right stick camera, Cross/R2 ascend, Circle/L2 descend, L3 boost, Square brake. No native focus shortcut. Change on ground.",[]{
         if(armor::active||carrierflight::occupied())return util::notify("Land first");
         carrierflight::controller=!carrierflight::controller;
     }).val([]{return carrierflight::controller?std::string("On"):std::string("Off");})

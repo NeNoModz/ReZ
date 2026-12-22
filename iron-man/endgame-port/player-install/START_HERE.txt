@@ -1,11 +1,12 @@
-REZ85 PLAYER CARRIER FLIGHT BETA 3
-Requires the exact previous BETA 2 installed. Do not restore or disable Mark85 first.
+REZ85 PLAYER CARRIER FLIGHT BETA 3.1
+Requires the exact previous BETA 3 installed. Do not restore or disable Mark85 first.
 1. Close REZ Launcher and game completely. Extract this ZIP to a NEW folder.
-2. Run APPLY_PLAYER_FLIGHT.cmd and type APPLY. It verifies Beta 2 and backs up both menu copies.
+2. Run APPLY_PLAYER_FLIGHT.cmd and type APPLY. It verifies Beta 3 and backs up both menu copies.
 3. Launch REZ normally; do NOT click Install/update or disable/re-enable Mark85.
 4. F2 > Iron Man | Mark 85 > Equip Mark 85. Offline free roam, open flat ground.
-5. Top-row 7 toggles takeoff/landing. NEW: hold L3+R3 (both analog stick clicks) for .25s.
-   Release both before toggling again. L1/R1 no longer control flight.
+5. Top-row 7 toggles takeoff/landing. Controller: open REZ with R1+D-pad LEFT (default),
+   select Iron Man | Mark 85 > Take off / Land with Cross. Pin it to Favourites for faster access.
+   L3+R3 and L1+R1 no longer toggle flight. Do not use the game's focus-mode chord.
    WASD steers; Space or E rises; Ctrl or Q descends; Shift or R boosts; X brakes.
    DualSense: left stick steers, right stick camera; Cross/R2 ascends, Circle/L2 descends,
    L3 boost, Square brake. All previously working flying controls are unchanged.
@@ -17,11 +18,11 @@ Requires the exact previous BETA 2 installed. Do not restore or disable Mark85 f
 8. Near-ground flight adds a small verified clearance lift to move past minor rises.
    Real collisions still block, and landing requires a verified physical floor.
    1200m range, 100m launch height, and tracking/recovery gates are unchanged.
-9. Test the stick-click gesture, hover, forward flight, turns, boost, then a clean landing.
-   Send ViceHook.log and video. Relevant lines: REZ85 BETA3, BETA3 limb capture, REZ85 world nozzle,
+9. Test the menu action using Cross and top-row 7 independently, hover, forward flight, turns, boost, then a clean landing.
+   Send ViceHook.log and video. Relevant lines: REZ85 PLAYER CARRIER BETA3.1, BETA3 limb capture, REZ85 world nozzle,
    Terrain rise, Blocked. Windows compilation is not a live game test.
 10. Rollback: close both processes and run RESTORE_PLAYER_FLIGHT.cmd in this folder.
-    It returns to Beta 2. Restore Beta 2, Beta, and Alpha in order before disabling Mark85.
+    It returns to Beta 3. Restore Beta 3, Beta 2, Beta, and Alpha in order before disabling Mark85.
 Do not reload ASI plugins, save, start missions, clear objects or switch character while attached.
 If normal landing is blocked, toggle it off and steer to clear ground. Emergency recovery unable
 to land: exit without saving. This update does not replace suit geometry, archives, textures,

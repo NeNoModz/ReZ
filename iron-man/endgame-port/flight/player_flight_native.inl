@@ -1,4 +1,4 @@
-// In namespace peds. Original player carrier flight beta 3; separate from the NPC probe.
+// In namespace peds. Original player carrier flight beta 3.1; separate from the NPC probe.
 namespace carrierflight {
 using rez85::flight::Vec;
 using rez85::flight::Motion;
@@ -14,13 +14,11 @@ static bool thrusterFx=true,controller=true,worldFloor=false;
 static bool limbPose=true,limbReady=false;
 static double poseStarted=0;
 static float effectPower=.5f;
-static bool chordLatched=true;
 static util::Pad pad{};
 static bool padConnected=false;
 static unsigned padRoute=0;
 static double nextInputLog=0;
 static bool key(int k);
-static rez85::flight::HoldChord chord;
 static int animDict=0,animClip=0,fx[4]{};
 static int fxAttempts[4]{},boneIndexCache[8]{-2,-2,-2,-2,-2,-2,-2,-2};
 static bool fxTried=false;
@@ -28,7 +26,7 @@ static double fxDeadline=0,nextHold=0;
 static int neutralDict(){return int(util::joaat("ambient@scenarios@shared@stand@feettogether@armsneutral@male_a@average@base"));}
 static int relaxedDict(){return int(util::joaat("ambient@scenarios@stand@wait@male_a@average@base"));}
 static int relaxedClip(){return int(util::joaat("base"));}
-static bool pollPad(bool enabled,bool focused){
+static void pollPad(bool enabled,bool focused){
     pad={};padConnected=false;padRoute=0;
     if(enabled&&controller&&focused){
         const bool direct=util::padState(&pad);
@@ -68,20 +66,8 @@ static bool pollPad(bool enabled,bool focused){
             padRoute,unsigned(pad.buttons),int(pad.lx),int(pad.ly),unsigned(pad.leftTrigger),unsigned(pad.rightTrigger),
             int(key('7')),int(key(VK_SPACE)||key('E')),int(key(VK_CONTROL)||key('Q')),int(key(VK_SHIFT)||key('R')));
     }
-    // The old L1+R1 gesture opened the weapon wheel before the airborne input mask ran.
-    // Consume both stick-clicks on the ground as soon as the chord is physically detected.
-    // A partial release must not re-arm the gesture; both sticks must be released first.
-    const bool both=padConnected&&rez85::flight::takeoffHeld(pad.buttons);
-    if(enabled&&focused&&both){
-        pads::keepCameraPad(false);
-        PAD::DISABLE_CONTROL_ACTION(0,util::joaat("INPUT_SPRINT"),TRUE);
-        PAD::DISABLE_CONTROL_ACTION(0,util::joaat("INPUT_LOOK_BEHIND"),TRUE);
-    }
-    if(padConnected&&(pad.buttons&rez85::flight::takeoffChord)==0)chordLatched=false;
-    if(!enabled||!focused||!padConnected)chordLatched=true;
-    const bool triggered=chord.tick(both,enabled&&focused&&!chordLatched,now);
-    if(triggered){chordLatched=true;util::log("REZ85 BETA3: L3+R3 gesture");}
-    return triggered;
+    // Raw pad data controls movement only. Do not intercept native focus/weapon-wheel
+    // chords or turn them into flight requests; use the existing guarded REZ menu.
 }
 static float rootHeight=1,rotationScale=0;
 static Vec origin{},lastGoal{};
@@ -437,7 +423,7 @@ static void prepare(Ped expected){
     if(!ground(settled,gz)||settled.z-gz<.10f||settled.z-gz>1.8f){fail("Animated ground height unavailable");return;}
     rootHeight=settled.z-gz;
     float mapZ{};worldFloor=ground(settled,mapZ,1,20.f)&&std::abs(mapZ-gz)<.25f;
-    note(util::fmt("REZ85 PLAYER CARRIER BETA3 world-floor=%d",int(worldFloor)));
+    note(util::fmt("REZ85 PLAYER CARRIER BETA3.1 world-floor=%d",int(worldFloor)));
     if(!journal()){fail("Cannot record calibrated height");return;}
     ENTITY::SET_ENTITY_COORDS_NO_OFFSET(prop,gv(settled),FALSE,FALSE,FALSE,-1.f);
     WAIT(0);
@@ -472,7 +458,7 @@ static void prepare(Ped expected){
     preparing=false;air=true;landing=false;emergency=false;lastTick=util::now();nextLog=lastTick;
     poseStarted=limbPose?lastTick:0;
     if(limbReady)note("BETA3 limb capture verified in lift gate");
-    say("Player lift + native clip verified. 7 or L3+R3: land");
+    say("Player lift + native clip verified. 7 or REZ menu: land");
 }
 static void start(Ped p){
     if(!recovered||unloading||occupied()||carrierdiag::occupied()||jobs::busy()){util::notify("Flight or cleanup busy");return;}
@@ -584,7 +570,7 @@ static void tick(){
             if(std::abs(analog.y)>std::abs(i.forward))i.forward=analog.y;if(std::abs(analog.x)>std::abs(i.strafe))i.strafe=analog.x;
             const float vert=float((pad.buttons&0x1000)!=0||pad.rightTrigger>128)-float((pad.buttons&0x2000)!=0||pad.leftTrigger>128);
             if(std::abs(vert)>std::abs(i.vertical))i.vertical=vert;
-            i.boost=i.boost||((pad.buttons&0x0040)&&!rez85::flight::takeoffHeld(pad.buttons));i.brake=i.brake||(pad.buttons&0x4000)!=0; // L3, X/Square
+            i.boost=i.boost||rez85::flight::controllerBoost(pad.buttons);i.brake=i.brake||(pad.buttons&0x4000)!=0; // L3, X/Square
         }
     }
     auto s=motion.tick(i);

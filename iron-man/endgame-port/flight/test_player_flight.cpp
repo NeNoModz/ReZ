@@ -20,7 +20,16 @@ int main(){
     }
     assert(stick(.12f,.12f).norm()==0);assert(stick(1,1).norm()<=1.001f);
     assert(stick(0,.5f).y>.38f&&stick(0,.5f).y<.40f);
-    assert(takeoffHeld(0xc0)&&!takeoffHeld(0x300)&&!takeoffHeld(0x40)&&!takeoffHeld(0x80));
+    assert(controllerBoost(0x40)&&!controllerBoost(0xc0)&&!controllerBoost(0x80)&&!controllerBoost(0x300));
+    for(unsigned buttons=0;buttons<65536;++buttons){
+        // Every controller-state combination is movement-only; no raw chord reaches the toggle.
+        assert(controllerBoost(buttons)==((buttons&0xc0)==0x40));
+        assert(!toggleRequested(false,false,true));
+    }
+    assert(toggleRequested(true,false,false)); // explicit menu action
+    assert(toggleRequested(false,true,true)); // key 7 in foreground
+    assert(!toggleRequested(false,true,false)); // ignore key 7 in other windows/menus
+    assert(!toggleRequested(false,false,false));
     assert(clearanceLift(1.3f,0,.15f,1,.04f,0)>.15f);
     assert(clearanceLift(1.3f,0,2,1,.04f,0)==0);
     assert(clearanceLift(1.3f,0,.15f,1,.04f,-1)==0);
@@ -43,8 +52,6 @@ int main(){
     assert(carrierJoint(18,0,0,0).x<carrierJoint(18,-1.32f,0,0).x);
     for(int j=0;j<23;j++)for(float p:{-2.f,-1.f,0.f,.2f})for(float b:{-1.f,0.f,1.f}){
         auto a=carrierJoint(j,p,b,100);assert(std::abs(a.x)<=.55f&&std::abs(a.y)<=.4f);}
-    HoldChord h;assert(!h.tick(true,true,1));assert(!h.tick(true,true,1.2));assert(h.tick(true,true,1.3));assert(!h.tick(true,true,2));
-    assert(!h.tick(false,true,3));assert(!h.tick(true,false,4));assert(!h.tick(true,true,5));assert(!h.tick(false,true,6));assert(!h.tick(true,true,7));assert(h.tick(true,true,7.3));
     Vec slide=tangent({1,1,.2f},{-1,0,0});assert(std::abs(slide.x)<.001f&&slide.y>.99f&&slide.z>.19f);
     assert(tangent({1,0,0},{-1,0,0}).norm()<.001f);
     assert(tangent({1,1,.2f},{0,0,0}).norm()==0);
@@ -52,6 +59,6 @@ int main(){
     auto gi=gameInputFrame(0x4|0x400|0x800|0x1000,a);
     assert(gi.buttons==(0x1000|0x100|0x200|0x40)&&gi.lx==.5f&&gi.ly==-.8f&&gi.rt==1.f);
     a[2]=INFINITY;assert(gameInputFrame(0,a).lx==0);
-    std::cout<<"player flight: bounds, unknown floor, landing, analog input and chord passed\n";
+    std::cout<<"player flight: bounds, unknown floor, landing, analog input and focus-chord removal passed\n";
 }
 

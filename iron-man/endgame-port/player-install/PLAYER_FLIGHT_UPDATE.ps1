@@ -5,8 +5,8 @@ Set-StrictMode -Version Latest
 # suit assets, archive replacement, version manifests, launcher executable or original pack.
 $root=$PSScriptRoot
 $active=Join-Path $env:LOCALAPPDATA 'ReZ\Mark85-backup'
-$backup=Join-Path $env:LOCALAPPDATA 'ReZ\Mark85-player-flight-beta3-backup'
-$alpha=Join-Path $env:LOCALAPPDATA 'ReZ\Mark85-player-flight-beta2-backup'
+$backup=Join-Path $env:LOCALAPPDATA 'ReZ\Mark85-player-flight-beta31-backup'
+$alpha=Join-Path $env:LOCALAPPDATA 'ReZ\Mark85-player-flight-beta3-backup'
 $store=Join-Path $env:LOCALAPPDATA 'ReZ\mods\menu-bogdy\BogdyMenu.asi'
 $src=Join-Path $root 'BogdyMenu.asi'
 function Hash([string]$p){(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant()}
@@ -47,7 +47,7 @@ if($Mode -eq 'Apply'){
     if(Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'ReZ\Mark85-carrier-probe-backup')){
         throw 'Restore the prior carrier probe with RESTORE_CARRIER_PROBE.cmd first.'
     }
-    if(Test-Path -LiteralPath $backup){throw 'Existing beta3 backup. Run this ZIP RESTORE_PLAYER_FLIGHT.cmd first.'}
+    if(Test-Path -LiteralPath $backup){throw 'Existing beta3.1 backup. Run this ZIP RESTORE_PLAYER_FLIGHT.cmd first.'}
     Require-File $src
     $line=(Get-Content -LiteralPath (Join-Path $root 'SHA256SUMS.txt') -Raw).Trim()
     if($line -notmatch '^([a-fA-F0-9]{64})  BogdyMenu\.asi$'){throw 'Invalid build checksum file'}
@@ -59,16 +59,16 @@ if($Mode -eq 'Apply'){
     Require-File (Join-Path $alpha 'state.json')
     $alphaState=Get-Content -LiteralPath (Join-Path $alpha 'state.json') -Raw|ConvertFrom-Json
     if($alphaState.live -ine $live -or $alphaState.store -ine $store -or $alphaState.new -ne $previous){
-        throw 'The active player-flight beta2 installation does not match its backup record.'
+        throw 'The active player-flight beta3 installation does not match its backup record.'
     }
-    if($previous -ne 'f6c1c88cf3356712c00977d3378f5f745726f439a5639b079b9aa738c2c682cc'){
-        throw 'Expected verified player carrier beta2 build. No files changed.'
+    if($previous -ne 'd934f24056e511e198e285b9319e1135a431d599590abf8a448f323b0800da7f'){
+        throw 'Expected verified player carrier beta3 build. No files changed.'
     }
     foreach($f in @('live.asi','store.asi')){
         Require-File (Join-Path $alpha $f)
-        if((Hash (Join-Path $alpha $f)) -ne $alphaState.old){throw 'Beta2 rollback backup is invalid'}
+        if((Hash (Join-Path $alpha $f)) -ne $alphaState.old){throw 'Beta3 rollback backup is invalid'}
     }
-    if((Read-Host 'Experimental player flight beta 3. Type APPLY to update both menu copies') -cne 'APPLY'){return}
+    if((Read-Host 'Experimental player flight beta 3.1. Type APPLY to update both menu copies') -cne 'APPLY'){return}
     New-Item -ItemType Directory -Path $backup|Out-Null
     [IO.File]::Copy($live,(Join-Path $backup 'live.asi'))
     [IO.File]::Copy($store,(Join-Path $backup 'store.asi'))
@@ -89,7 +89,7 @@ if($Mode -eq 'Apply'){
         throw
     }
     Write-Host 'Applied. Launch normally without clicking Install/update. F2 > Iron Man | Mark 85 > Equip Mark 85 > Take off / Land.'
-    Write-Host 'Restore beta3, beta2, beta, then alpha BEFORE disabling Mark85 or updating the menu again.'
+    Write-Host 'Restore beta3.1, beta3, beta2, beta, then alpha BEFORE disabling Mark85 or updating the menu again.'
 }else{
     Require-File (Join-Path $backup 'state.json')
     $saved=Get-Content -LiteralPath (Join-Path $backup 'state.json') -Raw|ConvertFrom-Json
@@ -103,7 +103,7 @@ if($Mode -eq 'Apply'){
         if((Hash $entry[0]) -ne $saved.old){Replace-Verified (Join-Path $backup $entry[1]) $entry[0] $saved.old}
     }
     Move-Item -LiteralPath $backup -Destination ($backup+'-restored-'+[guid]::NewGuid().ToString('N'))
-    Write-Host 'Beta2 menu restored and verified. Restore beta2, beta and alpha using their original ZIPs before disabling Mark85.'
+    Write-Host 'Beta3 menu restored and verified. Restore beta3, beta2, beta and alpha using their original ZIPs before disabling Mark85.'
 }
 
 

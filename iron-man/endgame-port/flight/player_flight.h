@@ -14,8 +14,12 @@ struct Vec {
 };
 inline float clamp(float v,float lo,float hi){return std::clamp(v,lo,hi);}
 constexpr float maxHeight=100.f, maxRadius=1200.f;
-constexpr unsigned takeoffChord=0x00c0; // L3 + R3, no weapon-wheel shoulder buttons
-inline bool takeoffHeld(unsigned buttons){return (buttons&takeoffChord)==takeoffChord;}
+// L3 + R3 is a native focus-mode chord, not a flight shortcut. The controller
+// may steer or boost; takeoff/landing is explicitly requested via REZ menu or key 7.
+inline bool controllerBoost(unsigned buttons){return (buttons&0x00c0)==0x0040;}
+inline bool toggleRequested(bool menuRequest,bool keyboardEdge,bool focused){
+    return menuRequest||(keyboardEdge&&focused);
+}
 // A small, verified vertical step only when a traversable rise infringes hover clearance.
 // Caller must ray-test the entire alternative path and honor range/height limits.
 inline float clearanceLift(float z,float currentFloor,float destFloor,float root,float dt,float vertical){
@@ -60,18 +64,6 @@ inline PadFrame gameInputFrame(unsigned bits,const float axes[6]){
     p.lt=clamp(axis(axes[0]),0,1);p.rt=clamp(axis(axes[1]),0,1);
     p.lx=axis(axes[2]);p.ly=axis(axes[3]);p.rx=axis(axes[4]);p.ry=axis(axes[5]);return p;
 }
-class HoldChord{
-    double since=-1;bool fired=false;
-public:
-    bool tick(bool down,bool enabled,double now){
-        if(!down){since=-1;fired=false;return false;}
-        if(!enabled||!std::isfinite(now)){since=-1;fired=true;return false;}
-        if(fired)return false;
-        if(since<0||now<since)since=now;
-        if(now-since<.25)return false;
-        fired=true;return true;
-    }
-};
 // Original procedural limb curves in anatomical/object space; carrier already supplies root tilt.
 // No clip replacement or root translation. Return bounded angles for only the visual limbs.
 struct JointAngles{float x{},y{};bool used{};};
