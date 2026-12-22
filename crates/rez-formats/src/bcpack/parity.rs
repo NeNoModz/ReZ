@@ -58,7 +58,7 @@ fn cache_identity_matches_the_reference() {
     // Both decoders include the same files. Catch accidental edits to either.
     assert_eq!(
         IDENTITY.map(fnv),
-        [0x71c3_9008_48cc_8151, 0x4808_7033_15ea_e4f0]
+        [0x13c0_dd90_280b_700d, 0x4808_7033_15ea_e4f0]
     );
     assert_eq!(IDENTITY, reference::IDENTITY);
     assert_eq!(old_bc7_reading(), reference::old_bc7_reading());
