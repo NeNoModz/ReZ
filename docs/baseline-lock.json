@@ -68,7 +68,7 @@
     "crates/rez-gpu/src/heapfeed.rs": "a93d063dde634e5a15c4d828b78632bc241a4d9393bea97f83ca71498ca0070f",
     "crates/rez-gpu/src/heapfeed/direct.rs": "7383a6b29c762f04407d200f808de23fa584ca1eb13752ef89e6dda2c1770898",
     "crates/rez-gpu/src/heaps.rs": "c646740575ca09e43567b5cdb38e3f3e2592eceed86567d93d56aa80d6becb86",
-    "crates/rez-gpu/src/host.rs": "6e83f70a61349a5fb5fd46e3b923c16c43853b4f16eaebe7e35b10ae9a0d28e7",
+    "crates/rez-gpu/src/host.rs": "3d8a06eeb77a9a0c916d52b623aff7463dc0c56cf8ebc5ca5cae84d870975463",
     "crates/rez-gpu/src/host/amd_upload.rs": "19136693fc41ecc743002161c9a8df679e1406aaa2e3b3186a364f34177cf80e",
     "crates/rez-gpu/src/host/card_compare_tests.rs": "b962ee32ec7918673e0ab83e410dd1faf4600144c60d7b82e3a36047fef19bc4",
     "crates/rez-gpu/src/host/cardwait.rs": "08aa16ef7a2c6aad8bcbc61d46a0a7abdc21dee773781fad16849289984d15de",
@@ -578,7 +578,7 @@
     "crates/rez-gpu/src/descriptor/resource_membership.rs": "5596bd1983c1f84f0a07c45699c2c7d280513e3961672414930b3e6757732c19",
     "crates/rez-gpu/src/descriptor/range_blocks.rs": "e55c9364c590cbf2035e84d4c280a42bc955a891962be0771091b122a6df5aae",
     "crates/rez-gpu/src/rt_log_cache.rs": "6ea38f5028b2e957108646a97f5d7e72f0e58a44bb1a8f4e66ce97559f58174d",
-    "crates/rez-gpu/src/pieces/free_runs.rs": "8aad60c6960e71659182dd6ed433ff2dcff124358071e7868cee78f81b17d5a3",
+    "crates/rez-gpu/src/pieces/free_runs.rs": "bb7734449942bfd39062b5167456e8bac782800682ee937d7388cc9806f204e3",
     "crates/rez-gpu/src/draw_upload_index.rs": "d246422f7baf537a2df04c32e120da932ccf7de8420e1d1468b983fdb517109c"
   },
   "reviewed_changes": {

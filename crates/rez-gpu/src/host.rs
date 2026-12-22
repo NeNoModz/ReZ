@@ -9723,12 +9723,8 @@ impl Host {
         #[cfg(not(feature = "diagnostics"))]
         let air = if crate::cpu_experiment::flight_metadata() { self.helper_fence() } else { self.latest_compute_flight() };
         #[cfg(feature = "diagnostics")]
-        let air = if crate::cpu_experiment::flight_metadata() {
-            // Membership affects only diagnostic reasons; the same latest
-            // eligible compute fence orders every helper send.
-            self.helper_fence().map(|latest| (latest, None))
-        } else {
-            self.flights(crate::queues::COMPUTE, 0, |flights, waited| {
+        let air = self
+            .flights(crate::queues::COMPUTE, 0, |flights, waited| {
                 let live: Vec<_> = flights.iter().filter(|f| f.0 > waited).collect();
                 let latest = live.last()?.0;
                 let mut named: Option<FastSet<usize>> = Some(FastSet::default());
@@ -9742,8 +9738,7 @@ impl Host {
                 }
                 Some((latest, named))
             })
-            .flatten()
-        };
+            .flatten();
         // With the relay: the order of the queue is held from here until
         // what is taken is on the queue, and the taking is numbered.
         let mut order = late().then(|| QUEUE_ORDER.lock().unwrap_or_else(|e| e.into_inner()));
@@ -11088,12 +11083,7 @@ impl Host {
         };
         // SAFETY: a plain query.
         let done = unsafe { self.fences[of].GetCompletedValue() };
-        if latest <= floor.max(done) { return false; }
-        if crate::cpu_experiment::flight_metadata() {
-            let waited = self.waited.lock().unwrap_or_else(|e| e.into_inner())[crate::queues::other(of)];
-            return latest > floor.max(done).max(waited);
-        }
-        true
+        latest > floor.max(done)
     }
 
     /// The flights of host queue `of` the card may still be running whose
@@ -11119,9 +11109,6 @@ impl Host {
         let floor = flight_window::covered(floor, done, waited);
         #[cfg(feature = "diagnostics")]
         let floor = floor.max(done);
-        // Keep the caller's title-order floor unchanged for bracketed().
-        // Already-ordered flights cannot request another effective wait.
-        let floor = if crate::cpu_experiment::flight_metadata() { floor.max(waited) } else { floor };
         if latest <= floor {
             return None;
         }

@@ -891,7 +891,6 @@ fn read_config() -> Config {
 }
 
 fn normalize_config(mut c: Config) -> Config {
-    c.experimental.retain(|key, _| EXPERIMENTAL_SWITCHES.contains(&key.as_str()));
     // Language is no longer a selectable title option. Ignore an older saved override.
     c.f10.remove("language");
     c.experimental.retain(|key, _| EXPERIMENTAL_SWITCHES.contains(&key.as_str()));
@@ -5236,6 +5235,7 @@ mod portable_package_tests {
         std::fs::write(zip.with_file_name("BogdyMenu-1.0.0-rez.3-victory.zip.sha256"), b"checked during installation").unwrap();
         assert_eq!(menus::bundled_zip(&[versions.join("v2.4.0-complete.1")]), Some(zip));
         std::fs::remove_dir_all(root).unwrap();
+    }
 }
 
 #[cfg(test)]
