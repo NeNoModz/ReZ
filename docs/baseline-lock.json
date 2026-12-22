@@ -120,7 +120,7 @@
     "crates/rez-gpu/src/pipeline/compiler_guard.rs": "455106d8bd3553e5aab82d41cc42c1144c5ef2e59efc809f235ffcde4b7bbbf6",
     "crates/rez-gpu/src/pipeline/created.rs": "72adacd64c49069d7eb55ab960c1d030e70cb72395b880a16e17a1d54073708e",
     "crates/rez-gpu/src/pipeline/host.rs": "2c4c8736afd4556d594abd726994d43be236d959708486c9ec3c0056cc33e618",
-    "crates/rez-gpu/src/pipeline/make.rs": "6a8c09154a0790f36bbce9755e83eb2b27e1b9169948cf898d37691b87633956",
+    "crates/rez-gpu/src/pipeline/make.rs": "253fe959c5b08d472c935d63cf539267c833afbe5a3fe31bf9c7a9ffa172bb85",
     "crates/rez-gpu/src/pipeline/make/prebind.rs": "f7b57c0b207f003a8d9c641f4e3ddb5df49986312db3a4d0697b44aee1f657b0",
     "crates/rez-gpu/src/pipeline/manifest.rs": "0336c7bf72825c2b8f36c1ee9791807fa74894807aec75b2507156b3c8e85091",
     "crates/rez-gpu/src/pipeline/samplers.rs": "ac5af220f8442f116065090eae247f11d4993bec5189fabcbf5af311b46f2eab",

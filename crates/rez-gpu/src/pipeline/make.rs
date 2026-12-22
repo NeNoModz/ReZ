@@ -769,7 +769,6 @@ impl Pending {
                 .is_some_and(GraphicsState::is_depth_tested_geometry)
     }
 
-    #[cfg(feature = "diagnostics")]
     fn first_request_frame(&self) -> Option<u64> {
         let frame = self.asked.load(Ordering::Relaxed);
         (frame != u64::MAX).then_some(frame)
