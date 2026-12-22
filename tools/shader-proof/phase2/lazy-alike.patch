@@ -1,0 +1,184 @@
+--- a/crates/rez-shader/src/emit/alike.rs
++++ b/crates/rez-shader/src/emit/alike.rs
+@@ -57,8 +57,8 @@
+     left_together: Vec<bool>,
+     /// Per block closed by a branch: the whole wave goes one way.
+     pub together: Vec<bool>,
+-    /// Per branch block: the blocks only reached one way from it (its region).
+-    regions: Vec<(usize, Vec<bool>)>,
++    /// Only divergent branch regions, in branch order. Uniform branches need none.
++    regions: Vec<(usize, super::lower::RegionBits)>,
+     /// Per block: every lane of the console wave that has not ended runs it together.
+     pub all: Vec<bool>,
+     /// The `v_readfirstlane` results that are the lane's own value (`find`'s `own_reads`).
+@@ -103,7 +103,7 @@
+             if self.together[*d]
+                 || !needs
+                     .iter()
+-                    .any(|&b| region.get(b).copied().unwrap_or(false))
++                    .any(|&b| region.contains(b))
+             {
+                 continue;
+             }
+@@ -123,7 +123,7 @@
+             if !self.together[*d]
+                 && wave_any(*d)
+                 && !out.contains(d)
+-                && region.iter().zip(&made).any(|(&inside, &m)| inside && m)
++                && made.iter().enumerate().any(|(b,&m)|m && region.contains(b))
+             {
+                 out.push(*d);
+             }
+@@ -259,7 +259,7 @@
+ /// from lane to lane. `None` with an indirect exit.
+ pub(super) fn find(p: &Program, st: &Structured, own_reads: &[Value]) -> Option<Alike> {
+     let n = p.blocks.len();
+-    let regions = super::lower::branch_regions(st, true)?;
++    let plan=super::lower::BranchRegionPlan::new(st,true)?;
+     let order = crate::ir::reverse_postorder(&p.blocks);
+     let mut index = vec![usize::MAX; n];
+     for (k, &b) in order.iter().enumerate() {
+@@ -313,15 +313,10 @@
+         if d == usize::MAX || d == b {
+             return Vec::new();
+         }
+-        let mut fwd = vec![false; n];
+-        let mut work = vec![d];
+-        while let Some(x) = work.pop() {
+-            if fwd[x] || x == b {
+-                continue;
+-            }
+-            fwd[x] = true;
+-            work.extend(succ(x));
+-        }
++        // Walk back first. A forward path from d to a vertex that can
++        // reach b without passing d can be chosen simple; every vertex
++        // along that path is back-marked too. Prune the forward walk to
++        // that set, preserving exactly the old intersection.
+         let mut back = vec![false; n];
+         let mut work: Vec<usize> = p.blocks[b].preds.clone();
+         while let Some(x) = work.pop() {
+@@ -333,7 +328,16 @@
+                 work.extend(p.blocks[x].preds.iter().copied());
+             }
+         }
+-        (0..n).filter(|&x| fwd[x] && back[x]).collect()
++        let mut fwd = vec![false; n];
++        let mut work = vec![d];
++        while let Some(x) = work.pop() {
++            if fwd[x] || x == b || !back[x] {
++                continue;
++            }
++            fwd[x] = true;
++            work.extend(succ(x));
++        }
++        (0..n).filter(|&x| fwd[x]).collect()
+     };
+     let joins: HashMap<usize, Vec<usize>> =
+         (0..n).filter(|&b| reached(b) && !p.blocks[b].phis.is_empty()).map(|b| (b, between(b))).collect();
+@@ -374,10 +378,17 @@
+         loops,
+         inside,
+         together: vec![true; n],
+-        regions,
++        regions: Vec::new(),
+         all: vec![true; n],
+         own: own_reads.to_vec(),
+     };
++    // All facts in this greatest fixed point can only change true -> false.
++    // Update within each sweep, and only apply newly divergent regions.
++    let branch_support: Vec<_> = st.exits.iter().map(|e| match *e {
++        LaneExit::Branch {when,..} => st.bools.support(when),
++        _ => Vec::new(),
++    }).collect();
++    let mut parted=super::lower::RegionBits::new(n);
+     loop {
+         // the branches the whole wave takes one way, and where it stands together
+         let bool_alike = |a: &Alike, b: Bool, at: usize| {
+@@ -386,24 +397,31 @@
+                 _ => false,
+             })
+         };
+-        let together: Vec<bool> = (0..n)
+-            .map(|b| match st.exits[b] {
+-                LaneExit::Branch { when, .. } => st.wide.contains(&b) || bool_alike(&a, when, b),
+-                _ => true,
+-            })
+-            .collect();
+-        a.together = together;
+-        a.left_together = a.loops.iter().map(|l| l.exits.iter().all(|&e| a.together[e])).collect();
+-        let mut all = vec![true; n];
+-        for (d, region) in &a.regions {
+-            if !a.together[*d] {
+-                for b in (0..n).filter(|&b| region[b]) {
+-                    all[b] = false;
+-                }
++        let mut changed=false;
++        let mut branches_changed=false;
++        for b in 0..n {
++            if a.together[b] && matches!(st.exits[b], LaneExit::Branch {..})
++                && !st.wide.contains(&b)
++                && !branch_support[b].iter().all(|atom| match *atom {
++                    Atom::Uniform(v) | Atom::Lane(v) => a.holds(v,b),
++                    _ => false,
++                }) {
++                    a.together[b]=false;
++                    changed=true;
++                    // Materialize once, on the first transition to divergent.
++                    let r=plan.region(b).expect("selected branch");
++                    parted.union(&r);
++                    a.regions.push((b,r));
++                    branches_changed=true;
++                }
++        }
++        if branches_changed { for (b,all) in a.all.iter_mut().enumerate(){ *all=!parted.contains(b); } }
++        for (i,l) in a.loops.iter().enumerate() {
++            if a.left_together[i] && !l.exits.iter().all(|&e|a.together[e]) {
++                a.left_together[i]=false;
++                changed=true;
+             }
+         }
+-        a.all = all;
+-        let mut struck: Vec<Value> = Vec::new();
+         for &b in &order {
+             let block = &p.blocks[b];
+             // joins: every lane arrives by the same edge, with a value alike on it
+@@ -428,7 +446,7 @@
+                     let ok = arrive
+                         && block.preds.iter().zip(&phi.args).all(|(&q, &arg)| !reached(q) || a.holds(arg, q));
+                     if !ok {
+-                        struck.push(phi.value);
++                        changed |= a.same.remove(&phi.value);
+                     }
+                 }
+             }
+@@ -447,7 +465,7 @@
+                             _ => false,
+                         };
+                         if !ok && a.same.contains(&w) {
+-                            struck.push(w);
++                            changed |= a.same.remove(&w);
+                         }
+                     }
+                     continue;
+@@ -457,17 +475,15 @@
+                     let compare = matches!(inst.fields, Fields::Valu(_)) && matches!(reg, Reg::S(_)) && is_mask(w);
+                     let ok = if compare { bits } else { numbers };
+                     if !ok && a.same.contains(&w) {
+-                        struck.push(w);
++                        changed |= a.same.remove(&w);
+                     }
+                 }
+             }
+         }
+-        if struck.is_empty() {
++        if !changed {
++            a.regions.sort_unstable_by_key(|r|r.0);
+             return Some(a);
+         }
+-        for v in struck {
+-            a.same.remove(&v);
+-        }
+     }
+ }
+ 

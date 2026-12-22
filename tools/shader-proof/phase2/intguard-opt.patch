@@ -1,0 +1,125 @@
+--- a/crates/rez-shader/src/emit/bitcode/opt.rs
++++ b/crates/rez-shader/src/emit/bitcode/opt.rs
+@@ -925,6 +925,10 @@
+             // Run after our explicit DXIL FMad pass. Driver contraction
+             // under fast-math flags is still up to the driver.
+             self.fold_scaled_integer_guards();
++            #[cfg(feature = "genesis-v")]
++            if !self.fast_fp && crate::emit::shader_opt() & crate::emit::INTGUARD_BIT != 0 {
++                self.fold_legacy_integer_cast_guards();
++            }
+             self.merge_linear_blocks();
+         }
+         if passes & LOADS != 0 {
+@@ -6325,6 +6329,47 @@
+         }
+     }
+ 
++    /// Integer conversion cannot distinguish signed zeros. Even if an
++    /// ordered equality compares a flushed subnormal equal to zero, its
++    /// product with a finite normal constant of magnitude <= 2^32 is far
++    /// below one and converts to integer zero. For all other inputs,
++    /// including NaNs and infinities, the ordered equality is false and
++    /// the conversion already receives the product.
++    ///
++    /// Rewrite only the integer cast (not other uses of the select).
++    /// Bound the scale conservatively; do not relax any float operations.
++    #[cfg(feature = "genesis-v")]
++    fn fold_legacy_integer_cast_guards(&mut self) {
++        for block in &self.blocks {
++            for &id in &block.body {
++                let Op::Cast(cast @ (Cast::FpToUi | Cast::FpToSi), V::Inst(guarded)) =
++                    self.insts[id as usize].op
++                else { continue };
++                if self.types[self.insts[id as usize].ty.0 as usize] != TypeDef::Int(32) {
++                    continue;
++                }
++                let Op::Select(V::Inst(test), zero, V::Inst(product)) =
++                    self.insts[guarded as usize].op
++                else { continue };
++                if self.f32_value(zero).map(f32::to_bits) != Some(0) {
++                    continue;
++                }
++                let Op::Cmp(pred::OEQ, lhs, rhs) = self.insts[test as usize].op
++                else { continue };
++                let x = if rhs == zero { lhs } else if lhs == zero { rhs } else { continue };
++                let Op::Bin(Bin::Mul, a, b) = self.insts[product as usize].op
++                else { continue };
++                if self.types[self.insts[product as usize].ty.0 as usize] != TypeDef::Float {
++                    continue;
++                }
++                let scale = if a == x { b } else if b == x { a } else { continue };
++                if self.float_k(scale).is_some_and(|k| k.is_normal() && k.abs() <= 4294967296.0) {
++                    self.insts[id as usize].op = Op::Cast(cast, V::Inst(product));
++                }
++            }
++        }
++    }
++
+     /// Contracts single-use, same-block `fmul` + `fadd` (and `fmul` + `fsub` with
+     /// a finite constant) into `dx.op.tertiary.f32(FMad)` ONLY for instructions
+     /// outside [`Module::strict_fp_insts`], preserving 100% bit-exact `SV_Position`
+@@ -10442,6 +10487,63 @@
+         );
+     }
+ 
++    #[cfg(feature = "genesis-v")]
++    #[test]
++    fn legacy_integer_cast_guards_only_rewrite_defined_consumers() {
++        for cast in [Cast::FpToUi, Cast::FpToSi] {
++            for reverse in [false, true] {
++                let mut s = Shader::new(false);
++                let b = s.entry;
++                let p = s.m.global("bits", s.t.i32, 3);
++                let raw = s.m.load(b, p);
++                let x = s.m.cast(b, Cast::Bitcast, raw, s.t.f32);
++                let zero = s.m.f32(0);
++                let normal = s.m.f32(255.0f32.to_bits());
++                let neg = s.m.f32((-255.0f32).to_bits());
++                let big = s.m.f32(f32::MAX.to_bits());
++                let inf = s.m.f32(f32::INFINITY.to_bits());
++                let nan = s.m.f32(f32::NAN.to_bits());
++                let sub = s.m.f32(1);
++                let neg_zero = s.m.f32(0x8000_0000);
++                let dyn_raw = s.m.load(b, p);
++                let dyn_float = s.m.cast(b, Cast::Bitcast, dyn_raw, s.t.f32);
++                let eq = if reverse { s.m.cmp(b, pred::OEQ, zero, x) } else { s.m.cmp(b, pred::OEQ, x, zero) };
++                let ne = s.m.cmp(b, pred::UNE, x, zero);
++                let other = s.m.cmp(b, pred::OEQ, dyn_float, zero);
++                let out = s.m.global("out", s.t.f32, 3);
++                let mut checks = Vec::new();
++                for (test, k, z, safe) in [
++                    (eq, normal, zero, true),
++                    (eq, neg, zero, true),
++                    (eq, big, zero, false),
++                    (eq, inf, zero, false),
++                    (eq, nan, zero, false),
++                    (eq, sub, zero, false),
++                    (eq, zero, zero, false),
++                    (eq, dyn_float, zero, false),
++                    (eq, normal, neg_zero, false),
++                    (ne, normal, zero, false),
++                    (other, normal, zero, false),
++                ] {
++                    let mul = if reverse { s.m.bin(b, Bin::Mul, k, x) } else { s.m.bin(b, Bin::Mul, x, k) };
++                    let guard = s.m.select(b, test, z, mul);
++                    let converted = s.m.cast(b, cast, guard, s.t.i32);
++                    s.m.store(b, out, guard);
++                    checks.push((converted, guard, mul, safe));
++                }
++                s.m.terminate(b, Term::Ret);
++                s.m.fold_legacy_integer_cast_guards();
++                for (convert, guard, mul, safe) in checks {
++                    let V::Inst(id) = convert else { panic!("expected cast") };
++                    let expected = if safe { mul } else { guard };
++                    assert!(matches!(s.m.insts[id as usize].op, Op::Cast(c, v) if c == cast && v == expected));
++                    let V::Inst(gid) = guard else { panic!("expected select") };
++                    assert!(matches!(s.m.insts[gid as usize].op, Op::Select(_, _, v) if v == mul));
++                }
++            }
++        }
++    }
++
+     #[test]
+     fn scaled_integer_guard_requires_the_same_conversion_and_positive_scale() {
+         for cast in [Cast::UiToFp, Cast::SiToFp] {
