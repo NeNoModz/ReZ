@@ -912,11 +912,11 @@ mod tests {
             "REZ_PIPELINE_WAIT_MS", "REZ_PIPELINE_HOLD_PRIORITY", "REZ_WORKER_STACK_MB", "REZ_LOG",
             "REZ_LOG_FILE", "REZ_CARD_TIMES", "REZ_WARM_MANIFEST", "REZ_HIDE_PIPELINE_BANNER",
             "REZ_GAME_LANGUAGE", "REZ_WEATHER_FIX", "REZ_VSYNC", "REZ_NO_TEARING", "rez_log", "PATH", "BOGDYX",
-            "REZ_SHADER_REPLACE", "VKD3D_CONFIG", "REZ_PRELOADX", "Bogdy_Pipeline_Blobs",
+            "REZ_SHADER_REPLACE", "VKD3D_CONFIG", "REZ_PRELOADX", "Rez_Pipeline_Blobs",
         ];
         let env = blob_env(vars.iter().rev().map(|k| (OsString::from(k), OsString::from("v"))));
         let names: Vec<&[u8]> = env.iter().map(|(k, _)| k.as_slice()).collect();
-        assert_eq!(names, [&b"REZ_PRELOADX"[..], b"REZ_SHADER_REPLACE", b"Bogdy_Pipeline_Blobs", b"VKD3D_CONFIG"]);
+        assert_eq!(names, [&b"REZ_PRELOADX"[..], b"REZ_SHADER_REPLACE", b"Rez_Pipeline_Blobs", b"VKD3D_CONFIG"]);
     }
 
     #[test]
