@@ -1,4 +1,4 @@
-# REZ Menu 1.0.0-rez.3
+# REZ Menu 1.0.0-rez.4
 
 F2 opens the REZ Command Center; RB + d-pad left opens it on a controller.
 Navigate with arrows and Enter, go back with Backspace, and pin favourites with Tab.
@@ -16,7 +16,9 @@ Navigate with arrows and Enter, go back with Backspace, and pin favourites with 
 | Advanced Spawning | Supported objects and entities by model name or hash |
 | Settings & Controls | Appearance, hotkeys, reset, saved preferences, diagnostics |
 
-Cyan and violet REZ theme, Made by REZ footer, REZ notification cards and logo, readable Segoe Script category titles, English interface, searchable controls and favourites. Category phrases are shaped once by Windows and cached with a bounded texture count; normal text remains available as a fallback. The pinned ViceHook runtime is unchanged.
+The REZ Aurora refresh pairs cyan and violet accents with navy and indigo surfaces across the menu, search, controls and notifications. The header groups the REZ logo and version. Page titles, breadcrumbs, selection counts and the selected control's details have dedicated space. Lists adapt to the available height, and long control hints fit their own cells. Custom theme images, colors and optional script headings are supported.
+
+Opening and closing ease into place. Page contents fade in, the focus highlight moves between rows and the scrollbar follows selection. Inputs take effect immediately. When Windows disables client-area animations, the menu snaps into place. The pinned ViceHook runtime stays the same.
 Features are inherited from upstream and need in-game validation on REZ. Native availability depends on the game build.
 
 ## Build and install
@@ -24,7 +26,7 @@ Features are inherited from upstream and need in-game validation on REZ. Native 
 On Windows with MSVC C++ and Windows SDK installed, run `./scripts/BUILD_REZ_MENU.ps1` from REZ.
 The script checks out the exact upstream revision below, applies `rez-menu.patch`, builds the plugin,
 and obtains the SHA-pinned ViceHook runtime. It fails on patch, compiler or hash errors.
-The `REZ mod menu` GitHub Actions workflow produces the same menu-only ZIP for existing installations.
+The `REZ menu refresh` GitHub Actions workflow produces the menu-only ZIP and launcher installer bundle. The two archives install the same plugin.
 
 For manual installation, close the game, extract the ZIP's `mods` folder beside `rez-engine.exe`,
 and leave `ViceHook.dll` inside `mods` (the engine loads it there).

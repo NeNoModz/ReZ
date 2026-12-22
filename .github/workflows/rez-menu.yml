@@ -46,7 +46,7 @@ jobs:
           if($LASTEXITCODE){throw 'Typography check compilation failed'}
           ./build/rez-menu/check-typography.exe
           if($LASTEXITCODE){throw 'Typography rendering check failed'}
-          $asi='build/rez-menu/source/dist/BogdyMenu-1.0.0-rez.3-victory/mods/BogdyMenu.asi'
+          $asi='build/rez-menu/source/dist/BogdyMenu-1.0.0-rez.4-victory/mods/BogdyMenu.asi'
           $text=[Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes((Resolve-Path $asi)))
           foreach($required in @('Made by REZ','R E Z   M E N U','Spotify Car Radio','Phone Setup QR')){if(!$text.Contains($required)){throw "Missing branding: $required"}}
           if($text.Contains('REZ / Bogdy & Kerosene') -or $text.Contains('B O G D Y   M E N U')){throw 'Old normal UI branding remains'}

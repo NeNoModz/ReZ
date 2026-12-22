@@ -3,7 +3,7 @@ index bd42eeb..906114c 100644
 --- a/CHANGELOG.md
 +++ b/CHANGELOG.md
 @@ -1,3 +1,11 @@
-+# REZ Menu 1.0.0-rez.3
++# REZ Menu 1.0.0-rez.4
 +
 +- Spotify Car Radio setup/status page, next/previous controls and an official phone-connection help QR for the companion real-radio plugin.
 +
@@ -12,7 +12,7 @@ index bd42eeb..906114c 100644
 +REZ footer, notification title and embedded logo; readable cursive category headings; REZ keeps its SDL controller dependency. Existing menu data names and MIT notices remain compatible.
 +
  # Bogdy Menu changelog
- 
+
  ## Bogdy Menu 1.0.0 (2026-12-14)
 diff --git a/src/addons.cpp b/src/addons.cpp
 index 4647874..973bf42 100644
@@ -26,7 +26,7 @@ index 4647874..973bf42 100644
 +    if (!a.values.save(addonDirW(a) + L"values.ini", "# REZ Menu: values this addon asked to keep (page/label = value)\n"))
          util::log("addon %s: could not write values.ini", a.info.id);
  }
- 
+
 @@ -993,7 +993,7 @@ int g_settingsId = -1, g_limitsId = -1;
  void rebuildPage(ui::Menu& m) {
      const std::vector<Addon*> list = listed();
@@ -59,12 +59,12 @@ index 876f927..dda1a6a 100644
 --- a/src/audit.cpp
 +++ b/src/audit.cpp
 @@ -79,7 +79,7 @@ bool png(const std::wstring& path) {
- 
+
  const char* const kPhotoPages[] = {"Main Menu", "Player", "Cash & Bank", "Weapons", "Vehicle", "Vehicle Modifications", "Spawner",
                                     "Vehicle Spawner", "Teleport", "World", "Visuals", "Sandbox", "Spooner", "Remote Menu", "Scenes",
 -                                   "Cinema Camera", "Bogdy Menu", "Settings", "Appearance", "NPC Inspector"};
 +                                   "Cinema Camera", "REZ Menu", "Settings", "Appearance", "NPC Inspector"};
- 
+
  void photos(double now) {
      if (g_photo >= int(std::size(kPhotoPages))) {
 diff --git a/src/autodrive.cpp b/src/autodrive.cpp
@@ -91,7 +91,7 @@ index e76d11c..9dec393 100644
 -    ini.save(util::dataDir() + L"state.ini", "# Bogdy Menu runtime state (used to recover after a hot reload)\n");
 +    ini.save(util::dataDir() + L"state.ini", "# REZ Menu runtime state (used to recover after a hot reload)\n");
  }
- 
+
  bool isGuard(const Handle& e) {
 diff --git a/src/bodyshape.cpp b/src/bodyshape.cpp
 index 3bcd48f..65df452 100644
@@ -119,7 +119,7 @@ index d33a52f..2fc23a5 100644
      g_favMenu = ui::create("Favourites", "favourites");
      g_searchMenu = ui::create("Search Results", "search");
      loadFavourites();
- 
+
      ui::get(page)
 -        .info("Bogdy Menu", "By ByBogdy. Story mode only.", [] { return std::string("v" MENU_VERSION_STRING); })
 +        .info("REZ Menu", "Made by REZ. Based on Bogdy Menu by ByBogdy and Kerosene by ACDevkit; MIT licences retained.", [] { return std::string("v" MENU_VERSION_STRING); })
@@ -154,7 +154,7 @@ index d80bbf3..93c2cff 100644
 +++ b/src/bookmarks.cpp
 @@ -16,7 +16,7 @@ constexpr size_t kUndoDepth = 10;
  std::wstring path() { return util::dataDir() + L"bookmarks.txt"; }
- 
+
  void save() {
 -    std::string out = "# Bogdy Menu bookmarks: name|x|y|z|heading (radians). Edit freely while the game is closed.\n";
 +    std::string out = "# REZ Menu bookmarks: name|x|y|z|heading (radians). Edit freely while the game is closed.\n";
@@ -207,7 +207,7 @@ index d0b38ee..e5e5409 100644
 -    ini.save(util::dataDir() + L"settings.ini", "# Bogdy Menu settings (written by the menu; safe to edit while the game is closed)\n");
 +    ini.save(util::dataDir() + L"settings.ini", "# REZ Menu settings (written by the menu; safe to edit while the game is closed)\n");
  }
- 
+
  // Why First Person shouldn't be forced right now ("" = go ahead).
 diff --git a/src/freecam.cpp b/src/freecam.cpp
 index 4e7e947..12ea889 100644
@@ -220,7 +220,7 @@ index 4e7e947..12ea889 100644
 -    ini.save(util::dataDir() + kStateFile, "# Bogdy Menu runtime state (used to recover after a hot reload)\n");
 +    ini.save(util::dataDir() + kStateFile, "# REZ Menu runtime state (used to recover after a hot reload)\n");
  }
- 
+
  float toGame(float deg) { return game::rotIsDegrees() ? deg : deg * 0.01745329252f; }
 diff --git a/src/game.cpp b/src/game.cpp
 index 197928d..f505e9d 100644
@@ -306,7 +306,7 @@ index 7260fa3..b99c96d 100644
  std::map<std::string, std::string> g_active;  // the selected language's entries; empty for English
 @@ -127,7 +120,7 @@ bool hasPercentN(const std::string& s) {
  const char* systemLanguage();
- 
+
  bool setLanguage(const std::string& requested) {
 -    std::string code = requested;  // Bogdy Menu 0.x saved auto, es or en
 +    std::string code = "en-US";  // REZ Menu 0.x saved auto, es or en
@@ -370,14 +370,14 @@ index ba1bc99..2f78eb5 100644
 +    ini.save(path(), "# REZ Menu settings (written by the menu; safe to edit while the game is closed)\n");
      settingsm::save();  // rewrites the file with its full header, keeping the keybind.* keys (it keeps keys it doesn't own)
  }
- 
+
 diff --git a/src/locations.cpp b/src/locations.cpp
 index 00b11a5..ca6349d 100644
 --- a/src/locations.cpp
 +++ b/src/locations.cpp
 @@ -85,7 +85,7 @@ void calibrate() {
  }
- 
+
  void saveFixes() {
 -    std::string out = "# Bogdy Menu: exact spots you saved with Locations > Fix Last Location (id | x | y | z)\n";
 +    std::string out = "# REZ Menu: exact spots you saved with Locations > Fix Last Location (id | x | y | z)\n";
@@ -393,9 +393,9 @@ index 5b83f02..e2294f0 100644
  #include "toast.h"
  #include "vicehook_load.h"
 +#include "rez_radio.h"
- 
+
  #include <chrono>
- 
+
 @@ -64,7 +65,7 @@ void frameEnd(double now) {
      std::string line;
      for (const Step& t : top)
@@ -494,7 +494,7 @@ index 5b83f02..e2294f0 100644
 +            .link("Credits & Engine", bogdyM, "REZ customization built on REZ Menu by ByBogdy and Kerosene. Licences and engine information.");
      };
  }
- 
+
 @@ -177,7 +180,7 @@ void uiMain() {
          ini.load(util::dataDir() + L"settings.ini");
          perf::g_on = ini.geti("perf_log", 0) != 0;
@@ -514,7 +514,7 @@ index 5b83f02..e2294f0 100644
 -        util::toast("Bogdy Menu v%s ready: %s opens the menu (pad: %s)", MENU_VERSION_STRING, key.c_str(),
 +        util::toast("REZ Menu v%s ready: %s opens the menu (pad: %s)", MENU_VERSION_STRING, key.c_str(),
                      ui::padComboName(ui::padCombo(ui::Hotkey::Menu)).c_str());
- 
+
      bool recovered = false;
 @@ -239,7 +242,7 @@ void uiMain() {
              if (ui::hotkeyPressed(ui::Hotkey::ReloadPlugins)) {
@@ -552,7 +552,7 @@ index 71eac59..89d5f05 100644
 -    ini.save(util::dataDir() + kStateFile, "# Bogdy Menu runtime state (used to recover after a hot reload)\n");
 +    ini.save(util::dataDir() + kStateFile, "# REZ Menu runtime state (used to recover after a hot reload)\n");
  }
- 
+
  float toRad(float v) { return game::rotIsDegrees() ? v * 0.01745329252f : v; }
 diff --git a/src/pads.cpp b/src/pads.cpp
 index 4976719..9debbb2 100644
@@ -574,7 +574,7 @@ index 4976719..9debbb2 100644
 -                  "reads that kind of pad itself (for a layer whose own reader is switched off in a way Bogdy Menu can't see)");
 +                  "reads that kind of pad itself (for a layer whose own reader is switched off in a way REZ Menu can't see)");
  }
- 
+
  // Script thread, every frame: the layer's input object (once a pad is there, or at once for the keyboard filter), then
 @@ -1063,7 +1063,7 @@ void giInstall() {
          if (r != 0) {
@@ -604,7 +604,7 @@ index 4976719..9debbb2 100644
      if (own != kPadBits)
          util::log("pads: %s pads the layer doesn't read are shown to it as an Xbox pad", kinds.empty() ? "PlayStation and Switch Pro" : "the other");
 @@ -1714,6 +1714,14 @@ bool ourSdl(const wchar_t* path) {
- 
+
  void sdlNoteTick() {
      if (g_sdlNoteDone) return;
 +    // REZ owns its SDL/HID path. File presence does not prove haptics are off.
@@ -665,7 +665,7 @@ index bbb2cde..032dc9b 100644
 -    return ini.save(savedLooksPath(), "# Bogdy Menu saved character looks (Model Changer > Saved Character Looks): <model key>.<look> = 1\n");
 +    return ini.save(savedLooksPath(), "# REZ Menu saved character looks (Model Changer > Saved Character Looks): <model key>.<look> = 1\n");
  }
- 
+
  void spawnInLook(const SavedLook l) {
 @@ -661,7 +661,7 @@ int buildMenu() {
              .val([] { return wearlook::model() ? util::fmt("%d", wearlook::look()) : std::string("-"); });
@@ -742,7 +742,7 @@ index 2cf1ec2..c991b2c 100644
      }
      return true;
 @@ -121,23 +121,23 @@ int charactersNow() {
- 
+
  // UI fiber, then a job: the characters, then (everything) the settings back on the UI fiber.
  void characters(bool thenSettings) {
 -    if (g_busy) return util::toast("%s", i18n::tr("Reset Bogdy Menu is already running").c_str());
@@ -1044,7 +1044,7 @@ index 2c89742..638093e 100644
 +    ini.saveSoon(util::dataDir() + kMadeFile, "# REZ Menu Sandbox: what it made (deleted after a hot reload)\n");
      g_saved.swap(all);
  }
- 
+
 @@ -2156,7 +2156,7 @@ void recoverAfterReload() {
      }
      util::Ini empty;
@@ -1066,14 +1066,14 @@ index a839c8a..1b18fb2 100644
 +    ini.save(path(), "# REZ Menu scenes (Time & Weather values; outfit = clothing item ids)\n");
      util::notify("Saved: %s", i18n::tr(name(i)).c_str());
  }
- 
+
 diff --git a/src/selftest.cpp b/src/selftest.cpp
 index 3208b55..eaf5db3 100644
 --- a/src/selftest.cpp
 +++ b/src/selftest.cpp
 @@ -164,7 +164,7 @@ void run() {
      if (okB) check("delete ped B", game::deleteEntity(b));
- 
+
      util::log("selftest: done, %d passed, %d failed", g_pass, g_fail);
 -    util::notify("Bogdy Menu self test: %d passed, %d failed (ViceHook.log)", g_pass, g_fail);
 +    util::notify("REZ Menu self test: %d passed, %d failed (ViceHook.log)", g_pass, g_fail);
@@ -1216,7 +1216,7 @@ index 9dcbb49..c993e5c 100644
 -        .link("Advanced", advancedM, "Addon settings, diagnostics, reloading the data files, unloading Bogdy Menu.")
 +        .link("Advanced", advancedM, "Addon settings, diagnostics, reloading the data files, unloading REZ Menu.")
          .link("About", about, "Version, credits and licences.");
- 
+
      // Hotkeys: press a row, then the new key (Esc: no key; Backspace cancels). Two hotkeys can't share a key.
 @@ -513,7 +513,7 @@ int buildMenu() {
                           "ViceHook's key that unloads every plugin and loads them again (Insert until you change it; kept "
@@ -1229,7 +1229,7 @@ index 9dcbb49..c993e5c 100644
                      .right([h] { clearHotkey(h); }, "Back to Insert")
 @@ -560,8 +560,8 @@ int buildMenu() {
      };
- 
+
      ui::get(diag).rebuild = [](ui::Menu& m) {
 -        m.info("Bogdy Menu", "Plugin version.", [] { return std::string("v" MENU_VERSION_STRING); })
 -            .info("Game Build", "Bogdy Menu was built and checked against " MENU_GAME_BUILD_STR ".", [] {
@@ -1249,7 +1249,7 @@ index 9dcbb49..c993e5c 100644
                  return util::fmt("%d / %d / %zu", models::accepted(models::VEHICLES), models::checked(models::VEHICLES), models::list(models::VEHICLES).size());
 @@ -593,9 +593,9 @@ int buildMenu() {
      };
- 
+
      ui::get(about)
 -        .info("Bogdy Menu", "A story-mode menu for the game, built on the ViceHook SDK.", [] { return std::string("v" MENU_VERSION_STRING); })
 +        .info("REZ Menu", "A story-mode menu for the game, built on the ViceHook SDK.", [] { return std::string("v" MENU_VERSION_STRING); })
@@ -1289,7 +1289,7 @@ index 9dcbb49..c993e5c 100644
 +        .info("Offline Only", "Story mode only. REZ Menu never touches online play.");
      return id;
  }
- 
+
 diff --git a/src/spooner.cpp b/src/spooner.cpp
 index bda110f..d618b96 100644
 --- a/src/spooner.cpp
@@ -1300,7 +1300,7 @@ index bda110f..d618b96 100644
  Fwd* g_fwd = nullptr;
 -const wchar_t kProp[] = L"Bogdy Menu.Spooner.WndProcForwarder.1";
 +const wchar_t kProp[] = L"REZ Menu.Spooner.WndProcForwarder.1";
- 
+
  // larp holds the mouse (for mouse look) by clipping the cursor to a 1x1 box at the window's centre. It lets go when the
  // window loses focus (Alt+Tab) and takes it again on the next left click in the window. Only larp and its forks (Vodka
 @@ -722,7 +722,7 @@ void saveState(bool on) {
@@ -1310,7 +1310,7 @@ index bda110f..d618b96 100644
 -    ini.saveSoon(util::dataDir() + kStateFile, "# Bogdy Menu runtime state (used to recover after a hot reload)\n");
 +    ini.saveSoon(util::dataDir() + kStateFile, "# REZ Menu runtime state (used to recover after a hot reload)\n");
  }
- 
+
  void applyCam() {
 @@ -2190,7 +2190,7 @@ void buildSpawn(ui::Menu& m) {
      m.action("Spawn Last Again", "The last model you spawned. In Spooner Mode: " + keyOf(aAgain) + ".", spawnAgain);
@@ -1320,7 +1320,7 @@ index bda110f..d618b96 100644
 +               g == 0 ? "Props from objects.txt, by category. Not every object in the game: Spawn by Model Name takes any other." :g == 1 ? "Every vehicle in REZ Menu's list." : "Every ped in REZ Menu's list.",
                 [g] { g_group = g; });
  }
- 
+
 diff --git a/src/toast.cpp b/src/toast.cpp
 index 0c81689..27fca67 100644
 --- a/src/toast.cpp
@@ -1334,35 +1334,6 @@ index 0c81689..27fca67 100644
          WIN32_FILE_ATTRIBUTE_DATA a{};
          bool ok = GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &a) && a.nFileSizeHigh == 0 && a.nFileSizeLow == size;
          if (!ok) {
-diff --git a/src/toast_layout.h b/src/toast_layout.h
-index 704ade0..f0ab7f4 100644
---- a/src/toast_layout.h
-+++ b/src/toast_layout.h
-@@ -58,8 +58,8 @@ inline std::vector<std::string> wrap(const std::string& s, float maxW, float siz
- }
- 
- // Palette, from the official logo's gold frame (2026-12-08). RGB only: rgba() adds the alpha.
--constexpr uint32_t kGold = 0xFF2D95u;
--constexpr uint32_t kGoldLight = 0xFF9CCEu;
-+constexpr uint32_t kGold = 0x59E1FFu;
-+constexpr uint32_t kGoldLight = 0xB183FFu;
- inline uint32_t rgba(uint32_t rgb, uint32_t a) { return (rgb << 8) | (a & 0xFFu); }
- 
- // Card width in window pixels (the mod and the preview place cards with it).
-@@ -128,11 +128,11 @@ inline Card card(const std::string& msg, float x, float y, float winW, float win
-     c.rects.push_back({x + textL - 9.f * u, y + padY, px, h - 2 * padY - 3.f * u, rgba(kGold, 0x40)});
- 
-     float ty = y + padY;
--    c.texts.push_back({"B O G D Y   M E N U", x + textL, ty, head, rgba(kGold, 0xFF)});
-+    c.texts.push_back({"R E Z   M E N U", x + textL, ty, head, rgba(kGold, 0xFF)});
-     ty += headH + gap;
-     for (const std::string& l : a) { c.texts.push_back({l, x + textL, ty, body, 0xF6E9F1FFu}); ty += lineA; }
-     if (!b.empty()) ty += gap * 0.7f;
--    for (const std::string& l : b) { c.texts.push_back({l, x + textL, ty, detail, 0xC39BB0FFu}); ty += lineB; }
-+    for (const std::string& l : b) { c.texts.push_back({l, x + textL, ty, detail, 0xB8B3D5FFu}); ty += lineB; }
-     return c;
- }
- 
 diff --git a/src/training_menu.cpp b/src/training_menu.cpp
 index c865f9f..ffea5a6 100644
 --- a/src/training_menu.cpp
@@ -1376,116 +1347,6 @@ index c865f9f..ffea5a6 100644
          util::notify("Training locks could not be saved.");
  }
  bool wholeNumber(const std::string &text, int &value) {
-diff --git a/src/ui.cpp b/src/ui.cpp
-index 391f98b..a05ac49 100644
---- a/src/ui.cpp
-+++ b/src/ui.cpp
-@@ -8,6 +8,7 @@
- // Translations (0.10.0): menu text translated where items are made and drawn, wide-character widths and cuts,
- // non-Latin titles in the normal font, by xuanwoa (github.com/xuanwoa, pull request #15).
- #include "menu.h"
-+#include "rez_typography.h"
- #include <cstring>
- #include <iterator>
- #include <sstream>
-@@ -38,7 +39,7 @@ uint32_t LerpColor(uint32_t a, uint32_t b, float t) {
- 
- struct Accent { const char* name; uint32_t primary, secondary; };
- const Accent kAccents[] = {
--    {"Neon Rosa Dark", 0xFF2D95FF, 0xB45CFFFF},  // Bogdy Menu default: near-black, neon pink frame and glow
-+    {"REZ Aurora", 0x59E1FFFF, 0xB183FFFF},  // REZ Menu default: near-black, neon pink frame and glow
-     {"Vice Violet", 0xA66BFFFF, 0xFF5FA8FF},
-     {"Neon Pink", 0xFF3EA5FF, 0x2EE6FFFF},
-     {"Ocean Cyan", 0x2EE6FFFF, 0xFF3EA5FF},
-@@ -50,7 +51,7 @@ const Accent kAccents[] = {
- // Everything a theme file (Bogdy Menu\themes\*.ini) can set. X(variable, default, key in the theme file).
- // The built-in themes use these defaults; a custom theme starts from them and overrides what it lists.
- #define MENU_THEME_COLORS(X) \
--    X(BannerTop, 0x2A1450FF, "banner_top") X(BannerBottom, 0x0F0A1CFF, "banner_bottom") \
-+    X(BannerTop, 0x152A40FF, "banner_top") X(BannerBottom, 0x080C18FF, "banner_bottom") \
-     X(TitleBar, 0x0A0713F5, "title_bar") X(CrumbBar, 0x140E22F0, "breadcrumb") X(Panel, 0x0E0A17E0, "panel") \
-     X(RowStripe, 0xFFFFFF07, "row_stripe") X(DescBg, 0x0A0712F0, "description") X(FooterBg, 0x07050DF5, "footer") \
-     X(Track, 0xFFFFFF16, "scrollbar") X(Text, 0xE9E4F5FF, "text") X(TextSel, 0xFFFFFFFF, "text_selected") \
-@@ -80,7 +81,7 @@ constexpr float CapCentre = 0.74f;
- }  // namespace th
- }  // namespace
- 
--const char* const kAccentNames[] = {"Neon Rosa Dark", "Vice Violet", "Neon Pink", "Ocean Cyan", "Sunset Drive", "Miami Mint", "Christmas (Limited)"};
-+const char* const kAccentNames[] = {"REZ Aurora", "Vice Violet", "Neon Pink", "Ocean Cyan", "Sunset Drive", "Miami Mint", "Christmas (Limited)"};
- const int kAccentCount = 7;
- constexpr int kNeonAccent = 0;
- const int kChristmasAccent = 6;
-@@ -857,7 +858,7 @@ Layer layer() {
-         if (nameBuf.empty()) return Layer::Victory;
-         const wchar_t* name = nameBuf.c_str();
-         // VIctory-AMD: victory-amd.exe as the launcher ships it, or bogdy*.exe from source.
--        if (_wcsnicmp(name, L"bogdy", 5) == 0 || _wcsnicmp(name, L"victory-amd", 11) == 0) return Layer::Bogdy;
-+        if (_wcsnicmp(name, L"rez", 3) == 0 || _wcsnicmp(name, L"bogdy", 5) == 0 || _wcsnicmp(name, L"victory-amd", 11) == 0) return Layer::Bogdy;
-         if (_wcsnicmp(name, L"vodka", 5) == 0) return Layer::Vodka;
-         if (_wcsnicmp(name, L"darner", 6) == 0) return Layer::Darner;
-         if (_wcsnicmp(name, L"minixs", 6) == 0) return Layer::Larp;
-@@ -1377,7 +1378,7 @@ static void overlayWatch(double now, bool open) {
-     const bool fills = wr.left <= mr.left && wr.top <= mr.top && wr.right >= mr.right && wr.bottom >= mr.bottom;
-     HWND owner = f.hwnd ? GetWindow(f.hwnd, GW_OWNER) : nullptr;
-     util::log("menu open but ViceHook's overlay isn't showing: game window %p (class %ls, %ldx%ld%s, style 0x%08lX), "
--              "overlay %s, drawn over window %p%s. Use the ViceHook.dll from the latest Bogdy Menu download (its log has "
-+              "overlay %s, drawn over window %p%s. Use the ViceHook.dll from the latest REZ Menu download (its log has "
-               "an \"overlay: ready\" line); with it, the overlay: lines above say why the menu is hidden.",
-               (void*)fg, cls, wr.right - wr.left, wr.bottom - wr.top, fills ? ", fills the screen" : "",
-               (unsigned long)GetWindowLongW(fg, GWL_STYLE), f.hwnd ? "exists" : "not created", (void*)owner,
-@@ -2446,8 +2447,8 @@ void drawMenu() {
-         drawImage(logo, SnapX(x + (w - lw) * 0.5f), SnapY(y + (th::BannerH - lh) * 0.45f), lw, lh, g_alpha);
-     } else {
-         float cx = x + w * 0.5f, cy = y + th::BannerH * 0.46f;
--        text("BOGDY MENU", cx + PX(3), cy + PY(3), 0.044f, WithA(acc2, 0xB0), 1);
--        text("BOGDY MENU", cx, cy, 0.044f, acc, 1);
-+        text("REZ MENU", cx + PX(3), cy + PY(3), 0.044f, WithA(acc2, 0xB0), 1);
-+        text("REZ MENU", cx, cy, 0.044f, acc, 1);
-     }
-     if (g_look.version) {   // green when the update check says it's the latest (or newer), red when an update is out (updates.cpp)
-         const uint32_t verCol = settings.versionState == 1 ? 0x5BE38AFF : settings.versionState == 2 ? 0xFF5468FF : WithA(th::TextDim, 0xC0);
-@@ -2457,7 +2458,7 @@ void drawMenu() {
-     }
-     // ByBogdy, bottom left opposite the version, under a soft accent glow.
-     if (g_look.site) {
--        const char* by = "by ByBogdy";
-+        const char* by = "Made by REZ";
-         const float sx = SnapX(x + PX(12)), sy = SnapY(y + th::BannerH - PY(17)), sz = th::TextFooter - 0.001f;
-         static const int kOff[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
-         text(by, sx + PX(1), sy + PY(1), sz, 0x000000B0, 0);
-@@ -2486,13 +2487,15 @@ void drawMenu() {
-         rect(x, y + PY(8), PX(3), th::TitleH - PY(16), acc2);
-     }
-     float tcy = y + th::TitleH * 0.5f;
--    int tt = g_look.pageTitles ? titleTex(m) : -1;
-+    int tt = -1; // REZ category headings use the readable script face, including older saved themes.
-     if (tt >= 0) {
-         float h = th::TitleH * 0.66f, tw = h * th::TitleAspect * (g_winH / g_winW);
-         drawImage(tt, SnapX(x + th::PadX), SnapY(tcy - h * 0.5f), tw, h, g_alpha);
-     } else {
--        std::string title = g_nav.size() == 1 ? i18n::tr("MAIN MENU") : i18n::heading(m.title);
--        if (pd::ready() && !hasNonAscii(title)) {
-+        std::string title = g_nav.size() == 1 ? "Main menu" : i18n::tr(m.title);
-+        if (rezstyle::heading(title, x + th::PadX, tcy, th::TitleH * 0.94f, w * 0.68f, g_alpha, g_winW, g_winH)) {
-+            // Drawn with the same cached title texture until the page changes.
-+        } else if (pd::ready() && !hasNonAscii(title)) {
-             float cap = th::TitleH * 0.50f;
-             const float tw = pd::width(title, cap), room = w * 0.68f;
-             if (tw > room) cap *= room / tw;
-@@ -2548,8 +2551,11 @@ void drawMenu() {
-             const std::string newTxt = pill ? i18n::tr(s_new) : std::string();
-             const float tagW = pill ? estW(newTxt, th::TextSmall) + PX(10) + PX(6) : dot ? PX(11) : 0.f;
-             const std::string shown = fit(it.label, end - lx - tagW, th::TextRow);
--            text(shown, lx, cy, th::TextRow, col, 0);
--            const float after = lx + estW(shown, th::TextRow) + PX(6);
-+            const bool scriptCategory = g_nav.size() == 1 && it.type == Type::Link;
-+            float labelWidth = estW(shown, th::TextRow);
-+            if (!scriptCategory || !rezstyle::heading(it.label, lx, cy, th::RowH * 0.94f, end - lx - tagW, g_alpha, g_winW, g_winH, &labelWidth))
-+                text(shown, lx, cy, th::TextRow, col, 0);
-+            const float after = lx + labelWidth + PX(6);
-             if (pill) badge(newTxt.c_str(), after + estW(newTxt, th::TextSmall) + PX(10), cy, newCol, sel ? th::TextSel : 0);  // white on the selection
-             else if (dot) rect(after, cy - PY(2.5f), PX(5), PY(5), newCol);
-         }
 diff --git a/src/util.cpp b/src/util.cpp
 index c990f9f..cd834b8 100644
 --- a/src/util.cpp
@@ -1497,7 +1358,7 @@ index c990f9f..cd834b8 100644
 -    logLine((std::string("[Bogdy Menu] ") + buf).c_str());
 +    logLine((std::string("[REZ Menu] ") + buf).c_str());
  }
- 
+
  void notify(const char* f, ...) {
 @@ -41,7 +41,7 @@ void notify(const char* f, ...) {
      va_start(ap, f);
@@ -1507,7 +1368,7 @@ index c990f9f..cd834b8 100644
 +    logLine((std::string("[REZ Menu] ") + buf).c_str());
      if (!ui::settings.cleanMode) toast::push(buf);
  }
- 
+
 diff --git a/src/vehcustom.cpp b/src/vehcustom.cpp
 index be476c4..836b216 100644
 --- a/src/vehcustom.cpp
@@ -1568,7 +1429,7 @@ index 4b5bb76..cb360ce 100644
 -    "# Bogdy Menu saved vehicles (Vehicle > Saved Vehicles): slot.N = name|model|key|kit|preset|dirt|slot:part,...|part,...\n"
 +    "# REZ Menu saved vehicles (Vehicle > Saved Vehicles): slot.N = name|model|key|kit|preset|dirt|slot:part,...|part,...\n"
      "# Hashes in hex. An empty slot is slot:0. count = how many slots the page shows (10 to 200).\n";
- 
+
  std::wstring path() { return util::dataDir() + L"vehicles_saved.ini"; }
 diff --git a/src/vehshop.cpp b/src/vehshop.cpp
 index b7896b0..f75ef24 100644
@@ -1624,7 +1485,7 @@ index 44bd010..45fc937 100644
 @@ -4,12 +4,12 @@
  #pragma once
  #endif
- 
+
 -#define MENU_NAME           "Bogdy Menu"
 +#define MENU_NAME           "REZ Menu"
  #define MENU_VERSION_MAJOR  1
@@ -1632,9 +1493,9 @@ index 44bd010..45fc937 100644
  #define MENU_VERSION_PATCH  0
 -#define MENU_VERSION_TAG    ""               // "alpha", "beta", "rc1", "" for a release
 -#define MENU_VERSION_STRING "1.0.0"
-+#define MENU_VERSION_TAG    "rez.3"               // "alpha", "beta", "rc1", "" for a release
-+#define MENU_VERSION_STRING "1.0.0-rez.3"
- 
++#define MENU_VERSION_TAG    "rez.4"               // "alpha", "beta", "rc1", "" for a release
++#define MENU_VERSION_STRING "1.0.0-rez.4"
+
  // The one game build every address-free native id in this plugin was checked against.
  #define MENU_GAME_BUILD     1794606036u      // Xbox Series 1.0.2.1 (game_scarlett_master.exe PE timestamp)
 diff --git a/src/visuals.cpp b/src/visuals.cpp
@@ -1648,7 +1509,7 @@ index 2ef0b16..43b4a43 100644
 -    ini.save(iniPath(), "# Bogdy Menu settings (written by the menu; safe to edit while the game is closed)\n");
 +    ini.save(iniPath(), "# REZ Menu settings (written by the menu; safe to edit while the game is closed)\n");
  }
- 
+
  // ---- scan (4 times a second) ------------------------------------------------------------------
 @@ -983,7 +983,7 @@ void mmSync(double now) {
                  if (counts[k]) t += util::fmt("%s%s %d", t.empty() ? "" : ", ", kMmKinds[k].title, counts[k]);
@@ -1666,7 +1527,7 @@ index 2ef0b16..43b4a43 100644
 -                           "Size of all of Bogdy Menu's blips (SET_BLIP_SCALE; not yet tested in game). 100% is each style's own size.",
 +                           "Size of all of REZ Menu's blips (SET_BLIP_SCALE; not yet tested in game). 100% is each style's own size.",
                             refreshed).exp();
- 
+
      const int mmM = ui::create("Game Minimap Blips");
 @@ -1279,13 +1279,13 @@ int buildMenu() {
          .integer("Max Ped Blips", &S.mmMaxPeds, 1, 40, 1, "%d", "The nearest this many peds get a blip.", sv)
@@ -1677,7 +1538,7 @@ index 2ef0b16..43b4a43 100644
                [] { return S.mm ? util::fmt("%d", int(g_mm.size())) : i18n::tr("Off"); })
 -        .action("Refresh Blips", "Takes Bogdy Menu's blips off the map; they come back on the next scan.", [] { mmClear(); });
 +        .action("Refresh Blips", "Takes REZ Menu's blips off the map; they come back on the next scan.", [] { mmClear(); });
- 
+
      const int radarOvM = ui::create("Overlay Radar");
      ui::get(radarOvM)
 -        .toggle("Show Overlay Radar", &S.radar, "Bogdy Menu's own square radar with the peds, vehicles and waypoint around you.", sv)
@@ -1692,7 +1553,7 @@ index 2ef0b16..43b4a43 100644
 -        .toggle("Overlay Radar", &S.radar, "Bogdy Menu's own square radar, drawn over the game.", sv)
 +        .toggle("Overlay Radar", &S.radar, "REZ Menu's own square radar, drawn over the game.", sv)
          .link("Overlay Radar Settings", radarOvM, "Position, size, range, rotation and what it shows.");
- 
+
      const int infoM = ui::create("Info Panel");
 @@ -1339,7 +1339,7 @@ int buildMenu() {
      ui::get(recM)
@@ -1710,7 +1571,7 @@ index 2ef0b16..43b4a43 100644
 -        .info("Clean Recording Mode", "Hides everything Bogdy Menu draws (menu closed). Switch it with its hotkey or in Creator & Freecam.",
 +        .info("Clean Recording Mode", "Hides everything REZ Menu draws (menu closed). Switch it with its hotkey or in Creator & Freecam.",
                [] { return i18n::tr(ui::settings.cleanMode ? "On" : "Off") + "  (" + ui::keyName(ui::hotkey(ui::Hotkey::CleanMode)) + ")"; });
- 
+
      const int id = ui::create("Visuals");
 @@ -1358,7 +1358,7 @@ int buildMenu() {
          .link("Vehicle ESP", vehM, "Boxes, names and distance over the vehicles you choose.")
@@ -1870,7 +1731,7 @@ index 5bb0b3d..309f83f 100644
 -    return s + util::fmt(", mission-entity flag %d, Bogdy Menu's %d", mission, ours);
 +    return s + util::fmt(", mission-entity flag %d, REZ Menu's %d", mission, ours);
  }
- 
+
  // ---- Clear Area ----
 @@ -316,7 +316,7 @@ int buildWorld(int timeM) {
      ui::get(popM).rememberAs = "world";
@@ -1896,3 +1757,680 @@ index 5bb0b3d..309f83f 100644
          .exp()
          .toggle("Peds Flee From You", &g_flee, "Every ambient ped runs from you (held every frame).")
          .exp()
+diff --git a/src/rez_menu_motion.h b/src/rez_menu_motion.h
+new file mode 100644
+index 0000000..5871421
+--- /dev/null
++++ b/src/rez_menu_motion.h
+@@ -0,0 +1,53 @@
++#pragma once
++
++#include <algorithm>
++#include <cmath>
++
++namespace rezstyle {
++
++inline float unit(float value) { return std::clamp(value, 0.f, 1.f); }
++
++inline float easeOut(float value) {
++    const float t = 1.f - unit(value);
++    return 1.f - t * t * t;
++}
++
++struct Motion {
++    float value = 0.f;
++
++    void reset(float to) {
++        value = start_ = target_ = to;
++        elapsed_ = 0.f;
++    }
++
++    void update(float to, float dt, float duration) {
++        if (duration <= 0.f) {
++            reset(to);
++            return;
++        }
++        if (to != target_) {
++            start_ = value;
++            target_ = to;
++            elapsed_ = 0.f;
++        }
++        if (value == target_ || !std::isfinite(dt) || dt <= 0.f) return;
++        elapsed_ += dt;
++        if (elapsed_ >= duration) {
++            value = target_;
++            return;
++        }
++        value = start_ + (target_ - start_) * easeOut(elapsed_ / duration);
++    }
++
++private:
++    float start_ = 0.f;
++    float target_ = 0.f;
++    float elapsed_ = 0.f;
++};
++
++inline int visibleRows(int preferred, float room, float rowHeight) {
++    if (rowHeight <= 0.f || !std::isfinite(rowHeight) || !std::isfinite(room)) return preferred;
++    return static_cast<int>(std::clamp(room / rowHeight, 1.f, static_cast<float>(preferred)));
++}
++
++}  // namespace rezstyle
+diff --git a/src/toast_layout.h b/src/toast_layout.h
+index 0651fd9..891d568 100644
+--- a/src/toast_layout.h
++++ b/src/toast_layout.h
+@@ -57,9 +57,9 @@ inline std::vector<std::string> wrap(const std::string& s, float maxW, float siz
+     return lines;
+ }
+
+-// Palette, from the official logo's gold frame (2026-12-08). RGB only: rgba() adds the alpha.
+-constexpr uint32_t kGold = 0xFF2D95u;
+-constexpr uint32_t kGoldLight = 0xFF9CCEu;
++// REZ Aurora notification colors. RGB only: rgba() adds the alpha.
++constexpr uint32_t kCyan = 0x59E1FFu;
++constexpr uint32_t kViolet = 0xB183FFu;
+ inline uint32_t rgba(uint32_t rgb, uint32_t a) { return (rgb << 8) | (a & 0xFFu); }
+
+ // Card width in window pixels (the mod and the preview place cards with it).
+@@ -93,46 +93,46 @@ inline Card card(const std::string& msg, float x, float y, float winW, float win
+         c.rects.push_back({x - g, y - g + 3.f * u, w + 2 * g, h + 2 * g, 0x00000012u});
+     }
+     const int bands = 12;
+-    for (int i = 0; i < bands; ++i) {  // onyx: a warm black, a touch lighter at the top
++    for (int i = 0; i < bands; ++i) {  // dark violet at the top and deep navy at the bottom
+         const float t = float(i) / float(bands - 1);
+-        const uint32_t r = uint32_t(20 - 15 * t), g = uint32_t(9 - 6 * t), bl = uint32_t(17 - 12 * t);
++        const uint32_t r = uint32_t(24 - 13 * t), g = uint32_t(22 - 9 * t), bl = uint32_t(48 - 22 * t);
+         const float y0 = y + h * float(i) / bands, y1 = y + h * float(i + 1) / bands;
+         c.rects.push_back({x, y0, w, y1 - y0, (r << 24) | (g << 16) | (bl << 8) | 0xF6u});
+     }
+-    // Outer gold hairline, brighter on top; an inner hairline 4 px in (the logo's double frame).
+-    c.rects.push_back({x, y, w, px, rgba(kGold, 0xD0)});
+-    c.rects.push_back({x, y + h - px, w, px, rgba(kGold, 0x80)});
+-    c.rects.push_back({x, y, px, h, rgba(kGold, 0x90)});
+-    c.rects.push_back({x + w - px, y, px, h, rgba(kGold, 0x90)});
++    // Outer cyan hairline, brighter on top; an inner hairline 4 px in (the logo's double frame).
++    c.rects.push_back({x, y, w, px, rgba(kCyan, 0xD0)});
++    c.rects.push_back({x, y + h - px, w, px, rgba(kCyan, 0x80)});
++    c.rects.push_back({x, y, px, h, rgba(kCyan, 0x90)});
++    c.rects.push_back({x + w - px, y, px, h, rgba(kCyan, 0x90)});
+     const float in = 4.f * u;
+-    c.rects.push_back({x + in, y + in, w - 2 * in, px, rgba(kGold, 0x38)});
+-    c.rects.push_back({x + in, y + h - in - px, w - 2 * in, px, rgba(kGold, 0x28)});
+-    c.rects.push_back({x + in, y + in, px, h - 2 * in, rgba(kGold, 0x30)});
+-    c.rects.push_back({x + w - in - px, y + in, px, h - 2 * in, rgba(kGold, 0x30)});
++    c.rects.push_back({x + in, y + in, w - 2 * in, px, rgba(kCyan, 0x38)});
++    c.rects.push_back({x + in, y + h - in - px, w - 2 * in, px, rgba(kCyan, 0x28)});
++    c.rects.push_back({x + in, y + in, px, h - 2 * in, rgba(kCyan, 0x30)});
++    c.rects.push_back({x + w - in - px, y + in, px, h - 2 * in, rgba(kCyan, 0x30)});
+     const float k = 14.f * u, t2 = 2.f * px;  // corner marks
+-    c.rects.push_back({x, y, k, t2, rgba(kGoldLight, 0xFF)});
+-    c.rects.push_back({x, y, t2, k, rgba(kGoldLight, 0xFF)});
+-    c.rects.push_back({x + w - k, y, k, t2, rgba(kGoldLight, 0xFF)});
+-    c.rects.push_back({x + w - t2, y, t2, k, rgba(kGoldLight, 0xFF)});
+-    c.rects.push_back({x, y + h - t2, k, t2, rgba(kGold, 0xE0)});
+-    c.rects.push_back({x, y + h - k, t2, k, rgba(kGold, 0xE0)});
+-    c.rects.push_back({x + w - k, y + h - t2, k, t2, rgba(kGold, 0xE0)});
+-    c.rects.push_back({x + w - t2, y + h - k, t2, k, rgba(kGold, 0xE0)});
+-    // Time left: a gold line on the inner frame's bottom.
++    c.rects.push_back({x, y, k, t2, rgba(kViolet, 0xFF)});
++    c.rects.push_back({x, y, t2, k, rgba(kViolet, 0xFF)});
++    c.rects.push_back({x + w - k, y, k, t2, rgba(kViolet, 0xFF)});
++    c.rects.push_back({x + w - t2, y, t2, k, rgba(kViolet, 0xFF)});
++    c.rects.push_back({x, y + h - t2, k, t2, rgba(kCyan, 0xE0)});
++    c.rects.push_back({x, y + h - k, t2, k, rgba(kCyan, 0xE0)});
++    c.rects.push_back({x + w - k, y + h - t2, k, t2, rgba(kCyan, 0xE0)});
++    c.rects.push_back({x + w - t2, y + h - k, t2, k, rgba(kCyan, 0xE0)});
++    // Time left: a cyan line on the inner frame's bottom.
+     const float lx = x + in + px, lw = (w - 2 * in - 2 * px) * std::max(0.f, std::min(1.f, left));
+-    c.rects.push_back({lx, y + h - in - 3.f * px, lw, 2.f * px, rgba(kGold, 0xE8)});
++    c.rects.push_back({lx, y + h - in - 3.f * px, lw, 2.f * px, rgba(kCyan, 0xE8)});
+
+     // The logo, centred on the text block (top-aligned when the text is tall), and a faint divider.
+     const float iy = y + padY + std::max(0.f, (std::min(textH, 2.f * iconS) - iconS) * 0.5f);
+     c.icon = {x + iconL, iy, iconS, iconS, 0xFFFFFFFFu};
+-    c.rects.push_back({x + textL - 9.f * u, y + padY, px, h - 2 * padY - 3.f * u, rgba(kGold, 0x40)});
++    c.rects.push_back({x + textL - 9.f * u, y + padY, px, h - 2 * padY - 3.f * u, rgba(kCyan, 0x40)});
+
+     float ty = y + padY;
+-    c.texts.push_back({"B O G D Y   M E N U", x + textL, ty, head, rgba(kGold, 0xFF)});
++    c.texts.push_back({"R E Z   M E N U", x + textL, ty, head, rgba(kCyan, 0xFF)});
+     ty += headH + gap;
+-    for (const std::string& l : a) { c.texts.push_back({l, x + textL, ty, body, 0xF6E9F1FFu}); ty += lineA; }
++    for (const std::string& l : a) { c.texts.push_back({l, x + textL, ty, body, 0xECEEFFFFu}); ty += lineA; }
+     if (!b.empty()) ty += gap * 0.7f;
+-    for (const std::string& l : b) { c.texts.push_back({l, x + textL, ty, detail, 0xC39BB0FFu}); ty += lineB; }
++    for (const std::string& l : b) { c.texts.push_back({l, x + textL, ty, detail, 0xB8B3D5FFu}); ty += lineB; }
+     return c;
+ }
+
+diff --git a/src/ui.cpp b/src/ui.cpp
+index 57b15ee..af65f4a 100644
+--- a/src/ui.cpp
++++ b/src/ui.cpp
+@@ -8,6 +8,8 @@
+ // Translations (0.10.0): menu text translated where items are made and drawn, wide-character widths and cuts,
+ // non-Latin titles in the normal font, by xuanwoa (github.com/xuanwoa, pull request #15).
+ #include "menu.h"
++#include "rez_typography.h"
++#include "rez_menu_motion.h"
+ #include <cstring>
+ #include <iterator>
+ #include <sstream>
+@@ -38,7 +40,7 @@ uint32_t LerpColor(uint32_t a, uint32_t b, float t) {
+
+ struct Accent { const char* name; uint32_t primary, secondary; };
+ const Accent kAccents[] = {
+-    {"Neon Rosa Dark", 0xFF2D95FF, 0xB45CFFFF},  // Bogdy Menu default: near-black, neon pink frame and glow
++    {"REZ Aurora", 0x59E1FFFF, 0xB183FFFF},  // REZ Aurora cyan and violet
+     {"Vice Violet", 0xA66BFFFF, 0xFF5FA8FF},
+     {"Neon Pink", 0xFF3EA5FF, 0x2EE6FFFF},
+     {"Ocean Cyan", 0x2EE6FFFF, 0xFF3EA5FF},
+@@ -50,18 +52,18 @@ const Accent kAccents[] = {
+ // Everything a theme file (Bogdy Menu\themes\*.ini) can set. X(variable, default, key in the theme file).
+ // The built-in themes use these defaults; a custom theme starts from them and overrides what it lists.
+ #define MENU_THEME_COLORS(X) \
+-    X(BannerTop, 0x2A1450FF, "banner_top") X(BannerBottom, 0x0F0A1CFF, "banner_bottom") \
+-    X(TitleBar, 0x0A0713F5, "title_bar") X(CrumbBar, 0x140E22F0, "breadcrumb") X(Panel, 0x0E0A17E0, "panel") \
+-    X(RowStripe, 0xFFFFFF07, "row_stripe") X(DescBg, 0x0A0712F0, "description") X(FooterBg, 0x07050DF5, "footer") \
+-    X(Track, 0xFFFFFF16, "scrollbar") X(Text, 0xE9E4F5FF, "text") X(TextSel, 0xFFFFFFFF, "text_selected") \
+-    X(TextDim, 0xA59CBDFF, "text_dim") X(TextMuted, 0x6E6585FF, "text_muted") X(Shadow, 0x000000B0, "text_shadow") \
+-    X(On, 0x3CF5BEFF, "toggle_on") X(Off, 0x857C99FF, "toggle_off") X(TrackOff, 0x2C2639FF, "toggle_track") \
+-    X(Exp, 0xFFB547FF, "badge_exp") X(NA, 0x7A7290FF, "badge_na") X(Border, 0x00000000, "border_color") \
++    X(BannerTop, 0x152A40FF, "banner_top") X(BannerBottom, 0x080C18FF, "banner_bottom") \
++    X(TitleBar, 0x151329FA, "title_bar") X(CrumbBar, 0x0D1427F8, "breadcrumb") X(Panel, 0x111327F5, "panel") \
++    X(RowStripe, 0xB183FF08, "row_stripe") X(DescBg, 0x181630F7, "description") X(FooterBg, 0x0D1022FC, "footer") \
++    X(Track, 0xB183FF28, "scrollbar") X(Text, 0xECEEFFFF, "text") X(TextSel, 0xFFFFFFFF, "text_selected") \
++    X(TextDim, 0xB8B3D5FF, "text_dim") X(TextMuted, 0xA19ABFFF, "text_muted") X(Shadow, 0x000000B0, "text_shadow") \
++    X(On, 0x59E1FFFF, "toggle_on") X(Off, 0xA19ABFFF, "toggle_off") X(TrackOff, 0x252744FF, "toggle_track") \
++    X(Exp, 0xFFB547FF, "badge_exp") X(NA, 0xA19ABFFF, "badge_na") X(Border, 0x00000000, "border_color") \
+     X(New, 0x00000000, "badge_new") /* 0: the theme's accent */ \
+     X(Sel, 0x00000000, "selection_color") X(Glow, 0x00000000, "glow_color")
+ #define MENU_THEME_SIZES(X) \
+-    X(BannerH, 0.088f, "banner_height") X(TitleH, 0.036f, "title_height") X(CrumbH, 0.024f, "breadcrumb_height") \
+-    X(RowH, 0.0335f, "row_height") X(PadX, 0.012f, "padding") X(FooterRowH, 0.021f, "footer_row_height") \
++    X(BannerH, 0.072f, "banner_height") X(TitleH, 0.041f, "title_height") X(CrumbH, 0.026f, "breadcrumb_height") \
++    X(RowH, 0.0365f, "row_height") X(PadX, 0.012f, "padding") X(FooterRowH, 0.021f, "footer_row_height") \
+     X(TextTitle, 0.022f, "text_title") X(TextRow, 0.0180f, "text_row") X(TextDesc, 0.0150f, "text_description") \
+     X(TextSmall, 0.0135f, "text_small") X(TextFooter, 0.0125f, "text_footer") X(BorderPx, 0.f, "border_width") \
+     X(GlowPx, 0.f, "glow_size")
+@@ -80,7 +82,7 @@ constexpr float CapCentre = 0.74f;
+ }  // namespace th
+ }  // namespace
+
+-const char* const kAccentNames[] = {"Neon Rosa Dark", "Vice Violet", "Neon Pink", "Ocean Cyan", "Sunset Drive", "Miami Mint", "Christmas (Limited)"};
++const char* const kAccentNames[] = {"REZ Aurora", "Vice Violet", "Neon Pink", "Ocean Cyan", "Sunset Drive", "Miami Mint", "Christmas (Limited)"};
+ const int kAccentCount = 7;
+ constexpr int kNeonAccent = 0;
+ const int kChristmasAccent = 6;
+@@ -175,12 +177,12 @@ void applyTheme() {
+         const Accent& a = kAccents[std::max(0, idx)];
+         g_acc = a.primary;
+         g_acc2 = a.secondary;
+-        if (idx <= kNeonAccent) {
+-            th::BannerTop = 0x2B0719FF, th::BannerBottom = 0x070408FF, th::TitleBar = 0x0B0509FA, th::CrumbBar = 0x14070FF5;
+-            th::Panel = 0x08050AF0, th::RowStripe = 0xFF2D9509, th::DescBg = 0x0A0509F8, th::FooterBg = 0x050306FA;
+-            th::Track = 0xFF2D9522, th::Text = 0xF3E6EEFF, th::TextDim = 0xC39BB0FF, th::TextMuted = 0x7D5A6DFF;
+-            th::On = 0xFF2D95FF, th::Off = 0x7A6772FF, th::TrackOff = 0x2A1A24FF;
+-            th::Border = 0xFF2D95E0, th::BorderPx = 0.0016f, th::Glow = 0xFF2D9566, th::GlowPx = 0.0075f;
++        th::On = g_acc;
++        th::RowStripe = WithA(g_acc2, 0x08);
++        th::Track = WithA(g_acc2, 0x28);
++        if (idx == kNeonAccent) {
++            th::Border = WithA(g_acc2, 0x50);
++            th::BorderPx = 1.f;
+         }
+         return;
+     }
+@@ -211,6 +213,7 @@ void applyTheme() {
+     }
+     parseColor(ini.get("accent"), &g_acc);
+     parseColor(ini.get("accent2"), &g_acc2);
++    th::On = g_acc;
+ #define X(v, d, k) parseColor(ini.get(k), &th::v);
+     MENU_THEME_COLORS(X)
+ #undef X
+@@ -360,11 +363,20 @@ std::deque<Menu> g_menus;  // deque: references stay valid while menus are creat
+ struct Frame { int menu; int sel; int top; };
+ std::vector<Frame> g_nav;
+ bool g_open = false, g_blockLinger = false;
+-float g_fade = 0.f, g_hl = 0.f;
+-bool g_snap = true;
++float g_fade = 0.f;
++bool g_snap = true, g_reduceMotion = false;
++rezstyle::Motion g_visibility, g_focus, g_scroll, g_page;
++int g_pageMenu = -1;
++size_t g_pageDepth = 0;
++
++int visibleRows() {
++    const float footer = settings.showHints ? th::FooterRowH * 2.f : 0.f;
++    const float room = 0.97f - settings.y - th::BannerH - th::TitleH - th::CrumbH - footer - 0.10f;
++    return rezstyle::visibleRows(th::MaxVisible, room, th::RowH);
++}
+
+ void clampScroll(Frame& f, int n) {
+-    int vis = std::min(n, th::MaxVisible);
++    int vis = std::min(n, visibleRows());
+     if (n <= 0) { f.sel = f.top = 0; return; }
+     f.sel = std::max(0, std::min(f.sel, n - 1));
+     if (f.sel < f.top) f.top = f.sel;
+@@ -664,6 +676,8 @@ void open() {
+     else refresh();
+     g_open = true;
+     reloadThemes();  // pick up theme files added while the menu was closed
++    BOOL animate = TRUE;
++    g_reduceMotion = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0) && !animate;
+     g_snap = true;
+ }
+ namespace {
+@@ -857,7 +871,7 @@ Layer layer() {
+         if (nameBuf.empty()) return Layer::Victory;
+         const wchar_t* name = nameBuf.c_str();
+         // VIctory-AMD: victory-amd.exe as the launcher ships it, or bogdy*.exe from source.
+-        if (_wcsnicmp(name, L"bogdy", 5) == 0 || _wcsnicmp(name, L"victory-amd", 11) == 0) return Layer::Bogdy;
++        if (_wcsnicmp(name, L"rez", 3) == 0 || _wcsnicmp(name, L"bogdy", 5) == 0 || _wcsnicmp(name, L"victory-amd", 11) == 0) return Layer::Bogdy;
+         if (_wcsnicmp(name, L"vodka", 5) == 0) return Layer::Vodka;
+         if (_wcsnicmp(name, L"darner", 6) == 0) return Layer::Darner;
+         if (_wcsnicmp(name, L"minixs", 6) == 0) return Layer::Larp;
+@@ -1377,7 +1391,7 @@ static void overlayWatch(double now, bool open) {
+     const bool fills = wr.left <= mr.left && wr.top <= mr.top && wr.right >= mr.right && wr.bottom >= mr.bottom;
+     HWND owner = f.hwnd ? GetWindow(f.hwnd, GW_OWNER) : nullptr;
+     util::log("menu open but ViceHook's overlay isn't showing: game window %p (class %ls, %ldx%ld%s, style 0x%08lX), "
+-              "overlay %s, drawn over window %p%s. Use the ViceHook.dll from the latest Bogdy Menu download (its log has "
++              "overlay %s, drawn over window %p%s. Use the ViceHook.dll from the latest REZ Menu download (its log has "
+               "an \"overlay: ready\" line); with it, the overlay: lines above say why the menu is hidden.",
+               (void*)fg, cls, wr.right - wr.left, wr.bottom - wr.top, fills ? ", fills the screen" : "",
+               (unsigned long)GetWindowLongW(fg, GWL_STYLE), f.hwnd ? "exists" : "not created", (void*)owner,
+@@ -1977,9 +1991,9 @@ void navigate() {
+             // One of the two: an adjustment may refresh the page, and `it` is gone after that.
+             if (g_btn[B_LEFT].fired) adjust(it, -1);
+             else if (g_btn[B_RIGHT].fired) adjust(it, +1);
+-        } else if (n > th::MaxVisible) {
++        } else if (n > visibleRows()) {
+             // Long lists: Left / Right jump a page.
+-            int page = th::MaxVisible - 1;
++            const int page = std::max(1, visibleRows() - 1);
+             if (g_btn[B_LEFT].fired) { f.sel = std::max(0, f.sel - page); g_snap = true; }
+             if (!it.onRight && g_btn[B_RIGHT].fired) { f.sel = std::min(n - 1, f.sel + page); g_snap = true; }
+             clampScroll(f, n);
+@@ -2200,7 +2214,13 @@ std::string breadcrumb(float maxW) {
+ }
+
+ void footerCell(const char* t, float x, float w, float cy, bool active) {
+-    text(t, x + w * 0.5f, cy, th::TextFooter, active ? th::TextDim : WithA(th::TextMuted, 0x70), 1);
++    if (w <= PX(16)) return;
++    const auto label = fit(t, w - PX(16), th::TextFooter);
++    const float inner = std::max(0.f, std::min(w - PX(8), estW(label, th::TextFooter) + PX(12)));
++    const float height = th::FooterRowH * 0.80f;
++    if (active && !label.empty() && height > 0.f)
++        rect(x + (w - inner) * 0.5f, cy - height * 0.5f, inner, height, WithA(accent2(), 0x14));
++    text(label, x + w * 0.5f, cy, th::TextFooter, active ? th::Text : th::TextMuted, 1);
+ }
+
+ // ---- Christmas (Limited) -------------------------------------------------------------------
+@@ -2402,13 +2422,16 @@ void drawMenu() {
+     watchTheme();
+     const uint32_t acc = accent(), acc2 = accent2();
+     const uint32_t selc = th::Sel ? th::Sel : acc;
+-    const float ease = 1.f - (1.f - g_fade) * (1.f - g_fade);
+-    g_alpha = ease;
+-    const float x = settings.x - (1.f - ease) * 0.015f, w = settings.width;
+-    float y = settings.y;
++    g_alpha = g_fade;
++    const float w = settings.width;
++    const float x = settings.x - (1.f - g_fade) * PX(18);
++    float y = settings.y + (1.f - g_fade) * PY(5);
++    const float pad = std::min(th::PadX, w * 0.1f);
++    const float pageAlpha = 0.40f + 0.60f * g_page.value;
+     Frame& f = g_nav.back();
+     Menu& m = get(f.menu);
+     const int n = int(m.items.size());
++    clampScroll(f, n);
+
+     // 1. Banner
+     const float menuTop = y;
+@@ -2438,31 +2461,32 @@ void drawMenu() {
+         for (int i = 0; i < 3; ++i)
+             rect(x, y + th::BannerH - PY(7.f + i * 6.f), w, PY(1), WithA(acc2, uint32_t(0x34 - i * 0x10)));
+     hgrad(x, y, w, PY(2), acc, acc2);
+-    int logo = settings.showLogo ? (g_look.logo >= 0 ? g_look.logo : logoTex()) : -1;
++    const int logo = settings.showLogo ? (g_look.logo >= 0 ? g_look.logo : logoTex()) : -1;
+     const float logoAspect = g_look.logo >= 0 && g_look.logoAspect > 0.f ? g_look.logoAspect : g_logoAspect;
+-    if (logo >= 0) {
+-        float lh = th::BannerH * 0.70f * g_look.logoScale, lw = lh * logoAspect * (g_winH / g_winW);
+-        if (lw > w * 0.80f) { lw = w * 0.80f; lh = lw / (logoAspect * (g_winH / g_winW)); }
+-        drawImage(logo, SnapX(x + (w - lw) * 0.5f), SnapY(y + (th::BannerH - lh) * 0.45f), lw, lh, g_alpha);
+-    } else {
+-        float cx = x + w * 0.5f, cy = y + th::BannerH * 0.46f;
+-        text("BOGDY MENU", cx + PX(3), cy + PY(3), 0.044f, WithA(acc2, 0xB0), 1);
+-        text("BOGDY MENU", cx, cy, 0.044f, acc, 1);
+-    }
+-    if (g_look.version) {   // green when the update check says it's the latest (or newer), red when an update is out (updates.cpp)
+-        const uint32_t verCol = settings.versionState == 1 ? 0x5BE38AFF : settings.versionState == 2 ? 0xFF5468FF : WithA(th::TextDim, 0xC0);
+-        if (settings.versionState) text("v" MENU_VERSION_STRING, x + w - PX(12) + PX(1), y + th::BannerH - PY(17) + PY(1),
+-                                        th::TextFooter - 0.001f, 0x00000090, 2);  // a shadow, so the colour reads on any banner
+-        text("v" MENU_VERSION_STRING, x + w - PX(12), y + th::BannerH - PY(17), th::TextFooter - 0.001f, verCol, 2);
+-    }
+-    // ByBogdy, bottom left opposite the version, under a soft accent glow.
++    float headingX = x + pad;
++    if (logo >= 0 && logoAspect > 0.f && th::BannerH > 0.f) {
++        const float aspect = logoAspect * (g_winH / g_winW);
++        const float lw = std::min(th::BannerH * 0.64f * g_look.logoScale * aspect, w * 0.24f);
++        const float lh = lw / aspect;
++        drawImage(logo, SnapX(headingX), SnapY(y + (th::BannerH - lh) * 0.5f), lw, lh, g_alpha);
++        headingX += lw + std::min(PX(12), w * 0.045f);
++    }
++    const float headingSpace = std::max(0.f, x + w - pad - headingX);
++    const float versionRoom = g_look.version ? std::min(w * 0.30f, estW("v" MENU_VERSION_STRING, th::TextFooter) + PX(12)) : 0.f;
++    const float headerRoom = std::max(0.f, headingSpace - versionRoom);
++    const float headerSize = std::min(0.029f, th::BannerH * 0.48f);
++    text(fit("REZ MENU", headerRoom, headerSize), headingX,
++         y + th::BannerH * (g_look.site ? 0.42f : 0.5f), headerSize, th::TextSel, 0);
+     if (g_look.site) {
+-        const char* by = "by ByBogdy";
+-        const float sx = SnapX(x + PX(12)), sy = SnapY(y + th::BannerH - PY(17)), sz = th::TextFooter - 0.001f;
+-        static const int kOff[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+-        text(by, sx + PX(1), sy + PY(1), sz, 0x000000B0, 0);
+-        for (const auto& o : kOff) text(by, sx + PX(float(o[0])), sy + PY(float(o[1])), sz, WithA(acc, 0x4A), 0);
+-        text(by, sx, sy, sz, WithA(LerpColor(acc, 0xFFFFFFFF, 0.35f), 0xFF), 0);
++        text(fit("Made by REZ", headerRoom, th::TextFooter), headingX,
++             y + th::BannerH * 0.70f, th::TextFooter, acc, 0);
++    }
++    if (g_look.version && versionRoom > PX(10)) {
++        const float cy = y + th::BannerH * 0.5f, chipH = std::min(th::BannerH * 0.45f, th::TextFooter * 1.8f);
++        rect(x + w - pad - versionRoom, cy - chipH * 0.5f, versionRoom, chipH, WithA(acc2, 0x30));
++        const uint32_t ver = settings.versionState == 2 ? th::Exp : th::Text;
++        text(fit("v" MENU_VERSION_STRING, versionRoom - PX(8), th::TextFooter),
++             x + w - pad - versionRoom * 0.5f, cy, th::TextFooter, ver, 1);
+     }
+     if (holiday) xmas::lights(x, y, w, th::BannerH, xt);
+     if (fancySnow) xmas::snowfall(x, y, w, th::BannerH, xt, true);
+@@ -2485,78 +2509,94 @@ void drawMenu() {
+     } else {
+         rect(x, y + PY(8), PX(3), th::TitleH - PY(16), acc2);
+     }
+-    float tcy = y + th::TitleH * 0.5f;
+-    int tt = g_look.pageTitles ? titleTex(m) : -1;
+-    if (tt >= 0) {
+-        float h = th::TitleH * 0.66f, tw = h * th::TitleAspect * (g_winH / g_winW);
+-        drawImage(tt, SnapX(x + th::PadX), SnapY(tcy - h * 0.5f), tw, h, g_alpha);
+-    } else {
+-        std::string title = g_nav.size() == 1 ? i18n::tr("MAIN MENU") : i18n::heading(m.title);
+-        if (pd::ready() && !hasNonAscii(title)) {
+-            float cap = th::TitleH * 0.50f;
+-            const float tw = pd::width(title, cap), room = w * 0.68f;
+-            if (tw > room) cap *= room / tw;
+-            pd::draw(title, x + th::PadX, tcy, cap, pd::White, 1.f, 0);
+-        } else {
+-            textShadow(fit(title, w * 0.68f, th::TextTitle), x + th::PadX, tcy, th::TextTitle, th::TextSel, 0);
+-        }
++    const float tcy = y + th::TitleH * 0.5f;
++    const float titleX = x + pad;
++    const std::string count = util::fmt("%d / %d", n > 0 ? f.sel + 1 : 0, n);
++    const float countW = std::min(w * 0.27f, estW(count, th::TextSmall) + PX(14));
++    const float titleRoom = std::max(0.f, w - pad * 2.f - countW - PX(8));
++    const std::string title = g_nav.size() == 1 ? i18n::tr("Main menu") : i18n::tr(m.title);
++    const float titleSize = std::min(th::TextTitle, th::TitleH * 0.74f);
++    if (titleRoom > PX(4) && (settings.accent < kAccentCount || !g_look.pageTitles
++        || !rezstyle::heading(title, titleX, tcy, th::TitleH * 0.92f, titleRoom, g_alpha, g_winW, g_winH))) {
++        text(fit(title, titleRoom, titleSize), titleX, tcy, titleSize, th::TextSel, 0);
++    }
++    if (countW > PX(8)) {
++        const float countH = th::TitleH * 0.62f;
++        rect(x + w - pad - countW, tcy - countH * 0.5f, countW, countH, WithA(acc2, 0x22));
++        text(fit(count, countW - PX(8), th::TextSmall), x + w - pad - countW * 0.5f,
++             tcy, th::TextSmall, th::Text, 1);
+     }
+-    text(util::fmt("%d / %d", n > 0 ? f.sel + 1 : 0, n), x + w - th::PadX, tcy, th::TextSmall, th::TextDim, 2);
+     y += th::TitleH;
+
+     // 3. Breadcrumb (+ search filter)
+     rect(x, y, w, th::CrumbH, th::CrumbBar);
+-    std::string crumb = breadcrumb(w - th::PadX * 2.f - (m.filter.empty() ? 0.f : 0.08f));
+-    text(crumb, x + th::PadX, y + th::CrumbH * 0.5f, th::TextSmall, th::TextDim, 0);
+-    if (!m.filter.empty())
+-        text("\"" + fit(m.filter, 0.07f, th::TextSmall) + "\"", x + w - th::PadX, y + th::CrumbH * 0.5f, th::TextSmall, acc2, 2);
++    const float filterW = m.filter.empty() ? 0.f : w * 0.34f;
++    const float crumbY = y + th::CrumbH * 0.5f;
++    text(breadcrumb(std::max(0.f, w - 2.f * pad - filterW)), x + pad, crumbY, th::TextSmall, th::TextDim, 0);
++    if (filterW > PX(10)) {
++        const std::string filter = i18n::tr("Search") + ": " + m.filter;
++        text(fit(filter, filterW - PX(6), th::TextSmall), x + w - pad, crumbY, th::TextSmall, acc, 2);
++    }
+     y += th::CrumbH;
+
+     // 4. Rows
+-    const int vis = std::min(n, th::MaxVisible);
++    const int vis = std::min(n, visibleRows());
+     const float listH = float(std::max(vis, 1)) * th::RowH;
+-    const bool scroll = n > th::MaxVisible;
++    const bool scroll = n > visibleRows();
+     rect(x, y, w, listH, th::Panel);
+     if (g_look.background >= 0) drawImage(g_look.background, x, y, w, listH, g_alpha * g_look.backgroundAlpha);
+     if (n == 0) {
+         text(i18n::tr(m.filter.empty() ? "(empty)" : "(no matches)"), x + w * 0.5f, y + th::RowH * 0.5f, th::TextRow, th::TextMuted, 1);
+     } else {
+-        float hy = y + g_hl * th::RowH;
+-        if (g_look.selection >= 0) drawImage(g_look.selection, x, hy, w, th::RowH, g_alpha * g_look.selectionAlpha);
+-        else hgrad(x, hy, w, th::RowH, WithA(selc, 0x58), WithA(selc, 0x1C));
+-        if (g_look.selBar) {
+-            rect(x, hy, PX(4), th::RowH, selc);
+-            rect(x + PX(4), hy, PX(2), th::RowH, WithA(acc2, 0x90));
++        const float rowGutter = std::min(PX(8), w * 0.035f);
++        const float rowInset = std::min(PY(2), th::RowH * 0.16f);
++        const float rowW = w - rowGutter * 2.f - (scroll ? std::min(PX(8), w * 0.04f) : 0.f);
++        const float rowX = x + rowGutter;
++        const float rowH = th::RowH - rowInset * 2.f;
++        const float hy = y + std::clamp(g_focus.value, 0.f, float(vis - 1)) * th::RowH + rowInset;
++        for (int i = 0; i < vis; ++i) {
++            if (((f.top + i) & 1) && g_look.stripes)
++                rect(rowX, y + float(i) * th::RowH + rowInset, rowW, rowH, th::RowStripe);
++        }
++        if (g_look.selection >= 0) drawImage(g_look.selection, rowX, hy, rowW, rowH, g_alpha * g_look.selectionAlpha);
++        else {
++            rect(rowX, hy, rowW, rowH, WithA(selc, 0x29));
++            rect(rowX, hy + rowH - PY(1), rowW, PY(1), WithA(acc2, 0x66));
+         }
+-        const float right = x + w - th::PadX - (scroll ? PX(8) : 0.f);
++        if (g_look.selBar) rect(rowX, hy, PX(3), rowH, selc);
++        const float right = rowX + rowW - pad * 0.55f;
++        const float baseAlpha = g_alpha;
++        g_alpha *= pageAlpha;
+         for (int i = 0; i < vis; ++i) {
+-            int idx = f.top + i;
++            const int idx = f.top + i;
+             const Item& it = m.items[size_t(idx)];
+-            bool sel = idx == f.sel;
+-            float rowY = y + float(i) * th::RowH, cy = rowY + th::RowH * 0.5f;
+-            if (!sel && (idx & 1) && g_look.stripes) rect(x, rowY, w, th::RowH, th::RowStripe);
+-            float lx = x + th::PadX + (sel ? PX(4) : 0.f);
+-            float end = drawValue(it, right, rowY, cy, sel);
++            const bool sel = idx == f.sel;
++            const float rowY = y + float(i) * th::RowH, cy = rowY + th::RowH * 0.5f;
++            const float lx = rowX + std::max(pad * 0.55f, PX(7));
++            const float end = drawValue(it, right, rowY, cy, sel);
+             uint32_t col = it.badge == Badge::NA ? th::TextMuted : sel ? th::TextSel : th::Text;
+             if (it.type == Type::Info && !sel) col = th::TextDim;
+-            // NEW tags: a pill after the name (the row, or the new page it opens), else a dot (something new further in).
+             const bool linkTarget = it.type == Type::Link && it.target >= 0 && it.target < int(g_menus.size());
+             const bool pill = rowIsNew(f.menu, it) || (linkTarget && pageIsNew(it.target));
+             const bool dot = !pill && linkTarget && tagsOn() && pageHasNewInside(it.target);
+             const uint32_t newCol = th::New ? th::New : acc;
+-            static const std::string s_new = "NEW";
+-            const std::string newTxt = pill ? i18n::tr(s_new) : std::string();
+-            const float tagW = pill ? estW(newTxt, th::TextSmall) + PX(10) + PX(6) : dot ? PX(11) : 0.f;
+-            const std::string shown = fit(it.label, end - lx - tagW, th::TextRow);
+-            text(shown, lx, cy, th::TextRow, col, 0);
+-            const float after = lx + estW(shown, th::TextRow) + PX(6);
+-            if (pill) badge(newTxt.c_str(), after + estW(newTxt, th::TextSmall) + PX(10), cy, newCol, sel ? th::TextSel : 0);  // white on the selection
+-            else if (dot) rect(after, cy - PY(2.5f), PX(5), PY(5), newCol);
++            const std::string newTxt = pill ? i18n::tr("NEW") : std::string();
++            const float tagW = pill ? estW(newTxt, th::TextSmall) + PX(16) : dot ? PX(11) : 0.f;
++            const float textRoom = std::max(0.f, end - lx);
++            const float labelW = tagW <= textRoom ? textRoom - tagW : textRoom;
++            const float labelSize = std::min(th::TextRow, th::RowH * 0.70f);
++            const std::string shown = fit(it.label, labelW, labelSize);
++            text(shown, lx, cy, labelSize, col, 0);
++            const float after = lx + estW(shown, labelSize) + PX(6);
++            if (pill && tagW <= textRoom)
++                badge(newTxt.c_str(), after + estW(newTxt, th::TextSmall) + PX(10), cy, newCol, sel ? th::TextSel : 0);
++            else if (dot && tagW <= textRoom) rect(after, cy - PY(2.5f), PX(5), PY(5), newCol);
+         }
+-        if (scroll) {
+-            float tx = x + w - PX(7), ty = y + PY(4), tH = listH - PY(8);
+-            float thumbH = std::max(PY(16), tH * float(vis) / float(n));
+-            float thumbY = ty + (tH - thumbH) * float(f.top) / float(n - vis);
++        g_alpha = baseAlpha;
++        if (scroll && listH > PY(8)) {
++            const float tx = x + w - PX(7), ty = y + PY(4), tH = listH - PY(8);
++            const float thumbH = std::min(tH, std::max(PY(16), tH * float(vis) / float(n)));
++            const float thumbY = ty + (tH - thumbH) * rezstyle::unit(g_scroll.value);
+             rect(tx, ty, PX(3), tH, th::Track);
+             rect(tx, thumbY, PX(3), thumbH, acc);
+             if (f.top > 0) hgrad(x, y, w, PY(2), WithA(acc2, 0), acc2);
+@@ -2573,35 +2613,42 @@ void drawMenu() {
+         desc += settings.experimental ? "  [" + i18n::tr("EXP: built on natives not yet checked in game") + "]"
+                                        : "  [" + i18n::tr("EXP: locked, see Settings") + "]";
+     if (jobs::busy()) desc = i18n::tr("Working: ") + i18n::tr(jobs::current()) + "...   " + desc;
+-    // Every line of it, never cut with "..." (0.11.0): the box grows to the text. If it would run past the bottom of the
++    // The detail panel keeps every line of its help text and grows to fit. If it would run past the bottom of the
+     // screen (under the footer), the text gets a little smaller, down to 80%, and if even that is too tall it's all shown
+     // anyway. Wrapped once per text, width and room, not every frame.
+     static std::string s_descKey;
+-    static float s_descW = -1.f, s_descRoom = -1.f, s_descSize = 0.f;
++    static float s_descW = -1.f, s_descRoom = -1.f, s_descSize = 0.f, s_descBase = -1.f, s_descHeading = -1.f;
+     static std::vector<std::string> s_lines;
+-    const float descW = w - th::PadX * 2.f - PX(6);
++    const float descW = std::max(PX(1), w - pad * 2.f - PX(8));
++    const float detailHeadingH = std::max(PY(12), th::TextSmall * 1.5f);
+     const float footerH = settings.showHints ? th::FooterRowH * 2.f + PY(4) : 0.f;
+     const float room = 1.f - PY(6) - footerH - y;
+-    if (desc != s_descKey || descW != s_descW || std::fabs(room - s_descRoom) > 0.002f) {
++    if (desc != s_descKey || descW != s_descW || th::TextDesc != s_descBase || detailHeadingH != s_descHeading
++        || std::fabs(room - s_descRoom) > 0.002f) {
+         for (const float k : {1.f, 0.93f, 0.87f, 0.8f}) {
+             s_descSize = th::TextDesc * k;
+             s_lines = wrap(desc, descW, s_descSize, size_t(-1));
+-            if (PY(12) + s_descSize * 1.38f * float(std::max<size_t>(s_lines.size(), 1)) <= room) break;
++            if (detailHeadingH + PY(12) + s_descSize * 1.38f * float(std::max<size_t>(s_lines.size(), 1)) <= room) break;
+         }
+         s_descKey = desc;
+         s_descW = descW;
+         s_descRoom = room;
++        s_descBase = th::TextDesc;
++        s_descHeading = detailHeadingH;
+     }
+     const std::vector<std::string>& lines = s_lines;
+     const float descSize = s_descSize;
+     float lineH = descSize * 1.38f;
+-    float descH = PY(12) + lineH * float(std::max<size_t>(lines.size(), 1));
++    float descH = detailHeadingH + PY(12) + lineH * float(std::max<size_t>(lines.size(), 1));
+     rect(x, y, w, descH, th::DescBg);
+     if (g_look.description >= 0) drawImage(g_look.description, x, y, w, descH, g_alpha);
+-    hgrad(x, y, w, PY(1), WithA(acc, 0xA0), WithA(acc2, 0x40));
+-    rect(x, y + PY(6), PX(2), descH - PY(12), acc2);
++    rect(x, y, w, PY(1), WithA(acc2, 0x55));
++    const float detailX = x + pad + PX(4);
++    rect(x + pad, y + PY(6), PX(2), descH - PY(12), acc2);
++    text(fit(cur ? cur->label : i18n::tr("Details"), descW, th::TextSmall),
++         detailX, y + PY(6) + detailHeadingH * 0.5f, th::TextSmall, acc, 0);
+     for (size_t i = 0; i < lines.size(); ++i)
+-        text(lines[i], x + th::PadX + PX(4), y + PY(6) + lineH * (float(i) + 0.5f), descSize, th::TextDim, 0);
++        text(lines[i], detailX, y + PY(6) + detailHeadingH + lineH * (float(i) + 0.5f), descSize, th::TextDim, 0);
+     y += descH;
+
+     // 6. Footer
+@@ -2610,7 +2657,7 @@ void drawMenu() {
+         const bool pickLink = g_pick && cur && cur->type == Type::Link;  // Key Bindings: Right binds the page
+         const bool alternate = cur && (bool(cur->onRight) || pickLink);
+         const std::string rightHint = pickLink ? std::string("Bind This Page") : cur ? cur->rightHint : std::string();
+-        bool page = !adj && !alternate && n > th::MaxVisible;
++        bool page = !adj && !alternate && n > visibleRows();
+         float fh = th::FooterRowH;
+         rect(x, y, w, fh * 2.f + PY(4), th::FooterBg);
+         if (g_look.footer >= 0) drawImage(g_look.footer, x, y, w, fh * 2.f + PY(4), g_alpha);
+@@ -2653,7 +2700,7 @@ void drawMenu() {
+     s_lastH = y - menuTop;
+     if (th::BorderPx > 0.f && (th::Border & 0xFF)) {  // frame around the whole menu
+         const float bx = PX(th::BorderPx), by = PY(th::BorderPx), h = y - menuTop;
+-        const uint32_t bc = WithA(th::Border, uint32_t(float(th::Border & 0xFF) * g_alpha));
++        const uint32_t bc = th::Border;
+         rect(x - bx, menuTop - by, w + bx * 2.f, by, bc);
+         rect(x - bx, y, w + bx * 2.f, by, bc);
+         rect(x - bx, menuTop, bx, h, bc);
+@@ -2662,14 +2709,16 @@ void drawMenu() {
+
+     // 7. Text entry box over the list
+     if (g_text.active) {
+-        float bw = w - PX(24), bh = PY(84), bx = x + PX(12), by = settings.y + th::BannerH + th::TitleH + PY(40);
++        const float inset = std::min(PX(12), w * 0.1f);
++        const float bw = w - inset * 2.f, bh = PY(84), bx = x + inset;
++        const float by = std::min(menuTop + th::BannerH + th::TitleH + PY(40), 1.f - bh - PY(6));
+         rect(bx - PX(2), by - PY(2), bw + PX(4), bh + PY(4), acc);
+-        rect(bx, by, bw, bh, 0x0B0814FA);
+-        text(g_text.prompt, bx + PX(12), by + PY(18), th::TextSmall, th::TextDim, 0);
+-        rect(bx + PX(12), by + PY(32), bw - PX(24), PY(28), 0x1A1428FF);
++        rect(bx, by, bw, bh, WithA(th::Panel, 0xFF));
++        text(fit(g_text.prompt, bw - PX(24), th::TextSmall), bx + PX(12), by + PY(18), th::TextSmall, th::TextDim, 0);
++        rect(bx + PX(12), by + PY(32), bw - PX(24), PY(28), WithA(th::TitleBar, 0xFF));
+         bool caret = std::fmod(util::now(), 1.0) < 0.55;
+         text(fit(g_text.value, bw - PX(48), th::TextRow) + (caret ? "|" : " "), bx + PX(20), by + PY(46), th::TextRow, th::TextSel, 0);
+-        text(i18n::tr("Type or Ctrl+V to paste, Enter to save, Esc to cancel"), bx + bw - PX(12), by + PY(74), th::TextFooter, th::TextMuted, 2);
++        text(fit(i18n::tr("Type or Ctrl+V to paste, Enter to save, Esc to cancel"), bw - PX(24), th::TextFooter), bx + bw - PX(12), by + PY(74), th::TextFooter, th::TextMuted, 2);
+     }
+     g_alpha = 1.f;
+ }
+@@ -2728,6 +2777,7 @@ void tick(double now, float dt) {
+         if (g_open) close();
+         g_blockLinger = false;
+         g_text.active = false;
++        g_visibility.reset(0.f);
+         g_fade = 0.f;
+         bogdy::holdInput(false);
+         return;
+@@ -2757,16 +2807,35 @@ void tick(double now, float dt) {
+     // VIctory-AMD reads pads on its own paths too: ask it to hold the menu's buttons.
+     bogdy::holdInput(g_open || g_text.active || (g_blockLinger && anyMenuKeyHeld()));
+
+-    // Animation
+-    float target = g_open ? 1.f : 0.f, step = dt / 0.14f;
+-    g_fade = g_fade < target ? std::min(target, g_fade + step) : std::max(target, g_fade - step);
+-    if (!g_nav.empty()) {
++    // Advance only visual state. Selection, navigation and callbacks remain immediate.
++    const float elapsed = std::clamp(dt, 0.f, 0.05f);
++    const float openTo = g_open ? 1.f : 0.f;
++    const float visibilityTime = g_open ? 0.18f : 0.14f;
++    g_visibility.update(openTo, elapsed, g_reduceMotion ? 0.f : visibilityTime);
++    g_fade = g_visibility.value;
++    if (!g_nav.empty() && (g_open || g_fade > 0.001f)) {
++        ensureTheme();
+         Frame& f = g_nav.back();
+-        clampScroll(f, int(get(f.menu).items.size()));
+-        float hlT = float(f.sel - f.top);
+-        if (g_snap) { g_hl = hlT; g_snap = false; }
+-        else g_hl += (hlT - g_hl) * (1.f - std::exp(-dt * 24.f));
+-        if (std::fabs(hlT - g_hl) < 0.002f) g_hl = hlT;
++        const int count = int(get(f.menu).items.size());
++        clampScroll(f, count);
++        const bool pageChanged = f.menu != g_pageMenu || g_nav.size() != g_pageDepth;
++        if (pageChanged) {
++            g_pageMenu = f.menu;
++            g_pageDepth = g_nav.size();
++            g_page.reset(0.f);
++        }
++        g_page.update(1.f, elapsed, g_reduceMotion ? 0.f : 0.16f);
++        const float focus = float(f.sel - f.top);
++        const int scrollRange = count - visibleRows();
++        const float scroll = scrollRange > 0 ? float(f.top) / float(scrollRange) : 0.f;
++        if (g_snap || pageChanged || g_reduceMotion) {
++            g_focus.reset(focus);
++            g_scroll.reset(scroll);
++            g_snap = false;
++        } else {
++            g_focus.update(focus, elapsed, 0.12f);
++            g_scroll.update(scroll, elapsed, 0.14f);
++        }
+     }
+     static double nextMetrics = 0;
+     if (now >= nextMetrics) { updateWindowMetrics(); nextMetrics = now + 0.5; }

@@ -74,7 +74,7 @@ try {
     & cmd.exe /d /c 'release-bogdy.bat < nul'
     if ($LASTEXITCODE) { throw 'REZ Menu build failed' }
 } finally { Pop-Location }
-$zipName = 'BogdyMenu-1.0.0-rez.3-victory.zip'
+$zipName = 'BogdyMenu-1.0.0-rez.4-victory.zip'
 $zip = Join-Path $source "dist\$zipName"
 if (!(Test-Path $zip)) { throw "Menu ZIP missing: $zip" }
 # Only the archive is bundled in engine packages. The launcher installs the plugin when enabled.
@@ -82,9 +82,9 @@ $bundle = Join-Path $OutDirectory 'bundle\mods'
 New-Item -ItemType Directory -Force $bundle | Out-Null
 Copy-Item -LiteralPath $zip, "$zip.sha256" -Destination $bundle
 # A separate, ready-to-extract ZIP supports existing REZ installations.
-Copy-Item -LiteralPath $zip -Destination (Join-Path $OutDirectory 'ReZ-Menu-1.0.0-rez.3.zip')
+Copy-Item -LiteralPath $zip -Destination (Join-Path $OutDirectory 'ReZ-Menu-1.0.0-rez.4.zip')
 $sha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-"$sha  ReZ-Menu-1.0.0-rez.3.zip" | Set-Content (Join-Path $OutDirectory 'ReZ-Menu-1.0.0-rez.3.zip.sha256') -Encoding ascii
+"$sha  ReZ-Menu-1.0.0-rez.4.zip" | Set-Content (Join-Path $OutDirectory 'ReZ-Menu-1.0.0-rez.4.zip.sha256') -Encoding ascii
 Write-Output "MENU_BUNDLE=$(Split-Path -Parent $bundle)"
 $launcherZip=Join-Path $OutDirectory 'REZ-Menu-Launcher-Install.zip'
 Compress-Archive -LiteralPath $bundle -DestinationPath $launcherZip
