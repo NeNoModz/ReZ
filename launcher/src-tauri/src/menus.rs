@@ -109,6 +109,7 @@ pub struct MenuState {
     pub licence: &'static str,
     /// Version of a zip a game version brought (empty: none): ready to install, offline too.
     pub bundled: String,
+    pub update_available: bool,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -191,7 +192,7 @@ fn state_in(store: &Path) -> State {
         .map(|s| {
             let r = m.installed.get(s.id).cloned().unwrap_or_default();
             let installed = installed_in(&menu_dir(store, s), s) && m.installed.contains_key(s.id);
-            MenuState { id: s.id, name: s.name, installed, tag: r.tag, sha256: r.sha256, menu_key: s.menu_key, licence: s.licence, bundled: String::new() }
+            MenuState { id: s.id, name: s.name, installed, tag: r.tag, sha256: r.sha256, menu_key: s.menu_key, licence: s.licence, bundled: String::new(), update_available: false }
         })
         .collect::<Vec<_>>();
     // A choice whose menu is gone counts as off.
@@ -318,7 +319,17 @@ fn ver_nums(v: &str) -> Vec<u64> {
 }
 
 fn newer(a: &str, b: &str) -> bool {
-    ver_nums(a) > ver_nums(b)
+    menu_version(a) > menu_version(b)
+}
+
+/// REZ patch releases extend the bundled upstream version. Treat `-rez.3` as
+/// revision 3 of that version, above the unpatched bundle (revision 0). Keep the
+/// numeric core first, so a REZ revision never outranks a newer upstream version.
+fn menu_version(v: &str) -> (Vec<u64>, u64) {
+    let revision = v.split_once("-rez.")
+        .and_then(|(_, r)| r.split('+').next()?.parse::<u64>().ok())
+        .unwrap_or(0);
+    (ver_nums(v), revision)
 }
 
 /// The version in a menu zip's file name (`BogdyMenu-0.1.0-victory.zip` -> `0.1.0`).
@@ -336,7 +347,7 @@ fn sidecar(zip: &Path) -> PathBuf {
 /// `.sha256` beside it. The newest one of all the installed versions.
 pub fn bundled_zip(version_dirs: &[PathBuf]) -> Option<PathBuf> {
     let s = &REZ;
-    let mut best: Option<(Vec<u64>, PathBuf)> = None;
+    let mut best: Option<((Vec<u64>, u64), PathBuf)> = None;
     for dir in version_dirs {
         let Ok(rd) = std::fs::read_dir(dir.join("mods")) else { continue };
         for e in rd.flatten() {
@@ -345,7 +356,7 @@ pub fn bundled_zip(version_dirs: &[PathBuf]) -> Option<PathBuf> {
             if !(name.starts_with(s.asset_prefix) && name.ends_with(s.asset_suffix) && p.is_file() && sidecar(&p).is_file()) {
                 continue;
             }
-            let v = ver_nums(&zip_version(&name, s));
+            let v = menu_version(&zip_version(&name, s));
             if best.as_ref().is_none_or(|(b, _)| v >= *b) {
                 best = Some((v, p));
             }
@@ -359,6 +370,7 @@ fn with_bundled(mut st: State, bundled: Option<&Path>) -> State {
     if let Some(zip) = bundled {
         let v = zip_version(&zip.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), &REZ);
         if let Some(m) = st.menus.iter_mut().find(|m| m.id == REZ.id) {
+            m.update_available = m.installed && newer(&v, &m.tag);
             m.bundled = v;
         }
     }
@@ -817,6 +829,85 @@ mod tests {
         for dir in [store, a, b] {
             let _ = std::fs::remove_dir_all(dir);
         }
+    }
+
+    #[test]
+    fn should_install_rez_revisions_and_keep_them_across_starts() {
+        let store = scratch("rez-revisions");
+        let (base, base_zip) = version_with_zip("rez-base", "1.0.0", Some("good"));
+        let (first, first_zip) = version_with_zip("rez-first", "1.0.0-rez.1", Some("good"));
+        let (third, third_zip) = version_with_zip("rez-third", "1.0.0-rez.3", Some("good"));
+        install_core(&store, &REZ, Some(&base_zip)).unwrap();
+        install_core(&store, &REZ, Some(&first_zip)).unwrap();
+        assert_eq!(read_menus(&store).installed[REZ.id].tag, "v1.0.0-rez.1");
+        install_core(&store, &REZ, Some(&third_zip)).unwrap();
+        assert_eq!(read_menus(&store).installed[REZ.id].tag, "v1.0.0-rez.3");
+        for old in [&base_zip, &first_zip] {
+            install_core(&store, &REZ, Some(old)).unwrap();
+        }
+        assert_eq!(read_menus(&store).installed[REZ.id].tag, "v1.0.0-rez.3");
+        let expected = b"asi1.0.0-rez.3";
+        sync_into(&store, &base).unwrap();
+        assert_eq!(std::fs::read(base.join("mods/BogdyMenu.asi")).unwrap(), expected);
+        // The same patched binary is copied from the cache on the next launch.
+        std::fs::write(base.join("mods/BogdyMenu.asi"), b"old").unwrap();
+        sync_into(&store, &base).unwrap();
+        assert_eq!(std::fs::read(base.join("mods/BogdyMenu.asi")).unwrap(), expected);
+        for dirs in [vec![third.clone(), first.clone(), base.clone()], vec![base.clone(), first.clone(), third.clone()]] {
+            assert_eq!(bundled_zip(&dirs), Some(third_zip.clone()));
+        }
+        for dir in [store, base, first, third] { let _ = std::fs::remove_dir_all(dir); }
+    }
+
+    #[test]
+    #[ignore = "requires the real REZ Menu package downloaded by the repair workflow"]
+    fn should_upgrade_to_the_packaged_rez4_menu() {
+        let root = PathBuf::from(std::env::var_os("REZ_MENU_TEST_PACKAGE").expect("path to extracted launcher bundle"));
+        let store = scratch("rez4-real-store");
+        let version = scratch("rez4-real-version").join("v2.4.0-complete.1");
+        let mods = version.join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        let name = "BogdyMenu-1.0.0-rez.4-victory.zip";
+        for file in [name.into(), format!("{name}.sha256")] {
+            std::fs::copy(root.join("mods").join(&file), mods.join(&file)).unwrap();
+        }
+        let (previous, zip) = version_with_zip("rez4-previous", "1.0.0-rez.3", Some("good"));
+        install_core(&store, &REZ, Some(&zip)).unwrap();
+        let cache_data = menu_dir(&store, &REZ).join("BogdyMenu");
+        std::fs::create_dir_all(&cache_data).unwrap();
+        std::fs::write(cache_data.join("settings.ini"), b"[menu]\naccent=2\n").unwrap();
+
+        let latest = bundled_zip(&[version.clone(), previous.clone()]).unwrap();
+        assert_eq!(latest, mods.join(name));
+        let before = with_bundled(state_in(&store), Some(&latest));
+        let row = |s: State| s.menus.into_iter().find(|m| m.id == REZ.id).unwrap();
+        assert!(row(before).update_available);
+        let after = install_core(&store, &REZ, Some(&latest)).unwrap();
+        let installed = row(with_bundled(after, Some(&latest)));
+        assert_eq!(installed.tag, "v1.0.0-rez.4");
+        assert!(!installed.update_available);
+        let expected = std::fs::read(menu_dir(&store, &REZ).join("BogdyMenu.asi")).unwrap();
+        assert!(expected.starts_with(b"MZ"));
+        assert!(expected.windows(b"1.0.0-rez.4".len()).any(|w| w == b"1.0.0-rez.4"));
+
+        sync_into(&store, &version).unwrap();
+        assert_eq!(std::fs::read(mods.join("BogdyMenu/settings.ini")).unwrap(), b"[menu]\naccent=2\n");
+        std::fs::write(mods.join("BogdyMenu.asi"), b"old").unwrap();
+        sync_into(&store, &version).unwrap();
+        assert_eq!(std::fs::read(mods.join("BogdyMenu.asi")).unwrap(), expected);
+        let _ = std::fs::remove_dir_all(version.parent().unwrap());
+        for dir in [store, previous] { let _ = std::fs::remove_dir_all(dir); }
+    }
+
+    #[test]
+    fn should_order_rez_revisions_numerically_within_the_upstream_version() {
+        assert!(newer("1.0.0-rez.1", "v1.0.0"));
+        assert!(newer("v1.0.0-rez.10", "1.0.0-rez.9"));
+        assert!(!newer("1.0.0-rez.2", "v1.0.0-rez.3"));
+        assert!(!newer("1.0.0-rez.3", "v1.0.0-rez.3"));
+        assert!(newer("1.0.1", "1.0.0-rez.999"));
+        assert!(newer("1.0.0-rez.4+build", "1.0.0-rez.3"));
+        assert!(!newer("1.0.0-rez.invalid", "1.0.0-rez.3"));
     }
 
     #[test]

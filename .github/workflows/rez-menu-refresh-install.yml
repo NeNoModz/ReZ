@@ -1,0 +1,78 @@
+name: REZ menu refresh launcher repair
+on:
+  push:
+    branches: ['feat/rez-menu-refresh']
+    paths: ['launcher/**', 'mod-menu/REZ4_INSTALL.txt', '.github/workflows/rez-menu-refresh-install.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  launcher:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - name: Clone exact repair revision
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          git clone --no-checkout https://github.com/NeNoModz/ReZ .
+          git checkout --detach $env:GITHUB_SHA
+      - uses: actions/download-artifact@v4
+        with:
+          name: ReZ-Menu-1.0.0-rez.4
+          run-id: 50957958428
+          github-token: ${{ github.token }}
+          path: menu-inputs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Verify the old launcher can be upgraded to the packaged menu
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $menu = 'menu-inputs/ReZ-Menu-1.0.0-rez.4.zip'
+          $expected = 'c9da105024a60afaf4eb207997d4d3d5a20bdb1de0ef531f5d1e87b51c42215a'
+          if ((Get-FileHash $menu).Hash.ToLowerInvariant() -ne $expected) { throw 'Menu hash mismatch' }
+          Expand-Archive menu-inputs/REZ-Menu-Launcher-Install.zip menu-bundle
+          $bundle = 'menu-bundle/mods/BogdyMenu-1.0.0-rez.4-victory.zip'
+          if ((Get-FileHash $bundle).Hash.ToLowerInvariant() -ne $expected) { throw 'Inner menu hash mismatch' }
+          $env:REZ_MENU_TEST_PACKAGE = (Resolve-Path menu-bundle).Path
+          cargo test --locked --manifest-path launcher/src-tauri/Cargo.toml --lib
+          cargo test --locked --manifest-path launcher/src-tauri/Cargo.toml --lib menus::tests::should_upgrade_to_the_packaged_rez4_menu -- --ignored --exact
+          node --check launcher/ui/app.js
+      - name: Build the launcher and package the repair together with rez.4
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm ci --prefix launcher
+          Push-Location launcher
+          try {
+            npm run build
+          } finally {
+            Pop-Location
+          }
+          New-Item -ItemType Directory -Force repair | Out-Null
+          Copy-Item launcher/src-tauri/target/release/rez-launcher.exe repair/ReZ-Launcher.exe
+          Copy-Item menu-inputs/REZ-Menu-Launcher-Install.zip repair/
+          Copy-Item mod-menu/REZ4_INSTALL.txt repair/READ_ME_FIRST.txt
+          Get-ChildItem repair -File | ForEach-Object {
+            "$((Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant())  $($_.Name)"
+          } | Set-Content repair/SHA256SUMS.txt -Encoding ascii
+          Compress-Archive -Path repair/* -DestinationPath REZ-Menu-rez.4-Launcher-Repair.zip
+          $sha = (Get-FileHash REZ-Menu-rez.4-Launcher-Repair.zip).Hash.ToLowerInvariant()
+          "$sha  REZ-Menu-rez.4-Launcher-Repair.zip" | Set-Content REZ-Menu-rez.4-Launcher-Repair.zip.sha256 -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REZ-Menu-rez.4-Launcher-Repair
+          path: |
+            REZ-Menu-rez.4-Launcher-Repair.zip
+            REZ-Menu-rez.4-Launcher-Repair.zip.sha256
+          if-no-files-found: error
+          retention-days: 30

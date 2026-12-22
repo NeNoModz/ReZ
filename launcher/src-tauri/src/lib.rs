@@ -247,7 +247,18 @@ fn local_app_data() -> Result<PathBuf, String> {
 fn launcher_dir() -> Result<PathBuf, String> {
     Ok(local_app_data()?.join("ReZ").join("launcher"))
 }
+fn portable_versions(exe: &Path) -> Option<PathBuf> {
+    let root = exe.parent()?;
+    let versions = root.join("versions");
+    let engine_beside_launcher = std::fs::read_dir(&versions).ok().is_some_and(|dirs| {
+        dirs.flatten().any(|d| d.path().join("rez-engine.exe").is_file())
+    });
+    (root.join("REZ-PORTABLE.txt").is_file() || engine_beside_launcher).then_some(versions)
+}
 fn versions_dir() -> Result<PathBuf, String> {
+    if let Some(dir) = std::env::current_exe().ok().as_deref().and_then(portable_versions) {
+        return Ok(dir);
+    }
     Ok(launcher_dir()?.join("versions"))
 }
 fn settings_file() -> Result<PathBuf, String> {
@@ -5172,5 +5183,38 @@ mod f10_start_tests {
         let switches = env(&off, V24_START);
         let switches = value(&switches, "REZ_LAUNCHER_SWITCHES").unwrap();
         assert!(switches.contains("HDR=0") && !switches.contains("HDR=1"), "{switches}");
+    }
+}
+
+#[cfg(test)]
+mod portable_package_tests {
+    use super::*;
+    #[test]
+    fn portable_marker_selects_exact_bundled_versions_directory() {
+        let root = std::env::temp_dir().join(format!("rez-portable-test-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let exe = root.join("ReZ-Launcher.exe");
+        assert!(portable_versions(&exe).is_none());
+        std::fs::write(root.join("REZ-PORTABLE.txt"), "v2.4.0-complete.1").unwrap();
+        assert_eq!(portable_versions(&exe), Some(root.join("versions")));
+        assert!(valid_tag("v2.4.0-complete.1"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn real_sibling_engine_selects_portable_versions_without_a_marker() {
+        let root = std::env::temp_dir().join(format!("rez-portable-engine-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let version = root.join("versions/v2.4.0-complete.1");
+        std::fs::create_dir_all(version.join("mods")).unwrap();
+        let exe = root.join("ReZ-Launcher.exe");
+        assert!(portable_versions(&exe).is_none(), "an empty folder is not an engine");
+        std::fs::write(version.join("rez-engine.exe"), b"engine").unwrap();
+        let versions = portable_versions(&exe).expect("discover the actual sibling engine");
+        let zip = version.join("mods/BogdyMenu-1.0.0-rez.3-victory.zip");
+        std::fs::write(&zip, b"reference zip").unwrap();
+        std::fs::write(zip.with_file_name("BogdyMenu-1.0.0-rez.3-victory.zip.sha256"), b"checked during installation").unwrap();
+        assert_eq!(menus::bundled_zip(&[versions.join("v2.4.0-complete.1")]), Some(zip));
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

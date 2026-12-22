@@ -1558,6 +1558,7 @@ Object.assign(STRINGS.en, {
   'mods.on': 'In the game: {name}, opens with {key}.', 'mods.offnow': 'Off: the game starts without a mod menu.',
   'mods.local': 'Local test: ReZ Menu installs from the zip in REZ_REZ_MENU_ZIP.',
   'mods.ready': 'Ready to install: {ver} came with your game version (works offline).',
+  'mods.update_available': 'Update available: {ver}.',
   'mods.working': 'Downloading and checking…', 'mods.done': '{name} installed, checked and chosen.',
   'mods.needinstall': 'Install {name} first.',
   'mods.bogdy.by': 'by ReZ (MIT)',
@@ -1575,7 +1576,9 @@ function renderMods(s) {
   }
   for (const id of ['bogdy']) {
     const m = byId[id] || {};
-    $(`#mods-${id}`).textContent = m.installed ? t('mods.state').replace('{tag}', m.tag).replace('{sha}', (m.sha256 || '').slice(0, 12)) : (m.bundled ? t('mods.ready').replace('{ver}', m.bundled) : t('mods.none'));
+    let text = m.installed ? t('mods.state').replace('{tag}', m.tag).replace('{sha}', (m.sha256 || '').slice(0, 12)) : (m.bundled ? t('mods.ready').replace('{ver}', m.bundled) : t('mods.none'));
+    if (m.update_available) text += ' ' + t('mods.update_available').replace('{ver}', m.bundled);
+    $(`#mods-${id}`).textContent = text;
     $(`#mods-uninstall-${id}`).disabled = !m.installed;
     $(`#mods-lic-${id}`).disabled = !m.installed;
   }

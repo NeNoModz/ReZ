@@ -1,0 +1,18 @@
+REZ Menu 1.0.0-rez.4 launcher repair
+
+If the old launcher shows the previous menu, it compares only 1.0.0 and
+skips REZ patch revisions. This launcher detects rez.4 and shows that the
+update is available on the Mods page.
+
+1. Close REZ and the game. Keep a backup of your current ReZ-Launcher.exe.
+2. Copy this package's ReZ-Launcher.exe to your launcher folder, replacing
+   the existing launcher next to the versions folder.
+3. Extract REZ-Menu-Launcher-Install.zip beside rez-engine.exe in the
+   active version folder. Leave the menu ZIP and SHA-256 sidecar together
+   inside that version's mods folder.
+4. Run the replaced ReZ-Launcher.exe. Under Mods, choose Install / update.
+   The Mods page should show v1.0.0-rez.4 as installed.
+5. Select ReZ Menu, press Play and open it with F2.
+
+The installed engine and game files are kept. The launcher keeps your
+existing launcher and menu settings. The menu uses the existing F2 controls.
