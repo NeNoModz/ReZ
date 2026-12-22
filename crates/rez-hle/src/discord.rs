@@ -148,9 +148,9 @@ mod tests {
     #[test]
     fn presence_helper_never_runs_a_pwsh_beside_the_runtime() {
         use std::path::{Path, PathBuf};
-        let own = Path::new(r"D:\Games\victory-beta7");
+        let own = Path::new(r"D:\Games\rez-beta7");
         let path = std::env::join_paths([
-            r"D:\Games\victory-beta7\",
+            r"D:\Games\rez-beta7\",
             r"d:\games\REZ-BETA7",
             ".",
             r"tools",
