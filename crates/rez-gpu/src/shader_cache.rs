@@ -334,7 +334,12 @@ fn build() -> &'static [u8; 32] {
             hash.update(&[0]);
         }
         // And which clean-up passes ran over the translated code.
-        hash.update(&rez_shader::emit::shader_opt().to_le_bytes());
+        let mask = rez_shader::emit::shader_opt();
+        // Probe and matrix bits are added to the rules digest of their own
+        // containers. The driver pipeline manifest still uses the full mask.
+        #[cfg(feature = "genesis-v")]
+        let mask = rez_shader::emit::global_shader_cache_mask(mask);
+        hash.update(&mask.to_le_bytes());
         *hash.finalize().as_bytes()
     })
 }

@@ -164,6 +164,10 @@ const RUNTIME_ONLY: &[&str] = &[
     "REZ_WORKER_STACK_MB",
     "REZ_LOG",
     "REZ_CARD_TIMES",
+    // Selects a separate host instance-translation PSO, never a title PSO.
+    "REZ_RT_INSTANCE_LOOKUP",
+    // Selects host memory synchronization work; no translated title PSO input.
+    "REZ_CARD_FUSED",
     // Private recording paths, sample position and pacing have no effect
     // on translated title shaders or the pipeline descriptions they use.
     "REZ_CAPTURE",
@@ -911,12 +915,14 @@ mod tests {
             "REZ_KEEP_WORLD_LOAD", "REZ_QUAD_PREWARM", "REZ_QUAD_VARIANT_WAIT", "REZ_PIPELINE_BLOBS_MEMORY_MB",
             "REZ_PIPELINE_WAIT_MS", "REZ_PIPELINE_HOLD_PRIORITY", "REZ_WORKER_STACK_MB", "REZ_LOG",
             "REZ_LOG_FILE", "REZ_CARD_TIMES", "REZ_WARM_MANIFEST", "REZ_HIDE_PIPELINE_BANNER",
+            "REZ_RT_INSTANCE_LOOKUP",
+            "REZ_CARD_FUSED",
             "REZ_GAME_LANGUAGE", "REZ_WEATHER_FIX", "REZ_VSYNC", "REZ_NO_TEARING", "rez_log", "PATH", "BOGDYX",
-            "REZ_SHADER_REPLACE", "VKD3D_CONFIG", "REZ_PRELOADX", "Bogdy_Pipeline_Blobs",
+            "REZ_SHADER_REPLACE", "VKD3D_CONFIG", "REZ_PRELOADX", "Rez_Pipeline_Blobs", "Bogdy_Pipeline_Blobs",
         ];
         let env = blob_env(vars.iter().rev().map(|k| (OsString::from(k), OsString::from("v"))));
         let names: Vec<&[u8]> = env.iter().map(|(k, _)| k.as_slice()).collect();
-        assert_eq!(names, [&b"REZ_PRELOADX"[..], b"REZ_SHADER_REPLACE", b"Bogdy_Pipeline_Blobs", b"VKD3D_CONFIG"]);
+        assert_eq!(names, [&b"REZ_PRELOADX"[..], b"REZ_SHADER_REPLACE", b"Rez_Pipeline_Blobs", b"VKD3D_CONFIG"]);
     }
 
     #[test]

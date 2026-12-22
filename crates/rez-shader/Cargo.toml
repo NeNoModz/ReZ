@@ -27,6 +27,9 @@ windows = { workspace = true, optional = true, features = [
 host = ["dep:windows"]
 # Debugging switches (emitted-module dumps and the like).
 diagnostics = []
+# Exact constant shifts of 64-bit register pairs on Radeon.
+genesis-iv = []
+genesis-v = ["genesis-iv"]
 
 [lints]
 workspace = true

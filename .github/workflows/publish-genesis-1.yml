@@ -1,0 +1,126 @@
+name: Publish Genesis 1 prerelease
+on:
+  push:
+    branches: [feat/rez-genesis]
+    paths: ['.github/workflows/publish-genesis-1.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'NeNoModz/ReZ' && github.event.before == '6ffa2ad5068c7cb34535c8f4abdd791e094dc25b90ca003cffd87454398fb66f'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE: '6ffa2ad5068c7cb34535c8f4abdd791e094dc25b90ca003cffd87454398fb66f'
+      TAG: 'v2.4.0-genesis.1'
+      ZIP: REZ-Genesis-Engine.zip
+      DIGEST: 70a401e7a71bdc67910092b8849c4c64fbcbb85a6a850d7179de2c7213338749
+    steps:
+      - name: Verify the original Windows build and prepare the exact release ZIP
+        run: |
+          set -euo pipefail
+          repo="repos/$GH_REPO"
+          gh api "$repo/actions/runs/50462453379" | jq -e --arg sha "$SOURCE" '.head_sha == $sha and .conclusion == "success"'
+          gh api "$repo/actions/artifacts/17300305129/zip" > build.zip
+          echo 'fd7ce29d6274ca239b7b60d32b9a0848711c6a68057967b034a26419d56bdd3e  build.zip' | sha256sum -c -
+          for name in LICENSE NOTICE.md; do
+            gh api -H "Accept: application/vnd.github.raw+json" "$repo/contents/$name?ref=$SOURCE" > "$name"
+          done
+          cat > READ_ME_GENESIS.txt <<'README'
+          REZ Genesis   /   19 December 2026   /   Windows x64, x86-64-v3
+
+          Install beside your current engine
+          1. Close the game and launcher.
+          2. Inside the launcher's versions folder, copy v2.4.0-complete.1 and
+             rename the copy v2.4.0-genesis.1. Leave the original folder intact.
+          3. Extract this ZIP directly into v2.4.0-genesis.1. Replace rez-engine.exe
+             and build-info.json in the copy. The EXE belongs beside the scripts
+             and shader folders. Keep your existing shaders, DLLs and mods.
+          4. Open ReZ Launcher. Choose v2.4.0-genesis.1 on Play. Check your picture
+             preset, FPS cap and other settings. Let preparation finish if prompted.
+             Genesis runs automatically. No test CMD or experimental switch is needed.
+
+          Return to the original by selecting v2.4.0-complete.1 on Play.
+
+          What changed
+          Genesis replaces queue dependency scheduling, submission planning and
+          vertex/index binding decisions in the existing REZ Direct3D 12 renderer.
+          It adapts automatic buffer allocations to available VRAM and uses a
+          per-thread timer for longer capped frame waits. It reuses the existing
+          game compatibility layer, shaders, upscalers and frame generation code.
+
+          This experimental build has no in-game performance or stability result yet.
+          For a fair comparison, use the same route, weather, graphics settings,
+          pacing and warmed caches. Check rendered FPS and frame times. Watch for
+          missing road surfaces, shadow glitches or stutter at speed.
+
+          Source and build
+          https://github.com/NeNoModz/ReZ/tree/6ffa2ad5068c7cb34535c8f4abdd791e094dc25b90ca003cffd87454398fb66f
+          https://github.com/NeNoModz/ReZ/archive/6ffa2ad5068c7cb34535c8f4abdd791e094dc25b90ca003cffd87454398fb66f.tar.gz
+          Run ./scripts/BUILD_AMD.ps1 -Genesis -CpuTarget x86-64-v3 in a Windows
+          build environment as specified by .github/workflows/genesis.yml.
+          The source changes are documented in docs/baseline-lock.json.
+          See Genesis/LICENSE and Genesis/NOTICE.md for licensing and credits.
+          README
+          /usr/bin/python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+          import os
+          with ZipFile('build.zip') as z:
+              data = {Path(f).name: z.read(f) for f in z.namelist() if not f.endswith('/')}
+          files = {
+              'rez-engine.exe': data['rez-engine.exe'],
+              'build-info.json': data['build-info.json'],
+              'SHA256-Genesis.txt': data['SHA256.txt'],
+              'Genesis/LICENSE': Path('LICENSE').read_bytes(),
+              'Genesis/NOTICE.md': Path('NOTICE.md').read_bytes(),
+              'READ_ME_GENESIS.txt': Path('READ_ME_GENESIS.txt').read_bytes().replace(b'\n', b'\r\n'),
+          }
+          with ZipFile(os.environ['ZIP'], 'w') as out:
+              for name, content in files.items():
+                  stamp = (2026, 12, 19, 1, 8, 32 if name == 'rez-engine.exe' else 34)
+                  out.writestr(ZipInfo(name, stamp), content, compress_type=ZIP_DEFLATED, compresslevel=9)
+          PY
+          echo "$DIGEST  $ZIP" > "$ZIP.sha256"
+          sha256sum -c "$ZIP.sha256"
+      - name: Publish only as a prerelease and verify both assets
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'NOTES'
+          **Experimental engine update for REZ v2.4.0 on Windows x64 (x86-64-v3).** Requires an existing launcher installation.
+
+          ### What's changed
+
+          - A new scheduler handles dependencies between the graphics and compute queues.
+          - The submission planner indexes memory writes and skips redundant vertex and index buffer bindings.
+          - The engine adjusts buffer allocation under VRAM pressure and uses a high-resolution timer for longer capped frame waits.
+          - Existing shaders, XeSS, FSR and frame generation stay in place.
+
+          ### Install alongside your current engine
+
+          1. Close the game and launcher. In the launcher's `versions` folder, duplicate `v2.4.0-complete.1` and name the copy `v2.4.0-genesis.1`.
+          2. Extract **REZ-Genesis-Engine.zip** directly into the copy. Replace `rez-engine.exe` and `build-info.json`. Keep your shaders, DLLs and mods.
+          3. Open **Play**, select `v2.4.0-genesis.1` and check your settings. Allow preparation to finish if prompted. Genesis runs automatically.
+
+          To switch back, select `v2.4.0-complete.1` on Play.
+
+          ### Validation
+
+          [All 49 targeted Windows tests passed](https://github.com/NeNoModz/ReZ/actions/runs/50462453379). The engine passed its startup and checksum checks. In-game FPS, stability and visual quality still need hardware testing.
+
+          Download the engine ZIP below. The accompanying `.sha256` file verifies that ZIP.
+          NOTES
+          gh release create "$TAG" "$ZIP" "$ZIP.sha256" --target "$SOURCE" --prerelease --latest=false \
+            --title "REZ Genesis 1 · Windows engine preview" --notes-file notes.md
+          repo="repos/$GH_REPO"
+          gh api "$repo/releases/tags/$TAG" > published.json
+          jq -e --arg tag "$TAG" '.tag_name == $tag and .prerelease and (.draft | not)' published.json
+          gh api "$repo/git/ref/tags/$TAG" | jq -e --arg sha "$SOURCE" '.object.sha == $sha'
+          mkdir verify
+          gh release download "$TAG" --dir verify --pattern "$ZIP*"
+          cmp "$ZIP.sha256" "verify/$ZIP.sha256"
+          (cd verify && sha256sum -c "$ZIP.sha256")
+          jq -r '.html_url, .assets[].browser_download_url' published.json

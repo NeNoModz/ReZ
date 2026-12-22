@@ -1,6 +1,28 @@
 # NOTICE
 
+## ReZ CPU command replay, 2026-12-19
+
+The in-place barrier pass in `crates/rez-gpu/src/barriers/plan.rs` draws on
+[Orbit / Jaxe coalesce_globals](https://github.com/NeNoModz/Orbit/blob/321f1b1c1d1fbcbcd1b04cbdcd40a0e572a6636c/crates/jaxe-gpu/src/barriers.rs)
+(GPL-3.0-or-later). ReZ uses separate merge and coverage passes to preserve
+Alpha 2 ordering. Reviewed [VODKA](https://github.com/skuza-oss/vodka/blob/da4549a766325faecbd58d7c0b830b1614d2b44b/crates/larp-gpu/src/barriers.rs)
+and [VODKA RDNA](https://github.com/VGLALALA/vodka-rdna/blob/88afe4a5f87363650bd54505578c75f3897af642/crates/larp-gpu/src/barriers.rs)
+for comparison. The existing Alpha 2 barrier planning code was moved into the
+shared module for offline tests. Its earlier credits follow.
+
+## Upstream notices
+
 VIctory Bogdy is a modified version of the following GPL-3.0 programs:
+
+- VODKA RDNA loop-tail duplication by Aintor (Jason Wong), GPL-3.0,
+  [PR #196](https://github.com/VGLALALA/vodka-rdna/pull/196),
+  commit `a51319e9495b3df3d9f85bb74f58ff1c629a683a`. ReZ adapts the pass
+  with an opt-in and excludes ray-query state operations from duplication.
+
+- RDNA 2 per-lane descriptor workaround adapted from VGLALALA's VODKA RDNA
+  [PR #336](https://github.com/VGLALALA/vodka-rdna/pull/336), GPL-3.0.
+  The upstream patch credits MrEikka/jaxe v2026.12.18.6 and .7
+  (GPL-3.0-or-later) for the indirect-lighting program and flag preservation.
 
 - VODKA v0.7.3 (commit 8ae22b02; ported by feature into V2.4, see below; base v0.7.1, commit 0585b40, merged
   into V2.3; earlier bases v0.7.0, commit ad61e45, and v0.6.3, commit b419376), by skuza and contributors -

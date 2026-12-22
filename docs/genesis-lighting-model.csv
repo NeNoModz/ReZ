@@ -1,0 +1,6 @@
+distribution,cases,original_reads,candidate_reads,fewer_reads
+uniform_classes,67117056,111856298,67149818,33538048
+zero_header,8192,8192,8192,0
+full_low_mask,16384,49146,49146,0
+nonzero_incomplete,67092480,111798960,67092480,33538048
+all_payload_nonzero,8193,16384,8218,4094

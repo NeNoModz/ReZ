@@ -2370,6 +2370,16 @@ impl Store {
         self.emergency = self.keep.is_some_and(|k| k.emergency(f.used, f.budget));
         if crate::cardmem::guard_on() {
             self.guard(f.used, f.budget);
+            #[cfg(feature = "genesis-v")]
+            if !self.guarding && crate::genesis_v::enabled(crate::genesis_v::CACHE) {
+                let cap = crate::genesis_v::ceiling(
+                    self.limit, f.used, f.budget, crate::cardmem::GUARD_FLOOR, crate::cardmem::GUARD_ENTER_PCT,
+                );
+                if cap < self.limit && self.kept_bytes > cap {
+                    crate::genesis_v::note(crate::genesis_v::TAPER);
+                }
+                self.limit = cap;
+            }
         }
         self.trim_to_limit(frame);
         let going: u64 = self.going.iter().map(|g| g.2).sum();

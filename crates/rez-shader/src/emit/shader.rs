@@ -898,6 +898,7 @@ impl Shader {
             .map(|(id, _)| id as u32)
             .collect();
         self.m.set_strict_outputs(strict_outputs);
+        self.m.set_preserve_heap_nonuniform(nonuniform::preserve_marks());
         self.m.set_allow_fmad_contract(fast_fp);
         let passes = super::shader_opt() & super::bitcode::opt::MODULE;
         if passes != 0 {
@@ -1234,6 +1235,9 @@ impl Shader {
         // the module as the lowering made it, once every loop has one latch.
         if super::join_edges() {
             self.m.skip_empty_edges();
+        }
+        if super::shader_opt() & super::LOOP_TAILS_BIT != 0 {
+            self.m.duplicate_loop_tails();
         }
         self.m.single_latches();
         self.m.shape_loops();

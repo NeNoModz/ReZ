@@ -109,6 +109,26 @@ use crate::askwhy::{Ask, Who};
 use crate::host::{HostList, host, transition};
 use crate::sparse::{Class, Span, Sparse};
 
+mod instance_lookup;
+#[cfg(test)]
+mod instance_warp;
+#[cfg(feature = "genesis-v")]
+mod build_stats;
+#[cfg(feature = "genesis-v")]
+pub(crate) use build_stats::report as report_build_stats;
+
+fn hash_instances() -> bool {
+    static HASH: OnceLock<bool> = OnceLock::new();
+    *HASH.get_or_init(|| {
+        let enabled = match std::env::var("REZ_RT_INSTANCE_LOOKUP") {
+            Ok(s) => s.trim().eq_ignore_ascii_case("hash"),
+            Err(_) => crate::genesis::iv::rt() && rez_shader::emit::host_is_amd(),
+        };
+        tracing::info!(enabled, "host ray tracing: packed BLAS lookup requested (REZ_RT_INSTANCE_LOOKUP=hash)");
+        enabled
+    })
+}
+
 /// The F10 ray-tracing preset's host half (`lite`/`off`, `rez-hle` settings; V2.1's
 /// `set_lite`): moving bottom levels are refitted every other frame.
 static LITE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -383,7 +403,8 @@ fn make_ready() -> Option<Ready> {
 fn make_copies(device: &ID3D12Device, size: u64) -> Option<Copies> {
     let triangles = pass(device, "triangle positions", TRIANGLES, &TRIANGLES_ROOT)?;
     let copy = pass(device, "copies of positions", COPY, &COPY_ROOT)?;
-    let instances = pass(device, "instances with their copies", INSTANCES, &INSTANCES_ROOT)?;
+    let source = instance_source(hash_instances(), cfg!(feature = "diagnostics") || crate::genesis::iv::rt());
+    let instances = pass(device, "instances with their copies", &source, &INSTANCES_ROOT)?;
     const WHAT: &str = "ray tracing positions' pool";
     let sparse = if off() {
         None
@@ -887,7 +908,7 @@ const C_DECODED: usize = 12;
 /// Geometries of vertex format 16 decoded, and their vertices.
 const C_POSITIONS: usize = 13;
 const C_POSITION_VERTICES: usize = 14;
-/// Decoder dispatches saved by sharing the preceding result in the same call.
+/// Decoder dispatches saved by sharing earlier results in the same call.
 #[cfg(feature = "diagnostics")]
 static DECODES_REUSED: AtomicU64 = AtomicU64::new(0);
 /// The title's build, rehydrate and copy calls.
@@ -1282,7 +1303,7 @@ const LIVE_SLAB_MIN: u64 = 2 << 20;
 
 /// Append-only CPU-visible GPU slab for [`Live`] table/offset snapshots (#1444).
 /// Placed in CPU-visible VRAM (`card_mapped_buffer`) when available so `INSTANCES`
-/// binary-searches `table` in VRAM instead of across PCIe, with upload-buffer fallback.
+/// searches `table` in VRAM instead of across PCIe, with upload-buffer fallback.
 struct LiveSlab {
     resource: Option<ID3D12Resource>,
     data: *mut u8,
@@ -1379,6 +1400,8 @@ struct Live {
     table: Vec<u64>,
     offsets: Vec<u32>,
     entries: u32,
+    /// Zero for the original sorted table, always including the scratch fallback.
+    lookup: u32,
     gpu: Option<LiveGpu>,
     holds: Arc<Holds>,
     ranges: Arc<Vec<Arc<Range>>>,
@@ -1445,13 +1468,24 @@ fn live() -> Arc<Live> {
         (at, table, offsets, buffers, ranges, leases, spans)
     };
     let entries = (table.len() / 2) as u32;
-    let gpu = upload_live_tables(&table, &offsets);
+    // Build after releasing the structure map. The extra CPU staging is
+    // temporary. No extra bytes in the slab and no changes to the live holds.
+    let (gpu, lookup) = if crate::genesis::iv::rt() {
+        instance_lookup::upload_with(hash_instances(), true, &table, &offsets, upload_live_tables)
+    } else {
+        instance_lookup::upload(hash_instances(), &table, &offsets, upload_live_tables)
+    };
+    if lookup != 0 {
+        static FIRST: std::sync::Once = std::sync::Once::new();
+        FIRST.call_once(|| tracing::info!(entries, "host ray tracing: packed BLAS lookup active"));
+    }
     #[cfg(not(feature = "diagnostics"))]
     let (table, offsets) = if gpu.is_some() { (Vec::new(), Vec::new()) } else { (table, offsets) };
     let live = Arc::new(Live {
         table,
         offsets,
         entries,
+        lookup,
         gpu,
         ranges: Arc::new(ranges),
         holds: Arc::new(Holds { buffers, leases, spans }),
@@ -1482,13 +1516,14 @@ fn instance_table<T>(
 }
 
 fn upload_instance_table(list: &HostList, live: &Live) -> Option<[u64; 2]> {
-    if let Some(gpu) = &live.gpu
-        && let Some(res) = &gpu.slab.resource
-    {
-        list.keep(res);
+    if let Some(gpu) = &live.gpu {
+        // The resource is taken only on slab destruction. Never bind the
+        // sorted scratch layout with a packed lookup control word.
+        list.keep(gpu.slab.resource.as_ref()?);
         return Some([gpu.table_gpu, gpu.offsets_gpu]);
     }
-    // Fallback when LiveSlab allocation failed: pack into per-list upload scratch.
+    // Fallback when LiveSlab allocation failed: upload the original sorted arrays.
+    debug_assert_eq!(live.lookup, 0);
     let offsets_at = (live.table.len() * size_of::<u64>()).max(16);
     let size = offsets_at + (live.offsets.len() * size_of::<u32>()).max(16);
     let (gpu, data) = list.scratch(size as u64)?;
@@ -3184,20 +3219,33 @@ fn job(dest: u64, inputs: u64) -> Option<Job> {
     Some(job)
 }
 
+fn rt2_enabled() -> bool {
+    #[cfg(feature = "genesis-v")]
+    return crate::genesis_v::enabled(crate::genesis_v::RT2);
+    #[cfg(not(feature = "genesis-v"))]
+    false
+}
+
 /// The host's sizes of `job` built in full (an update's scratch beside them), into
 /// [`Job::info`]: the prebuild of the inputs the build will take, with the addresses the
 /// build sets later (transforms, decoded indices and positions, the instances) present.
 fn size_job(ready: &Ready, job: &mut Job) {
     let stand_in = ready.empty_gpu;
-    let mut geometries = job.geometries.clone();
+    // Direct geometry already has the final input addresses. Clone only when
+    // sizing has to substitute a placeholder, never altering the recorded job.
+    let mut geometries = if rt2_enabled() {
+        std::borrow::Cow::Borrowed(job.geometries.as_slice())
+    } else {
+        std::borrow::Cow::Owned(job.geometries.clone())
+    };
     for g in job.transforms.iter().map(|t| t.0) {
-        geometries[g].Anonymous.Triangles.Transform3x4 = stand_in;
+        geometries.to_mut()[g].Anonymous.Triangles.Transform3x4 = stand_in;
     }
     for g in job.decodes.iter().map(|d| d.0) {
-        geometries[g].Anonymous.Triangles.IndexBuffer = stand_in;
+        geometries.to_mut()[g].Anonymous.Triangles.IndexBuffer = stand_in;
     }
     for g in job.positions.iter().map(|p| p.0) {
-        geometries[g].Anonymous.Triangles.VertexBuffer.StartAddress = stand_in;
+        geometries.to_mut()[g].Anonymous.Triangles.VertexBuffer.StartAddress = stand_in;
     }
     let instances = if job.top && job.count > 0 { stand_in } else { 0 };
     // Recording fills in GPU addresses but preserves the presence of each
@@ -3365,6 +3413,8 @@ fn fast_trace_flags(top: bool, flags: u32) -> u32 {
     let mode = *MODE.get_or_init(|| match std::env::var("REZ_RT_FAST_TRACE").ok().as_deref().map(str::trim) {
         Some("0" | "off") => Mode::Off,
         Some("all" | "blas") => Mode::All,
+        #[cfg(feature = "genesis-v")]
+        None if crate::genesis_v::enabled(crate::genesis_v::RT) => Mode::Off,
         _ => Mode::TlasOnly,
     });
     let allow_update = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_UPDATE.0 as u32;
@@ -3933,18 +3983,35 @@ mod indexed_table_tests {
     }
 }
 
-/// The last output of one decoder in one recording call. All source refreshes
+/// Outputs of one decoder in one recording call. All source refreshes
 /// precede this pass and only its private output buffer is written. Equal SRV
 /// addresses and *all* root constants therefore produce identical bytes. The
 /// result is read-only after the UAV transition, through the list's own hold.
 /// Never carry this across calls: even an in-place refit can change the bytes
 /// behind the same address, and other lists may run in a different order.
 #[derive(Default)]
-struct LastDecode<const N: usize>(Option<(u64, [u32; N], u64)>);
+struct LastDecode<const N: usize> {
+    last: Option<(u64, [u32; N], u64)>,
+    // Seven older entries plus the adjacent fast path. No heap or global state.
+    #[cfg(feature = "genesis-v")]
+    older: Option<[Option<(u64, [u32; N], u64)>; 7]>,
+    #[cfg(feature = "genesis-v")]
+    cursor: usize,
+}
 
 impl<const N: usize> LastDecode<N> {
+    fn new(extended: bool) -> Self {
+        #[cfg(not(feature = "genesis-v"))]
+        let _ = extended;
+        Self {
+            #[cfg(feature = "genesis-v")]
+            older: extended.then_some([None; 7]),
+            ..Self::default()
+        }
+    }
+
     fn output(&mut self, source: u64, constants: [u32; N], next: u64, dispatch: impl FnOnce()) -> u64 {
-        if let Some((old, params, output)) = self.0
+        if let Some((old, params, output)) = self.last
             && old == source
             && params == constants
         {
@@ -3952,8 +4019,28 @@ impl<const N: usize> LastDecode<N> {
             DECODES_REUSED.fetch_add(1, Ordering::Relaxed);
             return output;
         }
+        #[cfg(feature = "genesis-v")]
+        if let Some(older) = &mut self.older {
+            for entry in older.iter_mut() {
+                if let Some((old, params, output)) = *entry
+                    && old == source
+                    && params == constants
+                {
+                    // Keep adjacent hits on the fast path even after promotion.
+                    std::mem::swap(&mut self.last, entry);
+                    crate::genesis_v::note(crate::genesis_v::RT_DECODE_REUSE);
+                    #[cfg(feature = "diagnostics")]
+                    DECODES_REUSED.fetch_add(1, Ordering::Relaxed);
+                    return output;
+                }
+            }
+            if let Some(previous) = self.last {
+                older[self.cursor] = Some(previous);
+                self.cursor = (self.cursor + 1) % older.len();
+            }
+        }
         dispatch();
-        self.0 = Some((source, constants, next));
+        self.last = Some((source, constants, next));
         next
     }
 }
@@ -3990,10 +4077,11 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
             l.list.ResourceBarrier(&[uav_barrier()]);
             out.GetGPUVirtualAddress()
         };
-        // Preserve the original allocation and offsets even on a hit. No
-        // lookup table or separate sizing pass for unrelated geometries.
+        // Preserve the original allocation and offsets even on a hit. The two
+        // decoders have distinct shaders and never share a result cache.
         let mut at = 0u64;
-        let mut indices = LastDecode::default();
+        let extended = rt2_enabled();
+        let mut indices = LastDecode::new(extended);
         if jobs.iter().any(|j| !j.decodes.is_empty()) {
             ready.decode.bind(l);
         }
@@ -4019,7 +4107,7 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
         if jobs.iter().any(|j| !j.positions.is_empty()) {
             ready.positions.bind(l);
         }
-        let mut positions = LastDecode::default();
+        let mut positions = LastDecode::new(extended);
         for job in &mut jobs {
             for &(g, (source, bias), vertices, stride) in &job.positions {
                 let constants = [vertices, stride, bias as u32, 0];
@@ -4090,7 +4178,7 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
         let out_gpu = unsafe { out.GetGPUVirtualAddress() };
         // SAFETY: an open list, live buffers.
         unsafe {
-            let constants = [job.count, live.entries, bias, 0];
+            let constants = [job.count, live.entries, bias, live.lookup];
             l.list.SetComputeRoot32BitConstants(0, 4, constants.as_ptr().cast(), 0);
             l.list.SetComputeRootShaderResourceView(1, source - u64::from(bias));
             if bound_table != Some(addresses) {
@@ -4114,12 +4202,23 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
                 InstanceWait::PriorWork => l.list.ResourceBarrier(&[uav_barrier()]),
                 InstanceWait::SameArray => l.list.ResourceBarrier(&[pool_uav_barrier(&ready.copies._pool)]),
             }
+            // The card-time collector coalesces adjacent equal marks. Tag
+            // the actual layout, including sorted fallbacks in hash mode.
+            crate::cardzones::own(l, if live.lookup == 0 {
+                "layer: TLAS instance translation (sorted)"
+            } else {
+                "layer: TLAS instance translation (packed)"
+            });
             l.list.Dispatch(job.count.div_ceil(64), 1, 1);
         }
         POS[X_ARRAYS].fetch_add(1, Ordering::Relaxed);
         passes = true;
         tables.push((k, (out_gpu, live.holds.clone(), live.ranges.clone())));
         written.push(out);
+    }
+    if !tables.is_empty() {
+        // End translation before transitions and acceleration structure builds.
+        crate::cardzones::own(l, "layer: ray-tracing build preparation");
     }
     if !written.is_empty() {
         let barriers: Vec<_> = written
@@ -4134,6 +4233,8 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
     }
     // The builds.
     let mut descs = Vec::new();
+    #[cfg(feature = "genesis-v")]
+    let mut build_stats = build_stats::enabled().then(Vec::new);
     // The distinct destination resources of `descs`, for scoped UAV barriers
     // around the builds (several builds may share one block resource).
     let mut build_resources: Vec<ID3D12Resource> = Vec::new();
@@ -4310,6 +4411,14 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
             });
             let at = slot.as_ref().map(|s| s.1);
             let build_gen = BUILD_GEN.fetch_add(1, Ordering::Relaxed);
+            #[cfg(feature = "genesis-v")]
+            if let Some(observed) = &mut build_stats {
+                let previous = m.get(&job.dest).filter(|s| s.gpu == gpu && s.resource.as_raw() == resource.as_raw());
+                observed.push(build_stats::Destination {
+                    generation: build_gen,
+                    previous: previous.map(|s| s.build_gen),
+                });
+            }
             let (prev_holds, prev_span) = if job.top {
                 m.get(&job.dest)
                     .filter(|s| s.top && s.gpu == gpu)
@@ -4480,27 +4589,38 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
     unsafe {
         // (the post-build buffer's GPU address: a live buffer)
         let post_gpu = post.as_ref().map_or(0, |p| p.resource.GetGPUVirtualAddress());
-        let mut batch = (descs.len() > 1).then(BuildBatch::default);
+        let short = (2..=8).contains(&descs.len())
+            && crate::genesis::iii::enabled(crate::genesis::iii::BATCH);
+        let mut inline = short.then(crate::genesis::planning::ShortBuildBatch::default);
+        let mut batch = (descs.len() > 1 && !short).then(BuildBatch::default);
+        #[cfg(feature = "genesis-v")]
+        let mut previous_dest = None;
         for ((desc, k, slot), (at, scratch_size, result_size)) in descs.iter_mut().zip(build_memory) {
             desc.ScratchAccelerationStructureData = match at {
                 Ok(title) => title,
                 Err(offset) => base + offset,
             };
-            if batch.as_mut().is_some_and(|batch| {
-                batch.push(
-                    jobs[*k].top,
-                    desc.DestAccelerationStructureData,
-                    result_size,
-                    desc.ScratchAccelerationStructureData,
-                    scratch_size,
-                )
-            }) {
+            let top = jobs[*k].top;
+            let dest = desc.DestAccelerationStructureData;
+            let scratch_address = desc.ScratchAccelerationStructureData;
+            let needs_barrier = if let Some(small) = inline.as_mut() {
+                small.push(top, dest, result_size, scratch_address, scratch_size)
+            } else {
+                batch.as_mut().is_some_and(|batch| batch.push(top, dest, result_size, scratch_address, scratch_size))
+            };
+            if needs_barrier {
                 l4.ResourceBarrier(&build_barriers(&build_resources, scratch.as_ref(), title_scratch));
             }
             let info = slot.map(|s| D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_DESC {
                 DestBuffer: post_gpu + 8 * u64::from(s),
                 InfoType: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_COMPACTED_SIZE,
             });
+            #[cfg(feature = "genesis-v")]
+            {
+                let update = desc.Inputs.Flags.0 & D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE.0 != 0;
+                crate::genesis_v::build(top, update, previous_dest == Some(dest));
+                previous_dest = Some(dest);
+            }
             l4.BuildRaytracingAccelerationStructure(desc, info.as_ref().map(std::slice::from_ref));
         }
         // Scoped to the built structures and layer scratch, or global when any
@@ -4511,6 +4631,10 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
             after.push(transition(&p.resource, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE));
         }
         l4.ResourceBarrier(&after);
+    }
+    #[cfg(feature = "genesis-v")]
+    if let Some(observed) = build_stats {
+        build_stats::record(&observed, &descs, &jobs);
     }
     for (dest, resource, gpu, span, holds, build_gen) in &tops {
         shown_built(l, *dest, resource, *gpu, span, holds, *build_gen);
@@ -4664,6 +4788,54 @@ mod build_batch_tests {
         let mut refit = LastDecode::default();
         assert_eq!(refit.output(0x1000, params, 0xa000, || calls += 1), 0xa000);
         assert_eq!(calls, 3);
+    }
+
+    #[cfg(feature = "genesis-v")]
+    #[test]
+    fn rt2_reuses_interleaved_decodes_only_for_exact_inputs_in_one_pass() {
+        fn check<const N: usize>(params: [u32; N]) {
+            for extended in [false, true] {
+                let mut pass = LastDecode::new(extended);
+                let mut calls = 0;
+                let mut decode = |source, constants, next| {
+                    pass.output(source, constants, next, || calls += 1)
+                };
+                assert_eq!(decode(0x1000, params, 0x8000), 0x8000);
+                assert_eq!(decode(0x1_0000_1000, params, 0x8100), 0x8100);
+                let expected = if extended { 0x8000 } else { 0x8200 };
+                assert_eq!(decode(0x1000, params, 0x8200), expected);
+                assert_eq!(decode(0x1000, params, 0x8300), expected);
+                for i in 0..N {
+                    let mut changed = params;
+                    changed[i] ^= 1;
+                    let next = 0x8400 + i as u64 * 512;
+                    assert_eq!(decode(0x1000, changed, next), next);
+                    let expected = if extended { 0x8000 } else { next + 256 };
+                    assert_eq!(decode(0x1000, params, next + 256), expected);
+                }
+                assert_eq!(calls, if extended { 2 + N } else { 3 + 2 * N });
+                // A different recording may see new contents at the same address.
+                let mut refit = LastDecode::new(extended);
+                assert_eq!(refit.output(0x1000, params, 0xf000, || calls += 1), 0xf000);
+            }
+        }
+        check([77, 1, 4, 512, 4096]);
+        check([512, 12, 8, 0]);
+    }
+
+    #[cfg(feature = "genesis-v")]
+    #[test]
+    fn rt2_eviction_redecodes_and_never_aliases_other_inputs() {
+        let params = [512, 12, 8, 0];
+        let mut pass = LastDecode::new(true);
+        let mut calls = 0;
+        for i in 0..9 {
+            let next = 0x8000 + i * 256;
+            assert_eq!(pass.output(0x1000 + i * 16, params, next, || calls += 1), next);
+        }
+        assert_eq!(pass.output(0x1000, params, 0x9000, || calls += 1), 0x9000);
+        assert_eq!(pass.output(0x1080, params, 0x9100, || panic!("lost result")), 0x8800);
+        assert_eq!(calls, 10);
     }
 
     #[test]
@@ -5321,17 +5493,27 @@ void main(uint3 id : SV_DispatchThreadID) {
 }
 ";
 
+/// Only the experimental release path omits the CPU diagnostics counter.
+/// Keep the reference path and diagnostics builds instrumented for comparison.
+fn instance_source(hash: bool, diagnostics: bool) -> std::borrow::Cow<'static, str> {
+    if !hash {
+        return std::borrow::Cow::Borrowed(INSTANCES);
+    }
+    let flags = if diagnostics { "#define COUNT_MISSES\n" } else { "" };
+    std::borrow::Cow::Owned(format!("#define PACKED_LOOKUP\n{flags}{INSTANCES}"))
+}
+
 /// The title's instance descriptions (64 bytes, the bottom level's title address at +56) with
 /// that address replaced by its host structure's, found in the table of (title, host) pairs
-/// sorted by title address, and with the flags byte (+55) cut to the four D3D12 instance flags
+/// sorted by title address (or packed by `instance_lookup`), and with the flags byte (+55) cut to the four D3D12 instance flags
 /// (the title's `rt_instance_flags_to_d3d12` can set 0xC0 there, which is no D3D12 flag). An instance whose structure is not there gets mask 0 and no
-/// structure (it stays in its place, so instance indices do not move), and is counted.
+/// structure (it stays in its place, so instance indices do not move).
 ///
 /// Beside the table, a dword an entry (t2), the pool
 /// offset of the entry's copy or [`NONE`]; instance i's goes to dword i of the instance array
 /// (u2), [`NONE`] for an instance that names no bottom level or one with no host structure.
 const INSTANCES: &str = r"
-cbuffer C : register(b0) { uint count; uint entries; uint bias; uint unused; };
+cbuffer C : register(b0) { uint count; uint entries; uint bias; uint lookup; };
 ByteAddressBuffer src : register(t0);
 ByteAddressBuffer table : register(t1);
 RWByteAddressBuffer outb : register(u0);
@@ -5353,27 +5535,55 @@ void main(uint3 id : SV_DispatchThreadID) {
     uint2 blas = d3.zw;
     uint copy = 4294967295u;
     if (blas.x != 0u || blas.y != 0u) {
-        uint lo = 0u;
-        uint hi = entries;
-        while (lo < hi) {
-            uint mid = (lo + hi) / 2u;
-            if (before(table.Load2(16u * mid), blas)) lo = mid + 1u; else hi = mid;
-        }
         bool found = false;
-        uint2 found_gpu = uint2(0u, 0u);
-        if (lo < entries) {
-            uint4 entry = table.Load4(16u * lo);
-            found = entry.x == blas.x && entry.y == blas.y;
-            found_gpu = entry.zw;
+#ifdef PACKED_LOOKUP
+        if (lookup != 0u) {
+            // See instance_lookup::pack. A bucket indexes contiguous
+            // entries, with the copy offset in the same load as the host VA.
+            uint x = (blas.x ^ (blas.y * 0x9e3779b9u)) * 0x85ebca6bu;
+            x = (x ^ (x >> 16u)) * 0xc2b2ae35u;
+            uint base = 1u << (lookup & 31u);
+            uint candidate = (x ^ (x >> 16u)) & (2u * base - 1u);
+            uint slot = ((lookup & 32u) != 0u && candidate < entries) ? candidate : candidate & (base - 1u);
+            uint bucket = copies.Load(4u * slot);
+            uint begin = bucket & 0xFFFFFFu;
+            uint end = begin + (bucket >> 24u);
+            [loop] for (uint j = begin; j < end; ++j) {
+                uint4 entry = table.Load4(16u * j);
+                if (entry.x == blas.x && entry.y == blas.y) {
+                    found = true;
+                    d3.z = entry.z << 8u;
+                    d3.w = (lookup & 0xFFFFF000u) | ((entry.w & 15u) << 8u) | (entry.z >> 24u);
+                    copy = entry.w & 0xFFFFFFF0u;
+                    if (copy == 0xFFFFFFF0u) copy = 0xFFFFFFFFu;
+                    break;
+                }
+            }
+        } else
+#endif
+        {
+            uint lo = 0u;
+            uint hi = entries;
+            while (lo < hi) {
+                uint mid = (lo + hi) / 2u;
+                if (before(table.Load2(16u * mid), blas)) lo = mid + 1u; else hi = mid;
+            }
+            if (lo < entries) {
+                uint4 entry = table.Load4(16u * lo);
+                found = entry.x == blas.x && entry.y == blas.y;
+                if (found) {
+                    d3.zw = entry.zw;
+                    copy = copies.Load(4u * lo);
+                }
+            }
         }
-        if (found) {
-            d3.zw = found_gpu;
-            copy = copies.Load(4u * lo);
-        } else {
+        if (!found) {
             d3.x &= 0x00FFFFFFu;
             d3.zw = uint2(0u, 0u);
+#if !defined(PACKED_LOOKUP) || defined(COUNT_MISSES)
             uint was;
             misses.InterlockedAdd(0, 1u, was);
+#endif
         }
     }
     outb.Store4(64u * i, d0);
@@ -6560,7 +6770,15 @@ mod meshlet_bounds_tests {
     fn decode_and_positions_shaders_compile() {
         use super::{D3DCompile, DECODE, ID3DBlob, PCSTR, POSITIONS, s};
 
-        for (name, src) in [("DECODE", DECODE), ("POSITIONS", POSITIONS)] {
+        let release = super::instance_source(true, false);
+        let diagnostics = super::instance_source(true, true);
+        for (name, src) in [
+            ("DECODE", DECODE),
+            ("POSITIONS", POSITIONS),
+            ("INSTANCES", super::INSTANCES),
+            ("INSTANCES_HASH", release.as_ref()),
+            ("INSTANCES_HASH_DIAGNOSTICS", diagnostics.as_ref()),
+        ] {
             let mut code: Option<ID3DBlob> = None;
             let mut errors: Option<ID3DBlob> = None;
             // SAFETY: static source string and entry/target literals live for the call.

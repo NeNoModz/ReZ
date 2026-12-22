@@ -6405,11 +6405,16 @@ impl<'a> Lower<'a> {
         // Normal halves: the exponent rebased, the mantissa rounded (not for exact ones).
         let bias = k(self, 0x3800_0000);
         let rebased = self.s.m.bin(c, Bin::Sub, a, bias);
+        #[cfg(feature = "genesis-v")]
+        let matrix = !rtz && !exact && matrix_trial();
+        #[cfg(not(feature = "genesis-v"))]
+        let matrix = false;
         let normal = if exact || rtz {
             self.s.m.bin(c, Bin::LShr, rebased, k13)
         } else {
             let one = k(self, 1);
-            let lsb = self.s.m.bin(c, Bin::LShr, rebased, k13);
+            // The bias is divisible by 2^14. Bit 13 is invariant even on wrap.
+            let lsb = self.s.m.bin(c, Bin::LShr, if matrix { a } else { rebased }, k13);
             let lsb = self.s.m.bin(c, Bin::And, lsb, one);
             let half = k(self, 0xFFF);
             let up = self.s.m.bin(c, Bin::Add, rebased, half);
@@ -6419,7 +6424,10 @@ impl<'a> Lower<'a> {
         let inf = k(self, 0x7C00);
         let over = self.s.m.cmp(c, pred::IUGE, normal, inf);
         let infinity = k(self, 0x7F80_0000);
-        let normal = if rtz && !exact {
+        let normal = if matrix {
+            // Unsigned minimum is exactly the original overflow select.
+            self.s.op(c, "binary.i32", Attr::ReadNone, self.s.t.i32, 40, &[normal, inf])
+        } else if rtz && !exact {
             // An overflow is the largest half toward zero; an infinity stays one.
             let big = k(self, 0x7BFF);
             let normal = self.s.m.select(c, over, big, normal);
@@ -6491,32 +6499,53 @@ impl<'a> Lower<'a> {
         // Denormal halves: the mantissa shifted into units of 2^-24.
         let k23 = k(self, 23);
         let e = self.s.m.bin(c, Bin::LShr, a, k23);
-        let k126 = k(self, 126);
-        let s = self.s.m.bin(c, Bin::Sub, k126, e);
-        let far = self.s.m.cmp(c, pred::IUGT, s, k31);
-        let s = self.s.m.select(c, far, k31, s);
-        let (frac, hidden, zero) = (k(self, 0x7F_FFFF), k(self, 0x80_0000), k(self, 0));
-        let mant = self.s.m.bin(c, Bin::And, a, frac);
-        let mant = self.s.m.bin(c, Bin::Or, mant, hidden);
-        let f32_denormal = self.s.m.cmp(c, pred::EQ, e, zero);
-        let mant = self.s.m.select(c, f32_denormal, zero, mant);
-        let q = self.s.m.bin(c, Bin::LShr, mant, s);
-        let den = if rtz {
-            q
+        let den = if !rtz && super::shader_opt() & super::HALF_ROUND_BIT != 0 {
+            // Only magnitudes below the smallest normal half select this arm.
+            // Clamp shift - 1 before adding one so both shifts are always valid.
+            let (one, k125, k30) = (k(self, 1), k(self, 125), k(self, 30));
+            let last = self.s.m.bin(c, Bin::Sub, k125, e);
+            let far = self.s.m.cmp(c, pred::IUGT, last, k30);
+            let last = self.s.m.select(c, far, k30, last);
+            let shift = self.s.m.bin(c, Bin::Add, last, one);
+            let (frac, hidden) = (k(self, 0x7F_FFFF), k(self, 0x80_0000));
+            let mant = self.s.m.bin(c, Bin::And, a, frac);
+            // At exponent zero, even the forced leading bit rounds to zero.
+            let mant = self.s.m.bin(c, Bin::Or, mant, hidden);
+            let quotient = self.s.m.bin(c, Bin::LShr, mant, shift);
+            let odd = self.s.m.bin(c, Bin::And, quotient, one);
+            let midpoint = self.s.m.bin(c, Bin::Shl, one, last);
+            let bias = self.s.m.bin(c, Bin::Sub, midpoint, one);
+            let rounded = self.s.m.bin(c, Bin::Add, mant, bias);
+            let rounded = self.s.m.bin(c, Bin::Add, rounded, odd);
+            self.s.m.bin(c, Bin::LShr, rounded, shift)
         } else {
-            let one = k(self, 1);
-            let s1 = self.s.m.bin(c, Bin::Sub, s, one);
-            let half = self.s.m.bin(c, Bin::LShr, mant, s1);
-            let half = self.s.m.bin(c, Bin::And, half, one);
-            let below = self.s.m.bin(c, Bin::Shl, one, s1);
-            let below = self.s.m.bin(c, Bin::Sub, below, one);
-            let rest = self.s.m.bin(c, Bin::And, mant, below);
-            let rest = self.s.m.cmp(c, pred::NE, rest, zero);
-            let rest = self.s.m.cast(c, Cast::ZExt, rest, self.s.t.i32);
-            let lsb = self.s.m.bin(c, Bin::And, q, one);
-            let tie = self.s.m.bin(c, Bin::Or, rest, lsb);
-            let up = self.s.m.bin(c, Bin::And, half, tie);
-            self.s.m.bin(c, Bin::Add, q, up)
+            let k126 = k(self, 126);
+            let s = self.s.m.bin(c, Bin::Sub, k126, e);
+            let far = self.s.m.cmp(c, pred::IUGT, s, k31);
+            let s = self.s.m.select(c, far, k31, s);
+            let (frac, hidden, zero) = (k(self, 0x7F_FFFF), k(self, 0x80_0000), k(self, 0));
+            let mant = self.s.m.bin(c, Bin::And, a, frac);
+            let mant = self.s.m.bin(c, Bin::Or, mant, hidden);
+            let f32_denormal = self.s.m.cmp(c, pred::EQ, e, zero);
+            let mant = self.s.m.select(c, f32_denormal, zero, mant);
+            let q = self.s.m.bin(c, Bin::LShr, mant, s);
+            if rtz {
+                q
+            } else {
+                let one = k(self, 1);
+                let s1 = self.s.m.bin(c, Bin::Sub, s, one);
+                let half = self.s.m.bin(c, Bin::LShr, mant, s1);
+                let half = self.s.m.bin(c, Bin::And, half, one);
+                let below = self.s.m.bin(c, Bin::Shl, one, s1);
+                let below = self.s.m.bin(c, Bin::Sub, below, one);
+                let rest = self.s.m.bin(c, Bin::And, mant, below);
+                let rest = self.s.m.cmp(c, pred::NE, rest, zero);
+                let rest = self.s.m.cast(c, Cast::ZExt, rest, self.s.t.i32);
+                let lsb = self.s.m.bin(c, Bin::And, q, one);
+                let tie = self.s.m.bin(c, Bin::Or, rest, lsb);
+                let up = self.s.m.bin(c, Bin::And, half, tie);
+                self.s.m.bin(c, Bin::Add, q, up)
+            }
         };
         let min_normal = k(self, 0x3880_0000);
         let small = self.s.m.cmp(c, pred::IULT, a, min_normal);
@@ -11846,20 +11875,30 @@ impl<'a> Lower<'a> {
             "v_lshlrev_b64" | "v_lshrrev_b64" | "v_ashrrev_i64" => {
                 let n = s(self, 0)?;
                 let x = self.src64(inst, 1)?;
-                let i64t = self.s.m.int(64);
-                let k63 = self.s.m.i32(63);
-                let n = self.s.m.bin(c, Bin::And, n, k63);
-                let n = self.s.m.cast(c, Cast::ZExt, n, i64t);
                 let op = match name {
                     "v_lshlrev_b64" => Bin::Shl,
                     "v_lshrrev_b64" => Bin::LShr,
                     _ => Bin::AShr,
                 };
-                let r = self.s.m.bin(c, op, x, n);
                 let Some(Operand::Vector { reg, .. }) = v.dst else {
                     return Err("a 64-bit result");
                 };
-                let (lo, hi) = self.split64(r);
+                #[cfg(feature = "genesis-iv")]
+                let pair = if super::shader_opt() & super::PAIR_SHIFTS_BIT != 0 {
+                    self.s.m.shift_register_pair(c, op, x, n)
+                } else {
+                    None
+                };
+                #[cfg(not(feature = "genesis-iv"))]
+                let pair = None;
+                let (lo, hi) = pair.unwrap_or_else(|| {
+                    let i64t = self.s.m.int(64);
+                    let k63 = self.s.m.i32(63);
+                    let n = self.s.m.bin(c, Bin::And, n, k63);
+                    let n = self.s.m.cast(c, Cast::ZExt, n, i64t);
+                    let r = self.s.m.bin(c, op, x, n);
+                    self.split64(r)
+                });
                 self.write(inst, Reg::V(reg), lo, guard);
                 self.write(inst, Reg::V(reg + 1), hi, guard);
                 Ok(())
@@ -13783,6 +13822,15 @@ impl<'a> Lower<'a> {
                     }
                 };
                 let (a, b) = (s(self, 0)?, s(self, 1)?);
+                #[cfg(feature = "genesis-v")]
+                if sel == 0x0302_0706 && matrix_trial() {
+                    // Bytes 6,7 from the upper half of a, then bytes 2,3 from b.
+                    let shift = k(self, 16);
+                    let keep = k(self, 0xffff_0000);
+                    let lo = self.s.m.bin(c, Bin::LShr, a, shift);
+                    let hi = self.s.m.bin(c, Bin::And, b, keep);
+                    return Ok(self.s.m.bin(c, Bin::Or, lo, hi));
+                }
                 let mut r = k(self, 0);
                 for i in 0..4 {
                     let pick = sel >> (8 * i) & 0xFF;
@@ -17974,4 +18022,9 @@ mod intel_form_tests {
         assert_ne!(off, on, "the fence changes the translation");
         assert_eq!(off, run(0), "and only with the form on");
     }
+}
+
+#[cfg(feature = "genesis-v")]
+fn matrix_trial() -> bool {
+    super::active_genesis_v_trial(super::MATRIX_BIT)
 }

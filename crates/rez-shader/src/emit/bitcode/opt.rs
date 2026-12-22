@@ -94,11 +94,16 @@ pub const WIDE: u32 = 4096;
 /// Reuse raw SRV loads across blocks dominated by the original load, while
 /// every path preserves its memory.
 pub const DOM_LOADS: u32 = 8192;
+/// Alpha 2 experiment. Excluded from the normal pass mask.
+pub const PREFIX: u32 = 16384;
+/// Opt-in zero tests on two mask words. Keep a distinct shader cache key.
+pub const EMPTY_MASK: u32 = 32768;
 /// The passes over the module.
 pub const MODULE: u32 =
-    DEAD | FOLD | REUSE | FACTS | LOADS | FIXED | INT_RANGE | IDIOMS | GUARDS | WIDE | DOM_LOADS;
-/// Every pass.
-pub const ALL: u32 = MODULE | FIRST;
+    DEAD | FOLD | REUSE | FACTS | LOADS | FIXED | INT_RANGE | IDIOMS | GUARDS | WIDE | DOM_LOADS
+    | PREFIX | EMPTY_MASK;
+/// Every standard pass.
+pub const ALL: u32 = (MODULE & !(PREFIX | EMPTY_MASK)) | FIRST;
 
 /// What the instructions a module writes use, of the features a shader
 /// declares by flag (the validator's "flags must match usage").
@@ -695,6 +700,63 @@ pub(super) fn effect(f: &Func) -> Effect {
 }
 
 impl Module {
+    /// Lower a constant shift of the two unsigned dwords from join64.
+    /// DCE removes the original join when unused. No generated 32-bit
+    /// shift reaches the word width, including at the 32-bit boundary.
+    #[cfg(feature = "genesis-iv")]
+    pub(crate) fn shift_register_pair(
+        &mut self,
+        block: usize,
+        op: Bin,
+        x: V,
+        count: V,
+    ) -> Option<(V, V)> {
+        let (32, n) = self.int_k(count)? else { return None };
+        let n = (n & 63) as u32;
+        let &Op::Bin(Bin::Or, low, top) = self.op_of(x)? else { return None };
+        let &Op::Bin(Bin::Shl, high, half) = self.op_of(top)? else { return None };
+        let &Op::Cast(Cast::ZExt, lo) = self.op_of(low)? else { return None };
+        let &Op::Cast(Cast::ZExt, hi) = self.op_of(high)? else { return None };
+        if self.int_k(half) != Some((64, 32))
+            || self.int_bits(self.type_of(lo)) != Some(32)
+            || self.int_bits(self.type_of(hi)) != Some(32)
+            || !matches!(op, Bin::Shl | Bin::LShr | Bin::AShr)
+        {
+            return None;
+        }
+        if n == 0 {
+            return Some((lo, hi));
+        }
+        if n >= 32 {
+            let source = if op == Bin::Shl { lo } else { hi };
+            let shifted = if n == 32 {
+                source
+            } else {
+                let by = self.i32(n - 32);
+                self.bin(block, op, source, by)
+            };
+            let fill = if op == Bin::AShr {
+                let sign = self.i32(31);
+                self.bin(block, Bin::AShr, hi, sign)
+            } else {
+                self.i32(0)
+            };
+            return Some(if op == Bin::Shl { (fill, shifted) } else { (shifted, fill) });
+        }
+        let by = self.i32(n);
+        let cross = self.i32(32 - n);
+        if op == Bin::Shl {
+            let carry = self.bin(block, Bin::LShr, lo, cross);
+            let high = self.bin(block, op, hi, by);
+            Some((self.bin(block, op, lo, by), self.bin(block, Bin::Or, high, carry)))
+        } else {
+            // Only the high word propagates the sign of an arithmetic shift.
+            let carry = self.bin(block, Bin::Shl, hi, cross);
+            let low = self.bin(block, Bin::LShr, lo, by);
+            Some((self.bin(block, Bin::Or, low, carry), self.bin(block, op, hi, by)))
+        }
+    }
+
     /// Runs the clean-up passes named in `passes` ([`ALL`]: every one).
     pub(crate) fn optimise(&mut self, passes: u32) {
         let branches = AmdBranches::for_shader(
@@ -702,9 +764,88 @@ impl Module {
             crate::emit::by_hash::current_hash(),
         );
         self.optimise_with_branches(passes, branches);
+        #[cfg(feature = "genesis-v")]
+        if crate::emit::host_is_amd()
+            && crate::emit::active_genesis_v_trial(crate::emit::PROBE_BIT)
+        {
+            for _ in 0..3 {
+                if !self.share_probe_products() { break; }
+            }
+        }
+    }
+
+    // Screen-probe address generation repeats identical wrapping 32-bit
+    // products across branches. Only share pure integer multiplies. Both
+    // SSA operands dominate all occurrences and therefore their common
+    // dominator. Append after its definitions, before the terminator.
+    #[cfg(feature = "genesis-v")]
+    fn share_probe_products(&mut self) -> bool {
+        if self.blocks.is_empty() { return false; }
+        let tree = self.dominator_tree();
+        let int = self.int(32);
+        let mut groups = BTreeMap::<(V, V), Vec<(usize, u32)>>::new();
+        for &b in &tree.order {
+            for &id in &self.blocks[b].body {
+                let inst = &self.insts[id as usize];
+                if inst.ty == int && let Op::Bin(Bin::Mul, a @ V::Inst(_), bval @ V::Inst(_)) = inst.op {
+                    groups.entry((a.min(bval),a.max(bval))).or_default().push((b,id));
+                }
+            }
+        }
+        let mut repl = vec![None; self.insts.len()];
+        let mut moved = vec![false; self.insts.len()];
+        let mut place = Vec::new();
+        for (_, uses) in groups {
+            if uses.len() < 3 { continue; }
+            let (first, keep) = uses[0];
+            let dest = uses.iter().fold(first, |at,&(b,_)| tree.common(at,b));
+            if uses.iter().any(|&(b,_)| b == dest) { continue; }
+            for &(_,id) in &uses {
+                moved[id as usize] = true;
+                if id != keep { repl[id as usize] = Some(V::Inst(keep)); }
+            }
+            place.push((dest,keep));
+        }
+        if place.is_empty() { return false; }
+        for block in &mut self.blocks { block.body.retain(|&i| !moved[i as usize]); }
+        for (b,id) in place { self.blocks[b].body.push(id); }
+        self.rewrite_values(&repl);
+        true
+    }
+
+    // Each population count is in 0..=32. Their sum cannot wrap and is
+    // zero exactly when both words are zero. Keep shared results intact.
+    fn fold_empty_masks(&mut self) {
+        let mut uses = None;
+        for block in &self.blocks {
+            for &id in &block.body {
+                let Op::Cmp(pred::EQ | pred::NE, a, b) = self.insts[id as usize].op else {
+                    continue;
+                };
+                let sum = if self.int_k(b) == Some((32, 0)) {
+                    a
+                } else if self.int_k(a) == Some((32, 0)) {
+                    b
+                } else {
+                    continue;
+                };
+                let V::Inst(i) = sum else { continue };
+                let Op::Bin(Bin::Add, x, y) = self.insts[i as usize].op else { continue };
+                let count = |v| self.unary_arg(v, "dx.op.unaryBits.i32", 31);
+                if let (Some(lo), Some(hi)) = (count(x), count(y)) {
+                    let refs = uses.get_or_insert_with(|| self.instruction_uses());
+                    if [sum, x, y].iter().all(|v| matches!(v, V::Inst(j) if refs[*j as usize] == 1)) {
+                        self.insts[i as usize].op = Op::Bin(Bin::Or, lo, hi);
+                    }
+                }
+            }
+        }
     }
 
     fn optimise_with_branches(&mut self, passes: u32, branches: AmdBranches) {
+        if passes & EMPTY_MASK != 0 {
+            self.fold_empty_masks();
+        }
         let mut ped_search = branches == AmdBranches::Skinning && passes & FACTS != 0;
         if passes & (MODULE & !DEAD & !WIDE) != 0 {
             // Values merged in one round can make two joins the same in
@@ -1696,7 +1837,7 @@ impl Module {
         }
     }
 
-    fn fold_idiom(&mut self, i: u32, uniform: &[bool], changed: &mut bool) -> Option<V> {
+    fn fold_idiom(&mut self, i: u32, uniform: &[bool], prefix: bool, changed: &mut bool) -> Option<V> {
         if let Some((opcode, width, offset, value)) = self.bitfield_extract(i) {
             let ty = self.int(32);
             let sig = self.func_ty(ty, vec![ty; 4]);
@@ -1727,6 +1868,18 @@ impl Module {
             }
             if let Some(x) = self.countbits_clamp(bits) {
                 return self.replace_with_umin(i, x, 32, changed);
+            }
+            // Intersecting two low-bit prefixes keeps the shorter prefix.
+            // Only match a saturating mask: an unguarded shift wraps at 32.
+            if prefix && let Some(&Op::Bin(Bin::And, a, b)) = self.op_of(bits) {
+                for (mask, dynamic) in [(a, b), (b, a)] {
+                    if let Some((32, k)) = self.int_k(mask)
+                        && k != 0 && k & (k + 1) == 0
+                        && let Some(x) = self.countbits_clamp(dynamic)
+                    {
+                        return self.replace_with_umin(i, x, k.count_ones(), changed);
+                    }
+                }
             }
             let n = self.low_ones_width(bits)?;
             return (self.unsigned_max(n, 32, 6) <= 31).then_some(n);
@@ -4540,7 +4693,7 @@ impl Module {
                     continue;
                 }
                 if let Some(uniform) = &mut uniform {
-                    if let Some(v) = self.fold_idiom(i, uniform, &mut changed) {
+                    if let Some(v) = self.fold_idiom(i, uniform, passes & PREFIX != 0, &mut changed) {
                         repl[i as usize] = Some(v);
                         changed = true;
                         continue;
@@ -6942,6 +7095,7 @@ impl Module {
                     repl[id] = Some(arg);
                     any_repl = true;
                 } else if name == "dx.op.createHandleFromHeap"
+                    && !self.preserve_heap_nonuniform
                     && !keep_nu[id]
                     && let Some(&idx) = args.get(1)
                     && let Some(&nu) = args.get(3)
@@ -8472,6 +8626,42 @@ mod tests {
     use super::*;
     use crate::emit::shader::Shader;
 
+    #[cfg(feature = "genesis-v")]
+    #[test]
+    fn screen_probe_shares_only_equal_integer_products() {
+        let mut m = Module::default();
+        let entry = m.new_block();
+        let other = m.new_block();
+        let paths = [m.new_block(), m.new_block(), m.new_block()];
+        let ty = m.int(32);
+        let ptr = m.global("input", ty, 3);
+        let x = m.load(entry, ptr);
+        let one = m.i32(1);
+        let y = m.bin(entry, Bin::Add, x, one);
+        let z = m.bin(entry, Bin::Sub, x, one);
+        let first = m.cmp(entry, pred::NE, x, one);
+        let second = m.cmp(entry, pred::NE, y, one);
+        m.terminate(entry, Term::CondBr(first, paths[0], other));
+        m.terminate(other, Term::CondBr(second, paths[1], paths[2]));
+        let mut sums = Vec::new();
+        for (i, b) in paths.into_iter().enumerate() {
+            let (a, d) = if i == 1 { (y,x) } else { (x,y) };
+            let product = m.bin(b, Bin::Mul, a, d);
+            let distinct = m.bin(b, Bin::Mul, x, if i == 0 { x } else { z });
+            sums.push(m.bin(b, Bin::Add, product, distinct));
+            m.terminate(b, Term::Ret);
+        }
+        let cases = [0, 1, 7, 65535, 65536, 0x80000000, u32::MAX];
+        let before = sums.iter().map(|&s| cases.map(|v| eval_integer(&m, s, v))).collect::<Vec<_>>();
+        assert!(m.share_probe_products());
+        assert!(!m.share_probe_products());
+        assert_eq!(m.blocks[entry].body.iter().filter(|&&i| matches!(m.insts[i as usize].op, Op::Bin(Bin::Mul, ..))).count(), 1);
+        for (i, b) in paths.into_iter().enumerate() {
+            assert_eq!(m.blocks[b].body.len(), 2);
+            assert_eq!(before[i], cases.map(|v| eval_integer(&m, sums[i], v)));
+        }
+    }
+
     fn instruction(m: &Module, v: V) -> &Op {
         let V::Inst(i) = v else {
             panic!("expected an instruction")
@@ -8763,6 +8953,11 @@ mod tests {
     }
 
     fn count_low_ones(s: &mut Shader, b: usize, x: V, saturate: bool) -> V {
+        let bits = low_mask(s, b, x, saturate);
+        s.op(b, "unaryBits.i32", Attr::ReadNone, s.t.i32, 31, &[bits])
+    }
+
+    fn low_mask(s: &mut Shader, b: usize, x: V, saturate: bool) -> V {
         let n31 = s.m.i32(31);
         let shift = s.m.bin(b, Bin::And, x, n31);
         let one = s.m.i32(1);
@@ -8774,7 +8969,94 @@ mod tests {
             let test = s.m.cmp(b, pred::IUGE, x, n32);
             bits = s.m.select(b, test, full, bits);
         }
-        s.op(b, "unaryBits.i32", Attr::ReadNone, s.t.i32, 31, &[bits])
+        bits
+    }
+
+    #[test]
+    fn genesis_empty_masks() {
+        for (enabled, shared, threshold, opcode) in [
+            (true, false, 0, 31),
+            (false, false, 0, 31),
+            (true, true, 0, 31),
+            (true, false, 1, 31),
+            (true, false, 0, 32),
+        ] {
+            for pred in [pred::EQ, pred::NE] {
+                let mut s = Shader::new(false);
+                let b = s.entry;
+                let ptr = s.m.global("x", s.t.i32, 3);
+                let x = s.m.load(b, ptr);
+                let shift = s.m.i32(16);
+                let mask = s.m.i32(65535);
+                let lo = s.m.bin(b, Bin::And, x, mask);
+                let hi = s.m.bin(b, Bin::LShr, x, shift);
+                let a = s.op(b, "unaryBits.i32", Attr::ReadNone, s.t.i32, 31, &[lo]);
+                let c = s.op(b, "unaryBits.i32", Attr::ReadNone, s.t.i32, opcode, &[hi]);
+                let sum = s.m.bin(b, Bin::Add, a, c);
+                if shared {
+                    s.m.store(b, ptr, sum);
+                }
+                let k = s.m.i32(threshold);
+                let (l, r) = if pred == pred::EQ { (k, sum) } else { (sum, k) };
+                let test = s.m.cmp(b, pred, l, r);
+                let one = s.m.i32(1);
+                let zero = s.m.i32(0);
+                let result = s.m.select(b, test, one, zero);
+                s.m.store(b, ptr, result);
+                s.m.terminate(b, Term::Ret);
+                s.m.optimise(DEAD | if enabled { EMPTY_MASK } else { 0 });
+                let folded = enabled && !shared && threshold == 0 && opcode == 31;
+                assert_eq!(calls(&s.m, b, "dx.op.unaryBits.i32").len(), if folded { 0 } else { 2 });
+                if folded {
+                    for n in [0, 1, 65535, 65536, 0x80000000, u32::MAX] {
+                        assert_eq!(eval_integer(&s.m, result, n), u32::from((n == 0) == (pred == pred::EQ)));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn genesis_prefix_counts() {
+        for width in 1..32 {
+            let mut baseline = None;
+            for (enabled, saturated, sparse) in [
+                (false, true, false),
+                (true, true, false),
+                (true, false, false),
+                (true, true, true),
+            ] {
+                let mut s = Shader::new(false);
+                let b = s.entry;
+                let ptr = s.m.global("x", s.t.i32, 3);
+                let x = s.m.load(b, ptr);
+                let bits = low_mask(&mut s, b, x, saturated);
+                let k = if sparse { 0x5555_5555 } else { (1u32 << width) - 1 };
+                let mask = s.m.i32(k);
+                let (a, c) = if width % 2 == 0 { (mask, bits) } else { (bits, mask) };
+                let masked = s.m.bin(b, Bin::And, a, c);
+                let count = s.op(b, "unaryBits.i32", Attr::ReadNone, s.t.i32, 31, &[masked]);
+                s.m.store(b, ptr, count);
+                s.m.terminate(b, Term::Ret);
+                s.m.optimise(ALL | if enabled { PREFIX } else { 0 });
+                let size = s.m.blocks[b].body.len();
+                if !enabled {
+                    baseline = Some(size);
+                }
+                let folded = enabled && saturated && !sparse;
+                assert_eq!(calls(&s.m, b, "dx.op.unaryBits.i32").is_empty(), folded);
+                if folded {
+                    assert!(size < baseline.unwrap());
+                    let result = s.m.blocks[b].body.iter().find_map(|&i| match s.m.insts[i as usize].op {
+                        Op::Store(_, v) => Some(v),
+                        _ => None,
+                    }).unwrap();
+                    for n in (0..=65).chain([u32::MAX]) {
+                        assert_eq!(eval_integer(&s.m, result, n), n.min(width));
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -11639,6 +11921,72 @@ mod pr3145_tests {
 
     // ---- the passes against an interpreter, on random programs ----
 
+    #[cfg(feature = "genesis-iv")]
+    #[test]
+    fn genesis_iv_register_shift_ir() {
+        fn program(op: Bin, count: u32, enabled: bool) -> Module {
+            let Kit { mut m, b, writes, .. } = kit();
+            let word = m.int(32);
+            let wide = m.int(64);
+            let ty = m.func_ty(word, vec![word, word]);
+            let input = m.function("dx.op.loadInput.i32", ty, Some(Attr::ReadNone), false);
+            let (zero, one) = (m.i32(0), m.i32(1));
+            let lo = m.call(b, input, vec![zero, zero]);
+            let hi = m.call(b, input, vec![zero, one]);
+            let low = m.cast(b, Cast::ZExt, lo, wide);
+            let high = m.cast(b, Cast::ZExt, hi, wide);
+            let half = m.int_const(wide, 32);
+            let top = m.bin(b, Bin::Shl, high, half);
+            let x = m.bin(b, Bin::Or, low, top);
+            let n = m.i32(count);
+            let (lo, hi) = if enabled {
+                assert_eq!(m.shift_register_pair(b, op, x, hi), None, "dynamic shift");
+                assert_eq!(m.shift_register_pair(b, op, low, n), None, "unpaired source");
+                m.shift_register_pair(b, op, x, n).unwrap()
+            } else {
+                let k63 = m.i32(63);
+                let by = m.bin(b, Bin::And, n, k63);
+                let by = m.cast(b, Cast::ZExt, by, wide);
+                let shifted = m.bin(b, op, x, by);
+                let lo = m.cast(b, Cast::Trunc, shifted, word);
+                let hi = m.bin(b, Bin::LShr, shifted, half);
+                (lo, m.cast(b, Cast::Trunc, hi, word))
+            };
+            m.call(b, writes, vec![lo, hi]);
+            m.terminate(b, Term::Ret);
+            m.optimise(ALL);
+            m
+        }
+
+        for op in [Bin::LShr, Bin::Shl, Bin::AShr] {
+            for n in (0..=65).chain([127, u32::MAX]) {
+                let before = program(op, n, false);
+                let after = program(op, n, true);
+                assert!(!after.usage().int64);
+                assert!(body(&after, 0) <= body(&before, 0));
+                if n == 8 {
+                    assert!(body(&after, 0) < body(&before, 0));
+                    if op == Bin::LShr {
+                        // Packed traversal address, including two inputs and a store.
+                        assert_eq!((body(&before, 0), body(&after, 0)), (11, 7));
+                    }
+                }
+                for x in (0..64).map(|i| 1u64 << i).chain([0, u64::MAX, 0xfedc_ba98_7654_3210]) {
+                    let words = [x as u32, (x >> 32) as u32];
+                    let expected = match op {
+                        Bin::LShr => x.wrapping_shr(n),
+                        Bin::AShr => (x as i64).wrapping_shr(n) as u64,
+                        _ => x.wrapping_shl(n),
+                    };
+                    let trace = run(&after, &words);
+                    assert_eq!(trace, run(&before, &words), "{op:?} {n} {x:#x}");
+                    assert_eq!(trace[0].1, [expected & 0xffff_ffff, expected >> 32]);
+                }
+                after.write();
+            }
+        }
+    }
+
     /// Runs `m` on `inputs`: the stores it makes, in order (and how it
     /// ended). Reads a value before its definition ran: a panic.
     fn run(m: &Module, inputs: &[u32]) -> Vec<(String, Vec<u64>)> {
@@ -13052,6 +13400,15 @@ mod pr3145_tests {
 
     #[test]
     fn wave_uniform_tracks_srv_loads_and_uniform_phis_and_rejects_divergent_phis() {
+        assert_eq!(heap_descriptor_marks_after_cleanup(false), (Some(false), Some(true)));
+    }
+
+    #[test]
+    fn rdna2_workaround_keeps_descriptor_marks_through_cleanup() {
+        assert_eq!(heap_descriptor_marks_after_cleanup(true), (Some(true), Some(true)));
+    }
+
+    fn heap_descriptor_marks_after_cleanup(preserve: bool) -> (Option<bool>, Option<bool>) {
         let Kit {
             mut m,
             b: entry,
@@ -13123,6 +13480,7 @@ mod pr3145_tests {
         let _w = m.call(d_join, writes, vec![use_u0, use_d0]);
         m.terminate(d_join, Term::Ret);
 
+        m.set_preserve_heap_nonuniform(preserve);
         m.optimise(ALL);
 
         let heap_nu_flag = |b_idx: usize| -> Option<bool> {
@@ -13137,8 +13495,7 @@ mod pr3145_tests {
                 None
             })
         };
-        assert_eq!(heap_nu_flag(u_join), Some(false), "uniform SRV + uniform Phi should clear nonUniformIndex");
-        assert_eq!(heap_nu_flag(d_join), Some(true), "divergent diamond Phi must keep nonUniformIndex=true");
+        (heap_nu_flag(u_join), heap_nu_flag(d_join))
     }
 
     #[test]

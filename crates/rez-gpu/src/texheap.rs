@@ -144,7 +144,11 @@ fn allocator(host: &crate::host::Host) -> Option<&'static Allocator> {
     // Query budget before entering `OnceLock::get_or_init` to avoid any re-entrancy
     // through `cardmem::look() -> texheap::bytes()`.
     let override_mb = std::env::var("REZ_TEX_BLOCK_MB").ok();
-    let block = select_block_size(override_mb.as_deref(), crate::cardmem::figures());
+    let figures = crate::cardmem::figures();
+    let mut block = select_block_size(override_mb.as_deref(), figures);
+    if crate::genesis::iii::enabled(crate::genesis::iii::MEMORY) && override_mb.is_none() && let Some(f) = figures {
+        block = crate::genesis::iii::block(block, f.target().saturating_sub(f.used));
+    }
     ALLOCATOR
         .get_or_init(|| {
             // SAFETY: plain queries and object creation; the allocator

@@ -1550,7 +1550,7 @@ Object.assign(STRINGS.en, {
 });
 Object.assign(STRINGS.en, {
   'nav.mods': 'Mods', 'mods.title': 'Mods', 'mods.menu': 'Mod menu (story mode)',
-  'mods.intro': "Optional and off by default. ReZ Menu (with the ReZ look, keys that don't clash with the engine). The launcher uses the menu included in V2.4, checks its SHA-256 and puts only the chosen one in the game when you press Play. Opens with F2.",
+  'mods.intro': "Optional and off by default. ReZ Menu (with the ReZ look, keys that don't clash with the engine). Car and NPC spawners, bodyguards, player powers, weapons, vehicle workshop, teleport, world controls, sandbox powers and a camera studio. Search all options or pin favourites with Tab. The launcher verifies the bundled menu and installs it when enabled. Opens with F2.",
   'mods.warn': 'Warning: story mode only, at your own risk, never online. A trainer can affect your saved games: back them up (Saves page) before using it.',
   'mods.choice': 'Menu in the game', 'mods.off.name': 'Off',
   'mods.install': 'Install / update', 'mods.uninstall': 'Uninstall',
@@ -1973,8 +1973,9 @@ function renderMemory() {
   if (!memAdvice) { if (!memAsked) loadMemoryAdvice(); return; }
   // Only what this version's start hands on to the engine is shown.
   const r = memAdvice.reach || {};
-  for (const [id, on] of [['#mem-vram', r.card_budget && memAdvice.vram_mb > 0], ['#mem-kept', r.kept_mips], ['#mem-stream', r.stream_budget], ['#mem-inflate', r.inflate_cache]]) $(id).closest('.field').hidden = !on;
-  $('#mem-vram-auto').closest('.switch').hidden = !(r.card_budget && memAdvice.vram_mb > 0);
+  const hasTarget = !!r.card_target || (!!r.card_budget && memAdvice.vram_mb > 0);
+  for (const [id, on] of [['#mem-vram', hasTarget], ['#mem-kept', r.kept_mips], ['#mem-stream', r.stream_budget], ['#mem-inflate', r.inflate_cache]]) $(id).closest('.field').hidden = !on;
+  $('#mem-vram-auto').closest('.switch').hidden = !hasTarget;
   const c = state.config, auto = !c.vram_manual;
   const pct = auto ? memAdvice.auto_pct : Math.min(Math.max(c.texture_room, memAdvice.min_pct), memAdvice.max_pct);
   $('#mem-card').textContent = (memAdvice.vram_mb ? t('mem.card').replace('{mb}', memAdvice.vram_mb) : t('mem.cardunknown')).replace('{pct}', memAdvice.auto_pct);

@@ -31,6 +31,13 @@ rez-ultrawide.workspace = true
 tracing.workspace = true
 
 [features]
+genesis-v = ["genesis-iv", "rez-gpu/genesis-v"]
+genesis-iv = ["genesis-iii", "rez-gpu/genesis-iv"]
+genesis-iii = ["rez-gpu/genesis-iii"]
+cpu-layout = ["rez-gpu/cpu-layout"]
+cpu-barriers = ["rez-gpu/cpu-barriers"]
+cpu-plan = ["cpu-barriers", "cpu-layout"]
+command-trace = ["rez-gpu/command-trace"]
 replay = ["rez-gpu/replay"]
 # Debug-level logs and the debugging switches (frame capture, stack dumps,
 # the host debug layer, scripted keys). Off in a plain release build.

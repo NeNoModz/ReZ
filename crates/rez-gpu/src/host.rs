@@ -24,6 +24,11 @@ use crate::askwhy::{Ask, Who};
 use crate::hostmem::Pool;
 
 mod cardwait;
+#[cfg(feature = "genesis-v")]
+pub(crate) mod copy_progress;
+mod genesis_queue;
+#[cfg(any(not(feature = "diagnostics"), test))]
+mod flight_window;
 mod sweepfree;
 pub(crate) mod sendprep;
 
@@ -230,6 +235,8 @@ pub(crate) struct Host {
     /// for last ([`Host::order`]); held while a wait is put on a queue, so
     /// that what any thread sends after it is behind it.
     waited: Mutex<[u64; 2]>,
+    #[cfg(feature = "genesis-iii")]
+    observed_other: [std::sync::atomic::AtomicU64; 2],
     /// Per host queue, the other queue's fence value the title's waits put
     /// its work behind, the highest so far ([`Host::title_ordered`]).
     ordered: [std::sync::atomic::AtomicU64; 2],
@@ -251,6 +258,8 @@ pub(crate) struct Host {
     /// Per host queue, the value of `copy_fence` it was told to wait for
     /// last, or found reached ([`Host::behind_copies`]).
     copy_waited: Mutex<[u64; 2]>,
+    #[cfg(feature = "genesis-v")]
+    copy_covered: [AtomicU64; 2],
     /// Signalled on the graphics queue behind changes to the tile mappings
     /// of the pieces' buffers ([`Host::geometry_tiles_sent`]): the last
     /// value signalled, and the value the copy queue was told to wait for
@@ -440,6 +449,7 @@ impl<R: std::borrow::Borrow<ID3D12Resource>> CopyUp<R> {
 }
 
 mod amd_upload;
+mod copy_spans_fast;
 mod copy_stream;
 
 /// One upload's surviving destination bytes, `[from, to)`.
@@ -463,6 +473,9 @@ fn copy_spans(places: impl ExactSizeIterator<Item = (usize, u64, u64)>) -> Vec<C
     let mut spans: Vec<CopySpan> = Vec::with_capacity(starts.len());
     let mut active = std::collections::BinaryHeap::new();
     for buffer in starts.chunk_by(|a, b| a.0 == b.0) {
+        if copy_spans_fast::append_disjoint(buffer, &mut spans) {
+            continue;
+        }
         let mut next = buffer.iter().peekable();
         let mut at = buffer[0].1;
         loop {
@@ -2568,6 +2581,8 @@ fn create(usage: HostUse) -> Result<Host, DeviceFailure> {
             submitted: Mutex::new([0; 2]),
             signalled: [const { std::sync::atomic::AtomicU64::new(0) }; 2],
             waited: Mutex::new([0; 2]),
+            #[cfg(feature = "genesis-iii")]
+            observed_other: Default::default(),
             ordered: [const { std::sync::atomic::AtomicU64::new(0) }; 2],
             sends_made: std::sync::atomic::AtomicBool::new(false),
             sends_at: std::sync::atomic::AtomicU64::new(0),
@@ -2576,6 +2591,8 @@ fn create(usage: HostUse) -> Result<Host, DeviceFailure> {
             copy_fence,
             copy_sent: std::sync::atomic::AtomicU64::new(0),
             copy_waited: Mutex::new([0; 2]),
+            #[cfg(feature = "genesis-v")]
+            copy_covered: [const { AtomicU64::new(0) }; 2],
             tiles_fence,
             tiles_sent: std::sync::atomic::AtomicU64::new(0),
             tiles_waited: std::sync::atomic::AtomicU64::new(0),
@@ -2669,6 +2686,8 @@ const DIRTY_SCRATCH: u16 = 1 << 10;
 const DIRTY_CARD_FILLS: u16 = 1 << 11;
 const DIRTY_CARD_DECLARED: u16 = 1 << 12;
 const DIRTY_CARD_CLOSED: u16 = 1 << 13;
+#[cfg(feature = "genesis-iii")]
+const DIRTY_BOXED_ENTRIES: u16 = 1 << 14;
 
 /// A mask can add a second field to one already marked by this recording.
 /// Only skip the atomic update when *all* the requested fields are dirty.
@@ -3924,9 +3943,11 @@ struct CardWork {
 
 /// What the fetch inside flights needs ([`inflight_fetch`], [`CARD_FETCH`]).
 struct CardInflight {
+    // Fixed at creation. Never switch ticket counters while plans are live.
+    fused: Option<card_fused::Pass>,
     root: ID3D12RootSignature,
     pso: ID3D12PipelineState,
-    /// PC memory, mapped (buffer, mapping, bytes): dword 0 the counter of
+    /// PC memory, mapped (buffer, mapping, bytes): dword 0 the legacy counter of
     /// tickets, then one dword per dword of `CardWork::differs`, the entry
     /// of that piece.
     table: (ID3D12Resource, usize, u64),
@@ -4275,7 +4296,17 @@ cbuffer Span : register(b0) {
     uint pieces;
     uint out_at;
     uint compare;
+#ifdef REZ_CARD_FUSED
+    uint landed;
+    uint slots;
+#endif
 };
+#ifdef REZ_CARD_FUSED
+RWStructuredBuffer<uint> table : register(u2);
+RWStructuredBuffer<uint> fetched : register(u3);
+RWStructuredBuffer<uint> counter : register(u4);
+groupshared uint ticket;
+#endif
 StructuredBuffer<uint> now : register(t0);
 RWStructuredBuffer<uint> hashes : register(u0);
 RWStructuredBuffer<uint> differs : register(u1);
@@ -4304,6 +4335,51 @@ void main(uint3 group : SV_GroupID, uint t : SV_GroupIndex) {
     h ^= h >> 16;
     part[t] = h;
     GroupMemoryBarrierWithGroupSync();
+#ifdef REZ_CARD_FUSED
+    // Addition in each uint component wraps modulo 2^32. Reduce eight
+    // columns independently and let lane zero sum their eight totals.
+    if (t < 8u) {
+        uint4 column = part[t];
+        [unroll]
+        for (uint i = 8u; i < 64u; i += 8u) column += part[t + i];
+        part[t] = column;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (t == 0u) {
+        uint4 sum = part[0];
+        [unroll]
+        for (uint i = 1u; i < 8u; ++i) sum += part[i];
+        uint hw = piece * 4u;
+        uint4 old = uint4(hashes[hw], hashes[hw + 1u], hashes[hw + 2u], hashes[hw + 3u]);
+        hashes[hw] = sum.x;
+        hashes[hw + 1u] = sum.y;
+        hashes[hw + 2u] = sum.z;
+        hashes[hw + 3u] = sum.w;
+        bool changed = any(sum != old);
+        uint index = out_at / 4u + group.x;
+        differs[index] = changed ? 1u : 0u;
+        uint entry = 0xffffffffu;
+        if (changed) {
+            InterlockedAdd(counter[0], 1u, entry);
+        }
+        table[1u + index] = entry;
+        ticket = entry;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    uint k = ticket;
+    if (k != 0xffffffffu && (k - landed) < slots) {
+        uint into = (k % slots) * SLOT_WORDS;
+        [loop]
+        for (uint at = lo + t * 16u; at < hi; at += 1024u) {
+            uint w = at / 4u;
+            uint d = into + (at - lo) / 4u;
+            fetched[d] = now[w];
+            fetched[d + 1u] = now[w + 1u];
+            fetched[d + 2u] = now[w + 2u];
+            fetched[d + 3u] = now[w + 3u];
+        }
+    }
+#else
     if (t != 0u || group.x >= pieces) return;
     uint4 all = uint4(0u, 0u, 0u, 0u);
     [loop]
@@ -4326,6 +4402,7 @@ void main(uint3 group : SV_GroupID, uint t : SV_GroupIndex) {
         hashes[hw + 2u] = all.z;
         hashes[hw + 3u] = all.w;
     }
+#endif
 }
 "#;
 
@@ -4590,6 +4667,9 @@ impl CardCompares {
         Some(at)
     }
 }
+
+mod card_fused;
+mod card_hash_runs;
 
 #[cfg(test)]
 mod card_compare_tests;
@@ -5321,7 +5401,7 @@ impl Flight {
     /// What this flight touches, materialized once on first cross-queue query.
     fn touch_ref(&self) -> Option<&Touch> {
         Some(self.touch.as_ref()?.get_or_build(|noted, from| {
-            let runs: Vec<&HostList> = self.order.iter().map(|&i| self.lists[i].host()).collect();
+            let runs: smallvec::SmallVec<[&HostList; 8]> = self.order.iter().map(|&i| self.lists[i].host()).collect();
             Touch::of(&runs, self.card.as_ref(), noted, from)
         }))
     }
@@ -5428,6 +5508,9 @@ impl std::ops::Deref for TouchRanges {
 /// by a computed index is not in it.
 #[derive(Default)]
 struct Touch {
+    // Copy-back facts collected once, reused for each opposite flight.
+    bracket_any: bool,
+    bracket_read_only: bool,
     textures: FastMap<usize, TexUse>,
     /// By host copy (its pointer): title address ranges, sorted and joined.
     reads: FastMap<usize, TouchRanges>,
@@ -5490,8 +5573,10 @@ impl Touch {
                         _ => {}
                     }
                 }
-                for &key in deferred.copies_held.keys() {
-                    t.held.insert(key);
+                // The list itself keeps ownership. This separate index only
+                // feeds the legacy pair census and diagnostic send labels.
+                if !crate::genesis::enabled() || cfg!(feature = "diagnostics") {
+                    t.held.extend(deferred.copies_held.keys().copied());
                 }
             }
             if list.has_dirty(DIRTY_CARD_DECLARED) {
@@ -5513,7 +5598,10 @@ impl Touch {
         }
         // The layer's own: a texture taken to a copy layout and back.
         for &key in &noted.moves {
-            t.textures.entry(key).or_insert(TexUse { write: false, bracket: false }).bracket = true;
+            let usage = t.textures.entry(key).or_insert(TexUse { write: false, bracket: false });
+            usage.bracket = true;
+            t.bracket_any = true;
+            t.bracket_read_only |= !usage.write;
         }
         t.fills.extend(noted.read.iter().copied());
         if let Some(plan) = card {
@@ -8175,8 +8263,10 @@ impl Host {
                 PreludeWork::Sync => crate::barriers::sync_on(list7.expect("barrier interface for a repeated wait")),
                 PreludeWork::TitleBarriers(batches) => {
                     let list7 = list7.expect("barrier interface for title barriers");
-                    for batch in batches {
-                        batch.record(list7);
+                    if crate::genesis::iii::enabled(crate::genesis::iii::BATCH) {
+                        crate::barriers::record_runs(list7, &batches);
+                    } else {
+                        for batch in batches { batch.record(list7); }
                     }
                 }
                 PreludeWork::Fills(fills) => {
@@ -8602,7 +8692,11 @@ impl Host {
     /// CPU submission preparation. Called under the submission lock, as
     /// [`Host::copy_send`] is.
     fn signal_copies(&self) {
-        if COPIES_UNSIGNALLED.swap(false, Ordering::Relaxed) {
+        #[cfg(feature = "genesis-v")]
+        let pending = copy_progress::take_pending(&COPIES_UNSIGNALLED, crate::genesis_v::enabled(crate::genesis_v::COPY2));
+        #[cfg(not(feature = "genesis-v"))]
+        let pending = COPIES_UNSIGNALLED.swap(false, Ordering::Relaxed);
+        if pending {
             let value = self.copy_sent.load(Ordering::Acquire) + 1;
             // SAFETY: our queue and its fence.
             if let Err(e) = unsafe { self.copy_queue.Signal(&self.copy_fence, value) } {
@@ -8629,6 +8723,15 @@ impl Host {
         }
         self.signal_copies();
         let value = self.copy_sent.load(Ordering::Acquire);
+        // Only publish a dependency once completed or successfully enqueued.
+        // A stale observation falls back to the original locked path.
+        #[cfg(feature = "genesis-v")]
+        let publish = crate::genesis_v::enabled(crate::genesis_v::COPY | crate::genesis_v::COPY2);
+        #[cfg(feature = "genesis-v")]
+        if publish && value <= self.copy_covered[queue].load(Ordering::Acquire) {
+            crate::genesis_v::note(crate::genesis_v::COVERED);
+            return;
+        }
         let mut waited = self.copy_waited.lock().unwrap_or_else(|e| e.into_inner());
         if value <= waited[queue] {
             return;
@@ -8637,6 +8740,13 @@ impl Host {
         COPY_WAITS[0].fetch_add(1, Ordering::Relaxed);
         // SAFETY: a plain query.
         if unsafe { self.copy_fence.GetCompletedValue() } >= value {
+            #[cfg(feature = "genesis-v")]
+            {
+                crate::genesis_v::note(crate::genesis_v::COMPLETE);
+                if publish {
+                    self.copy_covered[queue].store(value, Ordering::Release);
+                }
+            }
             return;
         }
         // SAFETY: our queue and the copy queue's fence, at a value whose
@@ -8645,7 +8755,14 @@ impl Host {
             fail(format_args!("a host queue could not be told to wait for the copy queue ({e})"));
         }
         COPY_WAITS[1].fetch_add(1, Ordering::Relaxed);
-        crate::cardzones::behind(queue, crate::cardzones::WAIT_COPY);
+        crate::cardzones::behind_copy(queue, value);
+        #[cfg(feature = "genesis-v")]
+        {
+            crate::genesis_v::note(crate::genesis_v::QUEUED);
+            if publish {
+                self.copy_covered[queue].store(value, Ordering::Release);
+            }
+        }
     }
 
     /// Ahead of submission `number`'s lists and of everything else of it:
@@ -9391,6 +9508,7 @@ impl Host {
                     ..Default::default()
                 })?;
                 Ok(CardInflight {
+                    fused: card_fused::Pass::optional(self),
                     root,
                     pso,
                     table: (table, table_data as usize, 4 + results),
@@ -9461,6 +9579,9 @@ impl Host {
         // ([`Host::graphics_send`]): the newest, and the host copies they
         // name (`None`: one of them is not known). Taken before the order of
         // the queue is held, which the line's lock must not be taken under.
+        #[cfg(not(feature = "diagnostics"))]
+        let air = self.latest_compute_flight();
+        #[cfg(feature = "diagnostics")]
         let air = self
             .flights(crate::queues::COMPUTE, 0, |flights, waited| {
                 let live: Vec<_> = flights.iter().filter(|f| f.0 > waited).collect();
@@ -9516,6 +9637,13 @@ impl Host {
         if !dirty.is_empty() || !copies.is_empty() {
             self.sends_made.store(true, Ordering::Relaxed);
         }
+        #[cfg(not(feature = "diagnostics"))]
+        if let Some(latest) = air
+            && (!dirty.is_empty() || !copies.is_empty())
+        {
+            self.order(crate::queues::GRAPHICS, latest, crate::queues::WHY_SEND);
+        }
+        #[cfg(feature = "diagnostics")]
         if let Some((latest, named)) = &air
             && (!dirty.is_empty() || !copies.is_empty())
         {
@@ -9629,16 +9757,19 @@ impl Host {
                             list.SetComputeRoot32BitConstants(0, 6, constants.as_ptr().cast(), 0);
                             list.Dispatch(run.pieces, 1, 1);
                         } else {
-                            let mut total_pieces = 0u64;
-                            for &(a, b) in ranges {
-                                let run = shadow.card_run(a, b);
-                                total_pieces += u64::from(run.pieces);
-                                let constants = [run.first, run.skew, size as u32, run.pieces, 0, 0];
+                            // All byte-exact copies and their transitions precede
+                            // this loop. Mode 0 hashes complete pieces, so dirty
+                            // ranges in the same piece see identical input.
+                            let spans = ranges.iter().map(|&(a, b)| {
+                                let s = shadow.card_run(a, b);
+                                card_hash_runs::Span { first: s.first, pieces: s.pieces, skew: s.skew }
+                            });
+                            let (passes, pieces) = card_hash_runs::record(size as u32, spans, |constants| {
                                 list.SetComputeRoot32BitConstants(0, 6, constants.as_ptr().cast(), 0);
-                                list.Dispatch(run.pieces, 1, 1);
-                            }
-                            CARD_PASSES[0].fetch_add(ranges.len() as u64, Ordering::Relaxed);
-                            CARD_PASSES[1].fetch_add(total_pieces, Ordering::Relaxed);
+                                list.Dispatch(constants[3], 1, 1);
+                            });
+                            CARD_PASSES[0].fetch_add(passes, Ordering::Relaxed);
+                            CARD_PASSES[1].fetch_add(pieces, Ordering::Relaxed);
                         }
                     }
                     if merge_copies {
@@ -9749,11 +9880,12 @@ impl Host {
                         allocator.Reset()?;
                         list.Reset(allocator, None)?;
                     }
-                    const NAME: &str = "layer: compare of card copies";
+                    let fused = flown && work.inflight.as_ref().is_some_and(|f| f.fused.is_some());
+                    let name = if fused { "layer: fused compare and fetch of card copies" } else { "layer: compare of card copies" };
                     if let Some(tail) = tail {
-                        tail.mark(NAME);
+                        tail.mark(name);
                     } else {
-                        crate::cardzones::layer(list, false, NAME);
+                        crate::cardzones::layer(list, false, name);
                     }
                     // What the submission's shaders wrote, first.
                     list.ResourceBarrier(&[D3D12_RESOURCE_BARRIER {
@@ -9765,17 +9897,32 @@ impl Host {
                             }),
                         },
                     }]);
-                    list.SetComputeRootSignature(&work.root);
-                    list.SetPipelineState(&work.pso);
+                    // The runs use disjoint hash and result indices per shadow.
+                    // Only the ticket counter is shared, and now is read-only
+                    // throughout. The opening UAV barrier still orders flights.
+                    let mut constants = [0u32; 8];
+                    constants[5] = if flown { 2 } else { 1 };
+                    let mut every = true;
+                    if fused {
+                        let flight = work.inflight.as_mut().unwrap();
+                        let pass = flight.fused.as_mut().unwrap();
+                        pass.bind(list, &flight.table.0, &flight.fetched.0);
+                        constants[6] = flight.landed;
+                        constants[7] = flight.fetched.2;
+                    } else {
+                        list.SetComputeRootSignature(&work.root);
+                        list.SetPipelineState(&work.pso);
+                    }
                     list.SetComputeRootUnorderedAccessView(3, work.differs.0.GetGPUVirtualAddress());
                     for run in &compares.runs {
                         let shadow = &plan.ranges[run.owner].shadow;
                         let Some((_, Some(before), size)) = shadow.card_sides() else {
+                            every = false;
                             continue;
                         };
-                        let [first, skew, size, pieces, out_at] = run.constants(size);
-                        let constants = [first, skew, size, pieces, out_at, if flown { 2 } else { 1 }];
-                        list.SetComputeRoot32BitConstants(0, 6, constants.as_ptr().cast(), 0);
+                        constants[..5].copy_from_slice(&run.constants(size));
+                        let pieces = run.pieces;
+                        list.SetComputeRoot32BitConstants(0, if fused { 8 } else { 6 }, constants.as_ptr().cast(), 0);
                         list.SetComputeRootShaderResourceView(1, shadow.buffer.GetGPUVirtualAddress());
                         list.SetComputeRootUnorderedAccessView(2, before.GetGPUVirtualAddress());
                         list.Dispatch(pieces, 1, 1);
@@ -9784,7 +9931,10 @@ impl Host {
                     // The fetch inside the flight (`inflight_fetch`): behind
                     // every compare of the list, the pieces they flagged go
                     // to slots in the PC's memory.
-                    if flown && let Some(inflight) = &work.inflight {
+                    if fused {
+                        plan.inflight = every;
+                        plan.inflight_landed = constants[6];
+                    } else if flown && let Some(inflight) = &work.inflight {
                         list.ResourceBarrier(&[D3D12_RESOURCE_BARRIER {
                             Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
                             Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
@@ -10596,10 +10746,24 @@ impl Host {
             return false;
         }
         let mut waited = self.waited.lock().unwrap_or_else(|e| e.into_inner());
-        // SAFETY: a plain query.
-        if value <= waited[queue] || unsafe { self.fences[crate::queues::other(queue)].GetCompletedValue() } >= value {
+        if value <= waited[queue] {
             return false;
         }
+        // Never conflate observed completion with an enqueued GPU wait.
+        // SAFETY: query a live host fence under the original wait lock.
+        let read = || unsafe { self.fences[crate::queues::other(queue)].GetCompletedValue() };
+        #[cfg(feature = "genesis-iii")]
+        let done = if crate::genesis::iii::enabled(crate::genesis::iii::SYNC) {
+            let cell = &self.observed_other[queue];
+            crate::genesis::iii::completed(cell.load(Ordering::Relaxed), value, read, |v| {
+                cell.store(v, Ordering::Relaxed)
+            })
+        } else {
+            read() >= value
+        };
+        #[cfg(not(feature = "genesis-iii"))]
+        let done = read() >= value;
+        if done { return false; }
         // SAFETY: our queue and the other queue's fence, at a value whose
         // signal is on that queue.
         if let Err(e) = unsafe { self.queues[queue].Wait(&self.fences[crate::queues::other(queue)], value) } {
@@ -10618,6 +10782,13 @@ impl Host {
             clock.waits[queue].notify_one();
         }
         true
+    }
+
+    /// Profiling sample only. Never promote this to queued wait coverage.
+    #[cfg(feature = "genesis-v")]
+    pub(crate) fn copy_progress(&self) -> u64 {
+        // SAFETY: a nonblocking query of our live copy fence.
+        unsafe { self.copy_fence.GetCompletedValue() }
     }
 
     /// What host queue `queue`'s clock reads now, the clock its lists'
@@ -10714,13 +10885,46 @@ impl Host {
         Ok((marks, last))
     }
 
-    /// Whether host queue `of` still has work signalled above `floor` that
-    /// the card has not completed, checked without taking the `waited` or line locks.
+    /// The newest compute flight a graphics send must follow. Resource
+    /// names only classify this wait in diagnostics. Do not build Touch
+    /// maps under the line lock just to choose a diagnostic category.
+    #[cfg(not(feature = "diagnostics"))]
+    fn latest_compute_flight(&self) -> Option<u64> {
+        use crate::queues::{COMPUTE, GRAPHICS};
+        let latest = self.signalled[COMPUTE].load(Ordering::Acquire);
+        let waited = self.waited.lock().unwrap_or_else(|e| e.into_inner())[GRAPHICS];
+        if latest <= waited {
+            return None;
+        }
+        // SAFETY: a plain query.
+        let done = unsafe { self.fences[COMPUTE].GetCompletedValue() };
+        let covered = flight_window::covered(0, done, waited);
+        if latest <= covered {
+            return None;
+        }
+        let line = line();
+        let fences = line.line.iter().filter_map(|item| match item {
+            Late::Run(flight) if flight.queue == COMPUTE => Some(flight.fence),
+            _ => None,
+        });
+        flight_window::newest(fences, covered)
+    }
+
+    /// Whether host queue `of` has outstanding work that needs inspection.
+    /// Diagnostics also count pairs already ordered by a host wait.
     fn has_flights(&self, of: usize, floor: u64) -> bool {
         let latest = self.signalled[of].load(Ordering::Acquire);
         if latest <= floor {
             return false;
         }
+        #[cfg(not(feature = "diagnostics"))]
+        let floor = {
+            let waited = self.waited.lock().unwrap_or_else(|e| e.into_inner())[crate::queues::other(of)];
+            if latest <= waited {
+                return false;
+            }
+            floor.max(waited)
+        };
         // SAFETY: a plain query.
         let done = unsafe { self.fences[of].GetCompletedValue() };
         latest > floor.max(done)
@@ -10734,8 +10938,20 @@ impl Host {
     fn flights<R>(&self, of: usize, floor: u64, f: impl FnOnce(&[(u64, Option<&Touch>)], u64) -> R) -> Option<R> {
         let latest = self.signalled[of].load(Ordering::Acquire);
         let waited = self.waited.lock().unwrap_or_else(|e| e.into_inner())[crate::queues::other(of)];
+        // A covered prefix cannot contribute any flights even if the device
+        // has made no progress. Diagnostics still inspect host-ordered work.
+        #[cfg(all(feature = "genesis-iii", not(feature = "diagnostics")))]
+        if crate::genesis::iii::enabled(crate::genesis::iii::SYNC) && latest <= flight_window::covered(floor, 0, waited) {
+            return None;
+        }
         // SAFETY: a plain query.
         let done = unsafe { self.fences[of].GetCompletedValue() };
+        // A host wait covers a prefix of the other queue. Keep the
+        // original title floor in the caller for bracketed(), including
+        // waits at intermediate marks. Diagnostics count the whole prefix.
+        #[cfg(not(feature = "diagnostics"))]
+        let floor = flight_window::covered(floor, done, waited);
+        #[cfg(feature = "diagnostics")]
         let floor = floor.max(done);
         if latest <= floor {
             return None;
@@ -10764,11 +10980,20 @@ impl Host {
     /// marked for the compute queue's lists ([`Host::sends_signal`]).
     fn graphics_send(&self, kind: usize, touches: impl Fn(&Touch) -> bool) {
         self.sends_made.store(true, Ordering::Relaxed);
+        #[cfg(not(feature = "diagnostics"))]
+        {
+            let _ = (kind, touches);
+            if let Some(latest) = self.latest_compute_flight() {
+                self.order(crate::queues::GRAPHICS, latest, crate::queues::WHY_SEND);
+            }
+        }
+        #[cfg(feature = "diagnostics")]
         let decided = self.flights(crate::queues::COMPUTE, 0, |flights, waited| {
             let live = |fence| fence > waited;
             let latest = flights.iter().rev().find(|f| live(f.0))?.0;
             Some((latest, flights.iter().any(|(fence, t)| live(*fence) && t.is_none_or(&touches))))
         });
+        #[cfg(feature = "diagnostics")]
         if let Some(Some((latest, named))) = decided {
             let why = if named { crate::queues::WHY_SEND } else { crate::queues::WHY_UNTOLD };
             if self.order(crate::queues::GRAPHICS, latest, why) && !named {
@@ -11027,7 +11252,7 @@ impl Host {
         let _zones = crate::submitzones::enter(crate::submitzones::Place::Join);
         late_threads();
         let sent = {
-            let runs: Vec<&HostList> = order.iter().map(|&i| lists[i].host()).collect();
+            let runs: smallvec::SmallVec<[&HostList; 8]> = order.iter().map(|&i| lists[i].host()).collect();
             // Every detached list occurs at least once in `order`. Any
             // extra entry reuses the same native recording.
             self.submit(&runs, true, false, queue, after, order.len() == lists.len(), submitted)
@@ -11738,7 +11963,12 @@ impl Host {
         // work while they may run; the lists behind the other queue's
         // flights they need. (Every signal of a host queue is made under the
         // submission lock: the next on `queue` is this submission's first.)
-        let touch = if late {
+        let touch = if late && crate::genesis::enabled() && !cfg!(feature = "diagnostics") {
+            // Queue ownership, hazard resolution and flight lifetimes all pass through
+            // one submission scheduler. Diagnostic builds retain the full pair census.
+            Some(self.genesis_schedule(runs, card.as_ref(), noted, submitted[queue], own,
+                queue, after[crate::queues::GRAPHICS], floor, setup))
+        } else if late {
             let from = submitted[queue];
             if own {
                 let t = Box::new(Touch::of(runs, card.as_ref(), &noted, from));
@@ -12901,12 +13131,17 @@ impl HostList {
     /// texture for the order between the host queues ([`Touch`]), as
     /// written where the entry says so.
     pub(crate) fn stated(&self, copy: &std::sync::Arc<crate::resource::HostTexture>, sub: [u32; 6], layout: u32, written: bool) {
-        self.mark_dirty(DIRTY_NAMED | DIRTY_ENTRIES);
+        let dirty = DIRTY_NAMED | DIRTY_ENTRIES;
+        #[cfg(feature = "genesis-iii")]
+        let dirty = if sub[1] != 0 { dirty | DIRTY_BOXED_ENTRIES } else { dirty };
+        self.mark_dirty(dirty);
         {
             let mut named = self.named.lock().unwrap_or_else(|e| e.into_inner());
             named.entry(std::sync::Arc::as_ptr(copy) as usize).or_insert_with(|| Named::of(copy)).write |= written;
         }
         self.entries.lock().unwrap_or_else(|e| e.into_inner()).push((copy.clone(), sub, layout));
+        #[cfg(feature = "command-trace")]
+        crate::command_capture::transition(self.id(), std::sync::Arc::as_ptr(copy) as usize, sub, layout, written);
     }
 
     /// The list is submitted, in the title's order: its textures are in
@@ -12963,7 +13198,23 @@ impl HostList {
         let relevant = entries.iter().filter_map(|(held, sub, stated)| {
             std::sync::Arc::ptr_eq(held, copy).then_some((*sub, *stated))
         });
-        crate::barriers::resolve_subresource_layout(shape, initial, relevant, subresource)
+        #[cfg(all(feature = "cpu-layout", feature = "genesis-iii"))]
+        let boxed = self.has_dirty(DIRTY_BOXED_ENTRIES);
+        #[cfg(all(feature = "cpu-layout", not(feature = "genesis-iii")))]
+        let boxed = false;
+        #[cfg(feature = "cpu-layout")]
+        let result = if cfg!(feature = "genesis-iii") && (!crate::genesis::iii::enabled(crate::genesis::iii::LAYOUT) || entries.len() <= 1) {
+            crate::barriers::resolve_subresource_layout(shape, initial, relevant, subresource)
+        } else if boxed {
+            crate::barriers::newest_boxed_layout(shape, initial, relevant, subresource)
+        } else {
+            crate::barriers::newest_layout(shape, initial, relevant, subresource)
+        };
+        #[cfg(not(feature = "cpu-layout"))]
+        let result = crate::barriers::resolve_subresource_layout(shape, initial, relevant, subresource);
+        #[cfg(feature = "command-trace")]
+        crate::command_capture::lookup(self.id(), std::sync::Arc::as_ptr(copy) as usize, shape, initial, subresource, result);
+        result
     }
 
     /// A texture of the layer's own (`crate::resource::HostTexture::rest`)
@@ -16137,7 +16388,7 @@ impl Host {
             let list = &copy.list;
             // Its card time under its own name; it goes with the
             // submission made of it below (`crate::cardzones::layer`).
-            crate::cardzones::layer(list, false, "layer: the present's copy");
+            crate::cardzones::layer(list, false, crate::cardzones::PRESENT_COPY);
             // An exposure offset (`REZ_EXPOSURE`) draws the first plane
             // through `planes` instead of copying it; never with frame
             // warp or XeSS frame generation, which copy from it.

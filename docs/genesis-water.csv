@@ -1,0 +1,5 @@
+shader,variant,lds_or_per_pixel,shared_bytes,group_barriers,texture_store_sites,dxil_bytes
+07fb4c723c4241ed.compute.hlsl,baseline,2,128,2,2,4972
+07fb4c723c4241ed.compute.hlsl,packed,1,64,2,2,4932
+d72397c79be4bd1a.compute.hlsl,baseline,2,128,2,2,5008
+d72397c79be4bd1a.compute.hlsl,packed,1,64,2,2,4960

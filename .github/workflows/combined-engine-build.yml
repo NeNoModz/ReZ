@@ -1,0 +1,46 @@
+name: REZ combined audit engine
+on:
+  push:
+    branches: [perf/rez-combined-test-pack]
+    paths: ['.github/workflows/combined-engine-build.yml', 'crates/**', 'apps/**', 'Cargo.toml', 'Cargo.lock']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  engine:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - name: Clone the tested source
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/NeNoModz/ReZ .
+          if ($LASTEXITCODE) { throw 'Clone failed' }
+          git checkout --detach $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'Checkout failed' }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Verify pinned source and build optimized AMD engine
+        shell: pwsh
+        run: |
+          python tools/check_baseline.py
+          if ($LASTEXITCODE) { throw 'Baseline check failed' }
+          $env:REZ_BUILD_ID="rez-native-audit-$($env:GITHUB_SHA)-$($env:GITHUB_RUN_ID)"
+          ./scripts/BUILD_AMD.ps1 -CpuTarget x86-64-v3
+          if ($LASTEXITCODE) { throw 'Engine build failed' }
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: REZ-AMD-audit-engine-build
+          path: |
+            build/artifacts/*/rez-engine.exe
+            build/artifacts/*/build-info.json
+            build/artifacts/*/shader-replace-amd/
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: REZ-AMD-audit-engine-build-logs
+          path: build/artifacts/*/build.log
+          retention-days: 30

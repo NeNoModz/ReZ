@@ -533,9 +533,11 @@ pub(crate) struct State {
     /// Host copies the list's draws found by address ([`Memo`]).
     memo: Memo,
     /// What the host list's vertex buffers and its index buffer were recorded
-    /// from ([`InputKey`]); none: the next draw that reads them records them.
+    /// from ([`InputKey`]); none: the next draw that reads them resolves them.
     input_vertex: Option<InputKey>,
     input_index: Option<InputKey>,
+    /// Actual host views, independent of the lookup and upload keys above.
+    host_inputs: crate::genesis::gpu::Inputs<D3D12_VERTEX_BUFFER_VIEW, D3D12_INDEX_BUFFER_VIEW>,
     /// The host copies those recordings named (whether the index buffer's,
     /// the copy, the address and bytes asked): a draw that records nothing
     /// again still notes its use of each ([`crate::shadow::Shadow::used_by`]).
@@ -1354,6 +1356,7 @@ impl State {
         self.memo.clear();
         self.input_vertex = None;
         self.input_index = None;
+        self.host_inputs.invalidate();
         self.input_copies.clear();
         // The staged slots its lists named may be given back.
         self.live.end();
@@ -2445,21 +2448,32 @@ type RootSlot = (u32, Option<std::sync::Arc<crate::shadow::Shadow>>);
 /// slots agree.
 #[cfg(feature = "diagnostics")]
 pub(crate) static HEAP_VIEWS_ELSEWHERE: AtomicU64 = AtomicU64::new(0);
-/// Draws that recorded their vertex buffers or index buffer on the host
-/// list, and draws that found both as recorded ([`State::input_buffers`]).
+/// Draws that resolved their vertex or index buffers again, and draws
+/// that found both as recorded ([`State::input_buffers`]).
 #[cfg(feature = "diagnostics")]
 static INPUT_SETS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+
+/// Vertex calls, vertex slots and index calls omitted after resolution.
+#[cfg(feature = "diagnostics")]
+static INPUT_SAVED: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 
 /// The diagnostics report's line of [`INPUT_SETS`].
 #[cfg(feature = "diagnostics")]
 pub(crate) fn input_report(frames: f64) {
     let n = |k: usize| INPUT_SETS[k].swap(0, Ordering::Relaxed) as f64 / frames;
     tracing::debug!(
-        "vertex and index buffers per frame: draws that recorded them on their host list {:.0}, draws that found them as \
+        "vertex and index buffers per frame: draws that resolved them again {:.0}, draws that found them as \
          recorded {:.0}",
         n(0),
         n(1)
     );
+    if crate::genesis::enabled() {
+        let [vertices, slots, indices] =
+            INPUT_SAVED.each_ref().map(|v| v.swap(0, Ordering::Relaxed) as f64 / frames);
+        tracing::debug!(
+            "Genesis per frame: skipped {vertices:.0} vertex binds, {slots:.0} vertex slots and {indices:.0} index binds"
+        );
+    }
 }
 /// Passes over the view heap's buffer views for shaders that pick them by
 /// index ([`State::heap_buffers`]), and the microseconds they took.
@@ -3012,6 +3026,9 @@ impl<T> Picks<T> {
 
 /// `ranges` in order, those that meet joined.
 fn joined(mut ranges: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
+    if crate::genesis::iii::enabled(crate::genesis::iii::DESCRIPTORS) {
+        return crate::genesis::planning::join(ranges);
+    }
     ranges.sort_unstable();
     let mut out: Vec<(u64, u64)> = Vec::with_capacity(ranges.len());
     for (start, end) in ranges {
@@ -3027,6 +3044,14 @@ fn joined(mut ranges: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
 fn meets(joined: &[(u64, u64)], (start, end): (u64, u64)) -> bool {
     // The first that ends past `start`: they are apart, so in order by
     // their ends too.
+    if crate::genesis::iii::enabled(crate::genesis::iii::DESCRIPTORS) {
+        if let [one] = joined {
+            return one.1 > start && one.0 < end;
+        }
+        if joined.first().is_none_or(|r| r.0 >= end) || joined.last().is_some_and(|r| r.1 <= start) {
+            return false;
+        }
+    }
     let k = joined.partition_point(|r| r.1 <= start);
     joined.get(k).is_some_and(|r| r.0 < end)
 }
@@ -3538,6 +3563,7 @@ impl State {
             memo,
             input_vertex,
             input_index,
+            host_inputs,
             input_copies,
             rect_indirect_cache,
             fed_held,
@@ -3622,6 +3648,7 @@ impl State {
         memo.clear();
         *input_vertex = None;
         *input_index = None;
+        host_inputs.invalidate();
         input_copies.clear();
         *rect_indirect_cache = None;
         *fed_held = (0, 0);
@@ -4188,6 +4215,7 @@ impl State {
         self.host_heaps = [0; 2];
         self.input_vertex = None;
         self.input_index = None;
+        self.host_inputs.invalidate();
         self.host_topology = None;
         self.pending_replay = true;
         self.dirty_targets |= dirty_targets;
@@ -4502,10 +4530,22 @@ impl State {
                 };
                 self.input_copies.push((false, shadow, v.address, u64::from(v.size)));
             }
-            // SAFETY: an open list; the views name live host buffers.
-            unsafe {
-                if count > 0 {
-                    l.IASetVertexBuffers(0, Some(&views[..count]));
+            if count > 0 {
+                let range = if crate::genesis::enabled() {
+                    self.host_inputs.vertices(&views[..count])
+                } else {
+                    0..count
+                };
+                #[cfg(feature = "diagnostics")]
+                if range.len() < count {
+                    INPUT_SAVED[1].fetch_add((count - range.len()) as u64, Ordering::Relaxed);
+                    if range.is_empty() {
+                        INPUT_SAVED[0].fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+                if !range.is_empty() {
+                    // SAFETY: an open list; the views name live host buffers.
+                    unsafe { l.IASetVertexBuffers(range.start as u32, Some(&views[range])) };
                 }
             }
             if whole {
@@ -4525,8 +4565,13 @@ impl State {
                 SizeInBytes: v.size,
                 Format: DXGI_FORMAT(v.format as i32),
             };
-            // SAFETY: an open list; the view names a live host buffer.
-            unsafe { l.IASetIndexBuffer(Some(&view)) };
+            if !crate::genesis::enabled() || self.host_inputs.index_changed(view) {
+                // SAFETY: an open list; the view names a live host buffer.
+                unsafe { l.IASetIndexBuffer(Some(&view)) };
+            } else {
+                #[cfg(feature = "diagnostics")]
+                INPUT_SAVED[2].fetch_add(1, Ordering::Relaxed);
+            }
             self.input_copies.push((true, shadow, v.address, u64::from(v.size)));
             self.input_index = Some(index_key);
         }
@@ -5666,6 +5711,13 @@ impl State {
         self.observe_rr_dispatch(p);
         let asked = [x, y, z];
         let [x, y, z] = if threads { groups_of(p, asked) } else { asked };
+        #[cfg(feature = "genesis-v")]
+        crate::genesis_v::dispatch(p, Some([x, y, z]));
+        #[cfg(feature = "command-trace")]
+        if crate::command_capture::enabled() {
+            let group = p.stages.first().and_then(|s| s.translated().threads).unwrap_or([0; 3]);
+            crate::command_capture::dispatch(list.id(), threads, asked, group, [x, y, z]);
+        }
         #[cfg(feature = "diagnostics")]
         if threads {
             let all = |n: [u32; 3]| n.iter().map(|n| u64::from(*n)).product();
@@ -8414,6 +8466,8 @@ impl State {
         first: u32,
         first_instance: u32,
     ) {
+        #[cfg(feature = "command-trace")]
+        crate::command_capture::draw(list.id(), &[vertices, instances, first, first_instance]);
         if self.masked_out() {
             return;
         }
@@ -8441,6 +8495,7 @@ impl State {
         if cpu_rects {
             // (the expansion set vertex buffers of its own on the host list)
             self.input_vertex = None;
+            self.host_inputs.invalidate_vertices();
         }
         if ran {
             let (count, from) = if cpu_rects {
@@ -8608,6 +8663,8 @@ impl State {
         base: i32,
         first_instance: u32,
     ) {
+        #[cfg(feature = "command-trace")]
+        crate::command_capture::draw(list.id(), &[indices, instances, first, base as u32, first_instance]);
         if self.masked_out() {
             return;
         }
@@ -8811,6 +8868,8 @@ impl State {
             None
         };
         let hash = based.and(p.stages.first()).map(|stage| stage.shader.hash.as_str());
+        #[cfg(feature = "genesis-v")]
+        if kind == DISPATCH { crate::genesis_v::dispatch(p, None); }
         let exempt = hash.and_then(crate::indirect::bounded)
             .filter(|_| !water.is_some_and(|r| r.needs_split));
         let parts = based
@@ -10351,6 +10410,36 @@ mod tests {
         assert!(f32_array_eq(&[0.0, 1.0], &[0.0, 1.0]));
         assert!(!f32_array_eq(&[0.0, 1.0], &[-0.0, 1.0]));
         assert!(f32_array_eq(&[f32::NAN, 1.0], &[f32::NAN, 1.0]));
+    }
+
+    #[test]
+    fn genesis_rebinds_inputs_after_reset_completion_and_foreign_work() {
+        let mut state = State::default();
+        let vertex = D3D12_VERTEX_BUFFER_VIEW {
+            BufferLocation: 0x1000,
+            SizeInBytes: 1024,
+            StrideInBytes: 16,
+        };
+        let index = D3D12_INDEX_BUFFER_VIEW {
+            BufferLocation: 0x2000,
+            SizeInBytes: 256,
+            Format: DXGI_FORMAT(42),
+        };
+        let bind = |s: &mut State| {
+            assert_eq!(s.host_inputs.vertices(&[vertex]), 0..1);
+            assert!(s.host_inputs.index_changed(index));
+            assert!(s.host_inputs.vertices(&[vertex]).is_empty());
+            assert!(!s.host_inputs.index_changed(index));
+        };
+        bind(&mut state);
+        state.mark_replay_needed(false);
+        bind(&mut state);
+        state.mark_replay_needed(true);
+        bind(&mut state);
+        state.tables_done();
+        bind(&mut state);
+        state.clear();
+        bind(&mut state);
     }
 
     #[test]

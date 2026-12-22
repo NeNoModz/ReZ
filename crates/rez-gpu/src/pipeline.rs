@@ -89,7 +89,9 @@ impl std::fmt::Debug for Shader {
 }
 
 /// Every container seen, by full content hash.
-static SHADERS: Mutex<Option<HashMap<[u8; 32], Arc<Shader>>>> = Mutex::new(None);
+type ShaderShard = Mutex<Option<HashMap<[u8; 32], Arc<Shader>>>>;
+const SHARDS: usize = if cfg!(feature = "genesis-iii") { 16 } else { 1 };
+static SHADERS: [ShaderShard; SHARDS] = [const { Mutex::new(None) }; SHARDS];
 
 /// For the memory lines: containers kept and their bytes, translations
 /// kept and the bytes of their host code. None of them is ever let go.
@@ -142,8 +144,13 @@ pub(crate) fn shed_dxil() {
         return;
     }
     let snapshot: Vec<Arc<Shader>> = {
-        let guard = SHADERS.lock().unwrap_or_else(|e| e.into_inner());
-        guard.as_ref().map(|m| m.values().cloned().collect()).unwrap_or_default()
+        let mut values = Vec::new();
+        // Never hold two locks or release DXIL inside the shard lock.
+        for shard in &SHADERS {
+            let guard = shard.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(map) = guard.as_ref() { values.extend(map.values().cloned()); }
+        }
+        values
     };
     let mut count = 0u64;
     let mut freed = 0u64;
@@ -170,7 +177,8 @@ fn shader(stage: &'static str, bytes: &[u8]) -> Arc<Shader> {
 
 /// Replay has already hashed the full container when indexing the file.
 fn shared_shader(stage: &'static str, full: blake3::Hash, bytes: Cow<'_, [u8]>) -> Arc<Shader> {
-    let mut shaders = SHADERS.lock().unwrap_or_else(|e| e.into_inner());
+    let bucket = if crate::genesis::iii::enabled(crate::genesis::iii::CACHE) { usize::from(full.as_bytes()[0]) & (SHARDS - 1) } else { 0 };
+    let mut shaders = SHADERS[bucket].lock().unwrap_or_else(|e| e.into_inner());
     match shaders.get_or_insert_with(HashMap::new).entry(*full.as_bytes()) {
         // On a hit the guard drops before the unused replay bytes are freed.
         Entry::Occupied(entry) => Arc::clone(entry.get()),

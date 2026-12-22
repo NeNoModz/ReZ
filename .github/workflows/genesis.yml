@@ -1,0 +1,58 @@
+name: REZ Genesis
+on:
+  push:
+    branches: [feat/rez-genesis]
+    paths: ['crates/**', 'apps/**', 'scripts/BUILD_AMD.ps1', 'Cargo.*', '.github/workflows/genesis.yml', 'docs/baseline-lock.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [engine, tests]
+    steps:
+      - name: Get the exact Genesis revision
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$env:GITHUB_REPOSITORY/tarball/$env:GITHUB_SHA" > "$env:RUNNER_TEMP/genesis.tar.gz"
+          if ($LASTEXITCODE) { throw 'Download failed' }
+          tar -xzf "$env:RUNNER_TEMP/genesis.tar.gz" --strip-components 1
+          if ($LASTEXITCODE) { throw 'Source extraction failed' }
+          python tools/check_baseline.py
+          if ($LASTEXITCODE) { throw 'Source verification failed' }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Check Genesis on Windows
+        if: matrix.task == 'tests'
+        run: |
+          cargo test --locked -p rez-gpu --features genesis --lib -- genesis sendprep flight_window frame:: cardmem::
+      - name: Build the standalone Genesis engine
+        if: matrix.task == 'engine'
+        shell: pwsh
+        run: |
+          $env:REZ_BUILD_ID="rez-genesis-$env:GITHUB_SHA"
+          ./scripts/BUILD_AMD.ps1 -Genesis -CpuTarget x86-64-v3
+          if ($LASTEXITCODE) { throw 'Engine build failed' }
+          $out = Get-ChildItem build/artifacts -Directory | Select-Object -First 1
+          $exe = Join-Path $out.FullName 'rez-engine.exe'
+          $manifest = Get-Content (Join-Path $out.FullName 'build-info.json') -Raw | ConvertFrom-Json
+          if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne $manifest.sha256) {throw 'Manifest mismatch'}
+          if (![Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe)).Contains($env:REZ_BUILD_ID)) {throw 'Wrong engine identity'}
+          & $exe --help
+          if ($LASTEXITCODE) {throw 'Entry point failed'}
+      - uses: actions/upload-artifact@v4
+        if: success() && matrix.task == 'engine'
+        with:
+          name: REZ-Genesis-engine
+          if-no-files-found: error
+          path: |
+            build/artifacts/*/rez-engine.exe
+            build/artifacts/*/build-info.json
+            build/artifacts/*/SHA256.txt

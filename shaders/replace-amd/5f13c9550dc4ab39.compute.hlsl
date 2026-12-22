@@ -53,6 +53,7 @@
 // ## After X
 // v2..v5 = 0.5 where v10 == 0, else 0 (0xadc-0xaf0); stored to slot 1 +0xc0 at probe + row · v1 (0xb04). Nothing else
 // of W is read.
+#include "rt_geometry.hlsli"
 
 static uint _160;
 
@@ -80,7 +81,7 @@ struct SPIRV_Cross_Input
 };
 
 groupshared uint _41[512];
-static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> _531;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH)> _531;
 
 void comp_main()
 {

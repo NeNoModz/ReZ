@@ -1,0 +1,17 @@
+shader,version,ssa,countbits,ballots,native_counts,any_true,first,branches,traces,barriers,stores,bytes
+shader-replace-amd/0f9382de73901605.compute.dxil,alpha1,3078,2,4,0,0,0,221,3,13,10,29924
+shader-replace-amd/rt-uncapped/0f9382de73901605.compute.dxil,alpha1,3075,2,4,0,0,0,218,3,13,10,29796
+shader-replace-amd/ca91c1392fd098a4.compute.dxil,alpha1,3589,2,4,0,0,0,268,5,13,10,35380
+shader-replace-amd/rt-uncapped/ca91c1392fd098a4.compute.dxil,alpha1,3584,2,4,0,0,0,263,5,13,10,35168
+shader-replace-amd/d5f6125b52723fc9.compute.dxil,alpha1,3589,2,4,0,0,0,268,5,13,10,35380
+shader-replace-amd/rt-uncapped/d5f6125b52723fc9.compute.dxil,alpha1,3584,2,4,0,0,0,263,5,13,10,35168
+shader-replace-amd/f76abe011ea678b3.compute.dxil,alpha1,3078,2,4,0,0,0,221,3,13,10,29924
+shader-replace-amd/rt-uncapped/f76abe011ea678b3.compute.dxil,alpha1,3075,2,4,0,0,0,218,3,13,10,29796
+shader-replace-amd/0f9382de73901605.compute.dxil,alpha2,3076,0,4,0,0,0,221,3,13,10,29896
+shader-replace-amd/rt-uncapped/0f9382de73901605.compute.dxil,alpha2,3073,0,4,0,0,0,218,3,13,10,29768
+shader-replace-amd/ca91c1392fd098a4.compute.dxil,alpha2,3587,0,4,0,0,0,268,5,13,10,35352
+shader-replace-amd/rt-uncapped/ca91c1392fd098a4.compute.dxil,alpha2,3582,0,4,0,0,0,263,5,13,10,35144
+shader-replace-amd/d5f6125b52723fc9.compute.dxil,alpha2,3587,0,4,0,0,0,268,5,13,10,35352
+shader-replace-amd/rt-uncapped/d5f6125b52723fc9.compute.dxil,alpha2,3582,0,4,0,0,0,263,5,13,10,35144
+shader-replace-amd/f76abe011ea678b3.compute.dxil,alpha2,3076,0,4,0,0,0,221,3,13,10,29896
+shader-replace-amd/rt-uncapped/f76abe011ea678b3.compute.dxil,alpha2,3073,0,4,0,0,0,218,3,13,10,29768

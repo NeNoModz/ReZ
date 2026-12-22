@@ -49,6 +49,7 @@
 // then stand for both halves. The translation's read at 0x1ef0 (_6363) runs in every lane, at the address
 // register's value in the lanes outside the console's exec there, past the group-shared array (in the
 // translation as here); only lane 0's code uses what it reads.
+#include "rt_geometry.hlsli"
 
 static uint _1338;
 static bool _7550;
@@ -72,7 +73,7 @@ Texture2D<float4> heap_Texture2D_float4(uint i) { Texture2D<float4> r = Resource
 
 // The host top level of structure view 0 (table at root parameter 1, dword 24: console slot 1 +0x60; site 1).
 RaytracingAccelerationStructure _scene0 : register(t248, space1);
-static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _q1;
+static RayQuery<REZ_RT_FLAGS(RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES)> _q1;
 
 // The translator's guard of a substituted site: no NaN among t min, t max, origin and direction, and
 // t min <= t max; a lane whose ray fails it misses.

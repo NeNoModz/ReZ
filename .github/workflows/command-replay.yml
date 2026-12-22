@@ -1,0 +1,52 @@
+name: ReZ command replay
+on:
+  push:
+    branches: [perf/genesis-ii-command-replay]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - name: Fetch the tested revision
+        shell: pwsh
+        run: |
+          git init --object-format=sha256
+          if ($LASTEXITCODE) { throw 'Git initialization failed' }
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags "https://github.com/$env:GITHUB_REPOSITORY.git" "$env:GITHUB_SHA"
+          if ($LASTEXITCODE) { throw 'Fetch failed' }
+          git checkout --detach "$env:GITHUB_SHA"
+          if ($LASTEXITCODE) { throw 'Checkout failed' }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Check baseline and replay both planners
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python tools/check_baseline.py
+          rustc --edition 2024 -O --test tools/command_replay.rs -o replay_tests.exe
+          ./replay_tests.exe
+          rustc --edition 2024 -O tools/command_replay.rs -o command_replay.exe
+          ./command_replay.exe
+          ./command_replay.exe --stress
+          rustc --edition 2024 -O --cfg count_allocations tools/command_replay.rs -o replay_allocations.exe
+          ./replay_allocations.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REZ-offline-command-replay
+          path: |
+            command_replay.exe
+            replay_allocations.exe
+            docs/COMMAND_REPLAY.md
+          if-no-files-found: error
+          retention-days: 14
+      - name: Check renderer integration and run Windows barrier tests
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo test --locked -p rez-gpu --features genesis,cpu-plan,command-trace --lib -- barriers::
+          cargo check --locked -p rez --features rez-gpu/genesis

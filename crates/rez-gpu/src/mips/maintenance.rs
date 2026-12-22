@@ -220,7 +220,14 @@ fn users_all_shown(store: &Store, g: &Group) -> bool {
 }
 
 fn candidates(lock: &RwLock<Option<Mips>>, sparse: &[u64], caller: Caller) -> Option<Vec<Group>> {
-    let rank = |heap: u64| sparse.iter().position(|&h| h == heap);
+    // Build once outside the handles lock. Tiny pages use the original scan.
+    let ranks = (sparse.len() >= 16 && sparse.len() <= 64
+        && crate::genesis::iii::enabled(crate::genesis::iii::MEMORY))
+        .then(|| crate::genesis::planning::HeapRanks::new(sparse));
+    let rank = |heap: u64| match &ranks {
+        Some(index) => index.rank(heap),
+        None => sparse.iter().position(|&h| h == heap),
+    };
     let mut guard = caller.acquire_read(lock)?;
     let has_sparse_kept = guard.as_ref().is_some_and(|m| {
         !m.store.kept.is_empty()

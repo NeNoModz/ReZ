@@ -1,0 +1,3 @@
+variant,ssa,conditional_branches,typed_load_sites,atomics,stores,bytes
+original,391,16,4,3,1,5304
+candidate,389,16,4,3,1,5304

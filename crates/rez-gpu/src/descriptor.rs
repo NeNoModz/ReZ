@@ -124,6 +124,9 @@ impl Heap {
     pub(crate) fn index(&self, handle: u64) -> Option<u32> {
         let step = u64::from(increment(self.desc.kind)?);
         let at = handle.checked_sub(self.start)?;
+        if crate::genesis::iii::enabled(crate::genesis::iii::DESCRIPTORS) {
+            return crate::genesis::iii::index(at, step as u32, self.desc.count);
+        }
         let index = at / step;
         (index < u64::from(self.desc.count)).then_some(index as u32)
     }
@@ -706,6 +709,22 @@ thread_local! {
 fn shape_number(shape: Shape) -> Option<u32> {
     #[cfg(feature = "diagnostics")]
     let had = |by: usize| SHAPES_NUMBERED[by].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // Shapes are immutable OnceLock entries. Match the whole shape before
+    // skipping the hash. Never cache a mutable view, address or generation.
+    thread_local! {
+        static LAST: std::cell::Cell<Option<(&'static Shape, u32)>> = const { std::cell::Cell::new(None) };
+    }
+    let fast = crate::genesis::iii::enabled(crate::genesis::iii::DESCRIPTORS);
+    if fast && let Some((last, number)) = LAST.get() && *last == shape {
+        #[cfg(feature = "diagnostics")]
+        had(0);
+        return Some(number);
+    }
+    let remember = |n: u32| {
+        if fast && let Some(stored) = shape_at(n as usize) {
+            LAST.set(Some((stored, n)));
+        }
+    };
     let h = shape_hash(&shape);
     let set = (h as usize) & (SHAPE_NUMBERS_SETS - 1);
     let known = SHAPE_NUMBERS.with_borrow_mut(|kept| {
@@ -720,7 +739,8 @@ fn shape_number(shape: Shape) -> Option<u32> {
         }
         None
     });
-    if known.is_some() {
+    if let Some(n) = known {
+        remember(n);
         #[cfg(feature = "diagnostics")]
         had(0);
         return known;
@@ -737,6 +757,7 @@ fn shape_number(shape: Shape) -> Option<u32> {
             VIEWS.lock().unwrap_or_else(|e| e.into_inner()).shape(shape, h)?
         }
     };
+    remember(n);
     SHAPE_NUMBERS.with_borrow_mut(|kept| {
         if kept.is_empty() {
             kept.resize_with(SHAPE_NUMBERS_SETS, || [None, None]);

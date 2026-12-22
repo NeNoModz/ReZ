@@ -10,6 +10,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 
 pub mod loops;
 pub mod opt;
+pub(super) mod tails;
 mod pairs;
 
 /// Fast, deterministic non-cryptographic hasher (FxHash) for internal lookup
@@ -309,6 +310,8 @@ pub(crate) struct Module {
     allow_fmad_contract: bool,
     /// Pixel blocks where the lowerer proved the quad executes together.
     whole_quad: HashSet<usize>,
+    /// Preserve the descriptor flags emitted for RDNA 2 workaround programs.
+    preserve_heap_nonuniform: bool,
 }
 
 impl Module {
@@ -487,6 +490,10 @@ impl Module {
     /// strictly IEEE-exact (no LLVM `fast` flags and no `FMad` contraction).
     pub fn set_strict_outputs(&mut self, ids: Vec<u32>) {
         self.strict_outputs = ids;
+    }
+
+    pub(super) fn set_preserve_heap_nonuniform(&mut self, preserve: bool) {
+        self.preserve_heap_nonuniform = preserve;
     }
 
     /// Enables safe non-strict `fmul + fadd -> FMad` contraction in

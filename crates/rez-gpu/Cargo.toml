@@ -38,8 +38,18 @@ windows = { workspace = true, features = [
 cc = "1"
 
 [features]
+genesis-v = ["genesis-iv", "rez-shader/genesis-v", "windows-sys/Win32_Storage_FileSystem"]
+genesis-iv = ["genesis-iii", "rez-shader/genesis-iv"]
+genesis-iii = ["genesis", "cpu-plan"]
+# Standalone Genesis renderer. Ordinary builds retain the original engine.
+genesis = []
 # Debugging switches (frame capture, the host debug layer, per-draw data).
 diagnostics = []
+# Offline comparison of Alpha 2 and the candidate CPU planner. Independent opt-ins.
+cpu-layout = []
+cpu-barriers = []
+cpu-plan = ["cpu-barriers", "cpu-layout"]
+command-trace = []
 # Opt-in recording and standalone execution of supported compute workloads.
 replay = []
 # NVIDIA's Aftermath (`aftermath.rs`): off in every build unless asked for.

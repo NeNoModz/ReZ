@@ -4,14 +4,25 @@
 param(
     # x86-64-v3 (AVX2/BMI2/FMA) runs on every Ryzen and on Intel since Haswell. znver2 also turns on
     # AMD-only SSE4a, which LLVM may emit, so a znver2 build can fault on Intel processors: keep it for Zen-only tests.
-    [ValidateSet('generic','x86-64-v3','znver2')][string]$CpuTarget = 'x86-64-v3'
+    [ValidateSet('generic','x86-64-v3','znver2')][string]$CpuTarget = 'x86-64-v3',
+    [switch]$Genesis,
+    [switch]$GenesisIII,
+    [switch]$GenesisIV,
+    [switch]$GenesisV
 )
 $ErrorActionPreference = 'Stop'
+if ($GenesisIII -or $GenesisIV -or $GenesisV) { $Genesis = $true }
 Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
 if (Get-Process rez-engine -ErrorAction SilentlyContinue) { throw 'The game is running: not building.' }
-$commit = (& git -C $root rev-parse --short=8 HEAD).Trim()
-$dirty = [bool]@(& git -C $root status --porcelain --untracked-files=no).Count
+if ($Genesis -and $env:GITHUB_ACTIONS -eq 'true' -and $env:GITHUB_SHA -match '^[0-9a-f]{40,64}$' -and !(Test-Path (Join-Path $root '.git'))) {
+    # A pinned GitHub source archive has no local git database.
+    $commit = $env:GITHUB_SHA.Substring(0,8)
+    $dirty = $null
+} else {
+    $commit = (& git -C $root rev-parse --short=8 HEAD).Trim()
+    $dirty = [bool]@(& git -C $root status --porcelain --untracked-files=no).Count
+}
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $out = Join-Path $root "build\artifacts\$commit-$CpuTarget-$stamp"
 New-Item -ItemType Directory -Force $out | Out-Null
@@ -28,7 +39,12 @@ try {
     $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]0x1f
     $env:RUSTFLAGS = $null
     Push-Location $root
-    & cargo build --profile amd --locked -p rez 2>&1 | Tee-Object -FilePath (Join-Path $out 'build.log')
+    $features = @()
+    if ($Genesis) { $features = @('--features','rez-gpu/genesis') }
+    if ($GenesisV) { $features = @('--features','genesis-v') }
+    elseif ($GenesisIV) { $features = @('--features','genesis-iv') }
+    elseif ($GenesisIII) { $features = @('--features','genesis-iii') }
+    & cargo build --profile amd --locked -p rez @features 2>&1 | Tee-Object -FilePath (Join-Path $out 'build.log')
     if ($LASTEXITCODE) { throw "cargo build failed ($LASTEXITCODE)" }
 } finally {
     Pop-Location

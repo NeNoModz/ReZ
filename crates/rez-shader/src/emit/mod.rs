@@ -338,14 +338,139 @@ pub fn shader_opt() -> u32 {
         let fast = std::env::var("REZ_AMD_FAST_FP").ok();
         ShaderPasses::new(mask.as_deref(), fast.as_deref())
     });
+    static LOOP_TAILS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static HALF_ROUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static EMPTY_MASK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static PREFIX: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let mask = if !host_is_amd() {
         passes.other
     } else if RX_9000.load(std::sync::atomic::Ordering::Relaxed) {
         passes.rx_9000
     } else {
-        passes.radeon
+        let enabled = *PREFIX.get_or_init(|| {
+            std::env::var("REZ_GENESIS_PREFIX").as_deref() == Ok("1")
+        });
+        let mut mask = passes.radeon;
+        if enabled && mask & bitcode::opt::IDIOMS != 0 {
+            mask |= bitcode::opt::PREFIX;
+        }
+        if mask & bitcode::opt::DEAD != 0 && *EMPTY_MASK.get_or_init(|| {
+            std::env::var("REZ_GENESIS_EMPTY_MASK").as_deref() == Ok("1")
+        }) {
+            mask |= bitcode::opt::EMPTY_MASK;
+        }
+        if *HALF_ROUND.get_or_init(|| std::env::var("REZ_GENESIS_HALF_ROUND").as_deref() == Ok("1")) {
+            mask |= HALF_ROUND_BIT;
+        }
+        if *LOOP_TAILS.get_or_init(|| std::env::var("REZ_GENESIS_LOOP_TAILS").as_deref() == Ok("1")) {
+            mask |= LOOP_TAILS_BIT;
+        }
+        #[cfg(feature = "genesis-iv")]
+        {
+            static PAIR_SHIFTS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            if *PAIR_SHIFTS.get_or_init(|| {
+                genesis_iv_shader_enabled(&std::env::var("REZ_G4_DISABLE").unwrap_or_default())
+            }) {
+                mask = genesis_iv_shader_mask(mask);
+            }
+        }
+        #[cfg(feature = "genesis-v")]
+        {
+            static TRIALS: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+            if !host_is_rdna2() && mask & bitcode::opt::REUSE != 0 {
+                mask |= *TRIALS.get_or_init(|| {
+                    std::env::var("REZ_GENESIS_V").unwrap_or_default().split(',').fold(0, |bits, item| {
+                        bits | match item.trim() {
+                            "probe" => PROBE_BIT,
+                            "matrix" => MATRIX_BIT,
+                            "all" | "hot" => MATRIX_BIT | PROBE_BIT,
+                            _ => 0,
+                        }
+                    })
+                });
+            }
+        }
+        mask
     };
     if amd_strict_fp() { mask & !(FAST_FP | FAST_MUL_LEGACY) } else { mask }
+}
+
+#[cfg(feature = "genesis-v")]
+pub(crate) const PROBE_BIT: u32 = 1 << 19;
+#[cfg(feature = "genesis-v")]
+pub(crate) const MATRIX_BIT: u32 = 1 << 20;
+
+#[cfg(feature = "genesis-v")]
+pub fn global_shader_cache_mask(mask: u32) -> u32 {
+    mask & !(PROBE_BIT | MATRIX_BIT)
+}
+
+// Both lowering and the per-container key use the same hash and predicate.
+#[cfg(feature = "genesis-v")]
+fn genesis_v_trials(hash: u64, mask: u32) -> u32 {
+    mask & match hash {
+        0x39f0_e9ae_b156_a61c => PROBE_BIT,
+        0xf842_5d3c_03df_62a0 => MATRIX_BIT,
+        _ => 0,
+    }
+}
+
+#[cfg(feature = "genesis-v")]
+fn active_genesis_v_trial(bit: u32) -> bool {
+    genesis_v_trials(by_hash::current_hash(), shader_opt()) & bit != 0
+}
+
+#[cfg(all(test, feature = "genesis-v"))]
+#[test]
+fn genesis_v_trials_are_scoped_to_their_own_program() {
+    let base = 277759;
+    let variants = [0, PROBE_BIT, MATRIX_BIT, PROBE_BIT | MATRIX_BIT];
+    for trial in variants {
+        let mask = base | trial;
+        assert_eq!(global_shader_cache_mask(mask), base);
+        assert_eq!(genesis_v_trials(0, mask), 0);
+        assert_eq!(genesis_v_trials(0x39f0_e9ae_b156_a61c, mask), trial & PROBE_BIT);
+        assert_eq!(genesis_v_trials(0xf842_5d3c_03df_62a0, mask), trial & MATRIX_BIT);
+    }
+}
+pub(crate) const LOOP_TAILS_BIT: u32 = 1 << 17;
+pub(crate) const HALF_ROUND_BIT: u32 = 1 << 16;
+
+// A lowering switch, outside opt::ALL so REZ_SHADER_OPT cannot opt other
+// builds into it. The effective mask also keys the GPU's translation cache.
+#[cfg(feature = "genesis-iv")]
+pub(crate) const PAIR_SHIFTS_BIT: u32 = 1 << 18;
+
+#[cfg(feature = "genesis-iv")]
+fn genesis_iv_shader_enabled(disabled: &str) -> bool {
+    // Like rez-gpu's Genesis IV controls, fail closed on unknown names.
+    disabled.split(',').map(str::trim).all(|s| {
+        s.is_empty() || s.eq_ignore_ascii_case("commands") || s.eq_ignore_ascii_case("rt")
+    })
+}
+
+#[cfg(feature = "genesis-iv")]
+fn genesis_iv_shader_mask(mask: u32) -> u32 {
+    let required = bitcode::opt::DEAD | bitcode::opt::FOLD | bitcode::opt::INT_RANGE;
+    if mask & required == required { mask | PAIR_SHIFTS_BIT } else { mask }
+}
+
+#[cfg(all(test, feature = "genesis-iv"))]
+#[test]
+fn genesis_iv_shader_cache_and_controls() {
+    for enabled in ["", "rt", "commands", "Commands, Rt,"] {
+        assert!(genesis_iv_shader_enabled(enabled));
+    }
+    for disabled in ["shader", "all", "rt, SHADER", "unknown"] {
+        assert!(!genesis_iv_shader_enabled(disabled));
+    }
+    let base = shader_passes(None, None, true);
+    assert_eq!(genesis_iv_shader_mask(base) ^ base, PAIR_SHIFTS_BIT);
+    assert_eq!(genesis_iv_shader_mask(0), 0);
+    for missing in [bitcode::opt::DEAD, bitcode::opt::FOLD, bitcode::opt::INT_RANGE] {
+        assert_eq!(genesis_iv_shader_mask(base & !missing), base & !missing);
+    }
+    assert_eq!(shader_passes(Some("0xffffffff"), None, true) & PAIR_SHIFTS_BIT, 0);
 }
 
 struct ShaderPasses {

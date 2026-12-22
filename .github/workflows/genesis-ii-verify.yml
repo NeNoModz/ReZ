@@ -1,0 +1,73 @@
+name: Genesis II Alpha 2 verification
+on:
+  push:
+    branches: [feat/genesis-ii-alpha-2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 100
+    steps:
+      - name: Fetch exact ReZ revision and Genesis history
+        shell: pwsh
+        run: |
+          git init --object-format=sha256
+          if ($LASTEXITCODE) { throw 'SHA-256 repository initialization failed' }
+          git config core.autocrlf false
+          git fetch --no-tags "https://github.com/$env:GITHUB_REPOSITORY.git" "$env:GITHUB_SHA"
+          if ($LASTEXITCODE) { throw 'History fetch failed' }
+          git checkout --detach "$env:GITHUB_SHA"
+          if ($LASTEXITCODE) { throw 'Revision checkout failed' }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Generate isolated shader sources
+        shell: pwsh
+        run: |
+          python tools/check_baseline.py
+          if ($LASTEXITCODE) { throw 'Baseline mismatch' }
+          python tools/genesis_alpha2.py prepare "$env:RUNNER_TEMP/alpha2"
+          if ($LASTEXITCODE) { throw 'Shader generation failed' }
+      - name: Test translator and build Genesis engine
+        shell: pwsh
+        run: |
+          Set-Location "$env:RUNNER_TEMP/alpha2"
+          $env:REZ_BUILD_ID = "rez-genesis-ii-alpha2-$env:GITHUB_SHA"
+          cl.exe /nologo /std:c++17 /EHsc /O2 tools/genesis_half_test.cpp /Fe:genesis-half-test.exe
+          if ($LASTEXITCODE) { throw 'Half rounding test build failed' }
+          ./genesis-half-test.exe
+          if ($LASTEXITCODE) { throw 'Half rounding equivalence failed' }
+          cargo test --locked -p rez-shader --lib -- bitcode::opt bitcode::tails
+          if ($LASTEXITCODE) { throw 'Translator tests failed' }
+          ./scripts/BUILD_AMD.ps1 -Genesis -CpuTarget x86-64-v3
+          if ($LASTEXITCODE) { throw 'Engine build failed' }
+      - name: Verify engine hash and shader outputs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location "$env:RUNNER_TEMP/alpha2"
+          $dirs = @(Get-ChildItem build/artifacts -Directory)
+          if ($dirs.Count -ne 1) { throw 'Expected one engine output' }
+          $out = $dirs[0].FullName
+          $exe = Join-Path $out 'rez-engine.exe'
+          $manifest = Get-Content (Join-Path $out 'build-info.json') -Raw | ConvertFrom-Json
+          if ((Get-FileHash $exe).Hash -ne $manifest.sha256) { throw 'Engine mismatch' }
+          $files = @(Get-Content alpha2-expected.txt)
+          if ($files.Count -ne 76) { throw 'Missing shader variants' }
+          foreach ($name in $files) {
+            $file = Get-Item -LiteralPath (Join-Path "$out/shader-replace-amd" $name)
+            if ($file.Length -lt 32) { throw "Invalid shader $name" }
+          }
+          Write-Output "Verified engine SHA-256 and 76 shader paths"
+          python tools/package_genesis_alpha2.py "$out" alpha2-expected.txt "$env:RUNNER_TEMP/REZ-Genesis-II-Alpha-2.zip"
+          if ($LASTEXITCODE) { throw 'Test archive verification failed' }
+      - name: Upload side-by-side test archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: REZ-Genesis-II-Alpha-2
+          path: ${{ runner.temp }}/REZ-Genesis-II-Alpha-2.zip
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

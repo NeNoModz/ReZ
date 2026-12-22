@@ -15,6 +15,9 @@
 //! share, [`console`] which console model the title sees. Planned:
 //! `present` (swap chain).
 
+mod genesis;
+#[cfg(feature = "genesis-v")]
+mod genesis_v;
 mod submitzones;
 mod submitahead;
 pub mod framewaits;
@@ -25,6 +28,8 @@ mod emptywork;
 mod askwhy;
 mod texheap;
 mod barriers;
+#[cfg(feature = "command-trace")]
+mod command_capture;
 mod byteviews;
 mod cullfirst;
 pub mod nvprofile;

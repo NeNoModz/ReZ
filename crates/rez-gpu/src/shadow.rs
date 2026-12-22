@@ -2043,23 +2043,27 @@ pub(crate) fn window_use() -> [u64; 7] {
 /// - only the copy holds its host buffer: no descriptor slot views it (a
 ///   slot keeps the buffer it views, `HostHeap::kept`), so no draw can read
 ///   it through a slot made earlier;
-/// - nothing asked for it for the RAM-dependent timeout and `IDLE_FRAMES` frames.
+/// - nothing asked for it for the memory-dependent timeout and `IDLE_FRAMES` frames.
 ///
 /// The next read of that memory makes a new copy and copies the window
 /// again. Called before a submission starts, by the thread that submits.
 pub(crate) fn let_go_idle() {
     const IDLE_FRAMES: u64 = 4;
+    // Use one policy for both the prefilter and the recheck under the write lock.
+    let conserving = crate::genesis::memory::conserving();
+    let mut early = crate::genesis::memory::EarlyWindows::default();
+    let idle = |s: &Shadow, idle_ms| {
+        let ms = crate::genesis::memory::window_idle_ms(idle_ms, s.mapped, conserving);
+        // A window of memory the GPU owns holds its bytes alone: kept.
+        !s.owned && crate::host::long_ago(s.used.load(Ordering::Relaxed), ms, IDLE_FRAMES)
+    };
     let_go_idle_with(
         &LOOSE,
         &CARDED,
         crate::host::sample_shadow_ram,
+        idle,
         |s, idle_ms| {
-            // A window of memory the GPU owns holds its bytes alone: kept.
-            !s.owned && crate::host::long_ago(s.used.load(Ordering::Relaxed), idle_ms, IDLE_FRAMES)
-        },
-        |s, idle_ms| {
-            !s.owned
-                && crate::host::long_ago(s.used.load(Ordering::Relaxed), idle_ms, IDLE_FRAMES)
+            idle(s, idle_ms)
                 && crate::host::references(&s.buffer) == 1
                 // An off-grid descriptor can keep just an alias alive.
                 && s.lines.as_ref().is_none_or(|lines| {
@@ -2067,9 +2071,13 @@ pub(crate) fn let_go_idle() {
                         made.iter().all(|(_, alias)| crate::host::references(alias) == 1)
                     })
                 })
+                && (!conserving || !s.mapped
+                    || crate::host::long_ago(s.used.load(Ordering::Relaxed), idle_ms, IDLE_FRAMES)
+                    || early.take(s.len))
         },
         retire_idle,
     );
+    early.report();
 }
 
 // Adapted from ExzoTikStyle's upstream #6291, based on ZerefDragnee1l's #3987.
@@ -2089,7 +2097,7 @@ fn let_go_idle_with<T>(
     carded: &Mutex<Vec<std::sync::Weak<T>>>,
     sample: impl FnOnce(bool) -> Option<u64>,
     pre_idle: impl Fn(&T, u64) -> bool,
-    idle: impl Fn(&T, u64) -> bool,
+    mut idle: impl FnMut(&T, u64) -> bool,
     retire: impl FnOnce(Vec<Arc<T>>),
 ) {
     // Only a hint for sampling. Even an empty sweep can reopen the optional
