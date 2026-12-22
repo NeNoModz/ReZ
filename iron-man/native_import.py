@@ -229,7 +229,7 @@ def packed_bounds(source, vertices):
     return bounds, maximum_error + 8*magnitude*2**-23
 
 
-def build_resource(resource, template, parts, rig=None, vertex_layout="float"):
+def build_resource(resource, template, parts, rig=None, vertex_layout="float", *, part_encoder=None):
     """Append complete new geometry, preserve original skeleton/identity/shader."""
     base = bytes(resource.virtual)
     vd = template["vertex_data"]
@@ -243,7 +243,7 @@ def build_resource(resource, template, parts, rig=None, vertex_layout="float"):
         from native_skin_palette import build_palette
         require(rig is not None, "Packed layout requires the native skeleton")
         require(template["inline_vertex_header"],"Packed layout requires the observed inline vertex header")
-        require(template["vertex_bytes"] > 128 and (template["vertex_bytes"]-128)%24 == 0,
+        require(template["vertex_bytes"] > 128 and (part_encoder or (template["vertex_bytes"]-128)%24 == 0),
                 "Invalid packed donor vertex extent")
         palette = build_palette(rig, [j for p in parts for j in p["joints"]],
                                 [w for p in parts for w in p["weights"]])
@@ -271,10 +271,13 @@ def build_resource(resource, template, parts, rig=None, vertex_layout="float"):
             from native_donor_vertices import encode_donor_vertices
             native_joints = palette["joint_rows"][palette_cursor:palette_cursor+len(part["positions"])]
             palette_cursor += len(native_joints)
-            vertices = encode_donor_vertices(part["positions"],part["normals"],part["uvs"],
-                native_joints,part["weights"],vertex_header,
-                bytes(base[template["decl"]:template["decl"]+0x13c]),
-                (template["vertex_bytes"]-128)//24)
+            if part_encoder:
+                vertices = part_encoder(part, native_joints, resource, template)
+            else:
+                vertices = encode_donor_vertices(part["positions"],part["normals"],part["uvs"],
+                    native_joints,part["weights"],vertex_header,
+                    bytes(base[template["decl"]:template["decl"]+0x13c]),
+                    (template["vertex_bytes"]-128)//24)
         else:
             vertices = encode_vertices(part["positions"], part["normals"], part["uvs"],
                                        part["joints"], part["weights"], vertex_header)

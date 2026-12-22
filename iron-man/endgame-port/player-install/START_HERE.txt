@@ -1,0 +1,41 @@
+REZ85 PLAYER CARRIER FLIGHT BETA 4 — PRESENTATION TRIAL
+Requires exact Beta 3 OR Beta 3.1 installed. No need to install Beta 3.1 first.
+1. Close REZ Launcher and game completely. Extract this ZIP to a NEW folder.
+2. Run APPLY_PLAYER_FLIGHT.cmd and type APPLY. It verifies the installed prior
+   build and backs up both the live menu and the launcher-store menu.
+3. Launch REZ normally. Do NOT click Install/update or disable/re-enable Mark85.
+4. F2 > Iron Man | Mark 85 > Equip Mark 85. Offline free roam, open flat ground.
+5. Top-row 7 toggles takeoff/landing. Controller: R1 + D-pad LEFT opens REZ by
+   default; select Take off / Land with Cross. Pin it to Favourites if desired.
+   No L3+R3 or L1+R1 flight toggle. WASD steers; Space/E up; Ctrl/Q down;
+   Shift/R boost; X brake. DualSense: left stick steers, right stick camera,
+   Cross/R2 up, Circle/L2 down, L3 boost, Square brake.
+6. Default presentation: Carrier limb animation = Adaptive (trial).
+   Measured bone direction targets and head lift. The verified neutral clip gates
+   takeoff; ambiguous rig or excessive joint rotation uses Beta 3 additive pose.
+   On ground, cycle Adaptive -> Beta 3 -> Native only to compare.
+7. Repulsor effects = On; Repulsor style = Directional (trial). Four measured
+   nozzle emitters, oriented along limb directions, boost-dependent size and
+   blue-white lights. The game's original effect may ignore colour/rotation.
+   Set Repulsor style to Beta 3 for comparison. No gameplay fire.
+8. Flight camera = Gameplay by default. Test the new pose and effects FIRST.
+   Then on the ground set Flight camera to Chase (trial) for a speed-based FOV
+   and smooth follow. Candidate must render at the requested position; a blocked
+   camera or interrupted render releases it. No no-clip or world-streaming changes.
+   Temporary camera loss holds the carrier briefly; sustained loss recovers safely.
+9. Optional: with game and launcher closed, run CHECK_ARMOR_MATERIALS.cmd.
+   Select the MAIN GAME folder (not the launcher version folder). Pinned vicerpf
+   reader converts only relevant local character-kit / garment PSIN metadata into
+   temp files; reports limited scalar material references in REZ85-Material-Check-*.json.
+   Send only the JSON. This does not install or modify any game files or export raw assets.
+10. Test hover, forward cruise, turning, boost, and clean landing. Send video and
+    ViceHook.log. Relevant lines: BETA4, adaptive= / applied= / fallback=, camera
+    candidate/verified, REZ85 world nozzle, and recovery/blocked messages.
+11. Rollback: close both processes and run RESTORE_PLAYER_FLIGHT.cmd from this
+    folder. Returns to whichever exact Beta 3 or 3.1 you had installed. Restore
+    prior installed updates backwards before disabling Mark85 or updating the menu.
+No suit archive, texture, renderer, Spotify, or flight collision changes.
+Do not reload ASI plugins, save, start missions, clear objects or switch character
+while attached. If landing is blocked, toggle it off and steer into clear space.
+If recovery cannot land, exit without saving. Windows CI validates code and
+packaging, not live in-game camera, pose or particle appearance.

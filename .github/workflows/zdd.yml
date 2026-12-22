@@ -1,0 +1,73 @@
+name: ReZ ZDD writer
+on:
+  push:
+    branches: ['feat/rez-iron-man-mk46']
+    paths: ['iron-man/patch_zdd.py','.github/workflows/zdd.yml']
+permissions:
+  contents: read
+jobs:
+  writer:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: 0x000NULL/vicerpf
+          ref: 8577dd196c24e49135ab8790611a69ed57ecb6da
+          persist-credentials: false
+      - shell: pwsh
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          Invoke-WebRequest -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/contents/iron-man/patch_zdd.py?ref=$env:GITHUB_SHA" -Headers @{Authorization="Bearer $env:TOKEN";Accept='application/vnd.github.raw+json'} -OutFile patch.py
+          python patch.py
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - shell: pwsh
+        run: |
+          cargo test --locked -p vicerpf-core rez85_split_roundtrip
+          if($LASTEXITCODE){throw 'split test failed'}
+          cargo rustc --locked -p vicerpf --bin vicerpf --config 'profile.dev.package.miniz_oxide.opt-level=3' --config 'profile.dev.package.flate2.opt-level=3' -- -C link-arg=/STACK:33554432 -C link-arg=/DEBUG:NONE -C opt-level=1
+          if($LASTEXITCODE){throw 'build failed'}
+          ./target/debug/vicerpf.exe --version
+          if($LASTEXITCODE){throw "version failed"}
+          ./target/debug/vicerpf.exe mod check --help
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReZ-writer
+          path: |
+            target/debug/vicerpf.exe
+            LICENSE
+  reader:
+    runs-on: ubuntu-24.04
+    steps:
+      - shell: python
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          import os, urllib.request as u, pathlib
+          for name in ['Cargo.toml','prepare_source.py']:
+              url='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/contents/iron-man/upstream-reader/'+name+'?ref='+os.environ['GITHUB_SHA']
+              pathlib.Path(name).write_bytes(u.urlopen(u.Request(url,headers={'Authorization':'Bearer '+os.environ['TOKEN'],'Accept':'application/vnd.github.raw+json'})).read())
+      - run: |
+          python prepare_source.py
+          cat > main.rs <<'RS'
+          #[allow(dead_code, unused_imports)]
+          #[path = "target/model_read_only.rs"]
+          mod model;
+          fn main() -> anyhow::Result<()> {
+              let b=std::fs::read(std::env::args().nth(1).unwrap())?;
+              let v=(u32::from_le_bytes(b[8..12].try_into()?) & 0x7ffffff0) as usize;
+              let p=(u32::from_le_bytes(b[12..16].try_into()?) & 0xfffffff0) as usize;
+              anyhow::ensure!(b.len()==16+v+p && &b[..4]==b"RSC8");
+              let models=model::drawables(&b[16..],v)?;
+              anyhow::ensure!(models.len()==1 && !models[0].geometries.is_empty());
+              println!("{}",models[0].geometries.iter().map(|g|g.indices.len()/3).sum::<usize>());
+              Ok(())
+          }
+          RS
+          cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zdd-reader
+          path: target/release/rez-upstream-reader

@@ -1,0 +1,29 @@
+REZ85 carrier trial (experimental diagnostic, not a flight fix)
+=============================================================
+Prerequisites: your existing Mark85 test installation is enabled via its installer; both
+launcher-store and version mods menu copies must match. Use a separate test game/profile.
+No original suit archive, launcher, shaders, game files or original pack are replaced.
+
+1. Exit the game and REZ Launcher. Extract this entire zip into a NEW folder, not your game
+   or Mark85 folder. Run APPLY_CARRIER_PROBE.cmd and type APPLY.
+2. Start the game normally; do not click Mods > Install/update, disable the suit package or
+   reload plugins. Enter offline story-mode free roam (not during any mission).
+3. Stand still in a large, flat, empty outdoor area, away from pedestrians, cars and buildings.
+   Do not equip the suit. F2 > Iron Man | Mark 85 > Run carrier probe (NPC only).
+   The test creates one disposable pedestrian and small prop, moves only the prop,
+   observes both entities, and cleans up. You can cancel with the menu row.
+4. After the first cleanup succeeds, stand still and run the separate Run native animation probe row.
+   It first verifies a known standing animation on the helper; then checks whether the clip survives
+   the same carrier movement and hold. This is not the final flight pose.
+   Send both result notifications and REZ85-CARRIER-REPORT.txt + REZ85-ANIMATION-REPORT.txt written in
+   the REZ menu data directory (beside settings.ini under the version mods directory).
+   If not present, send the REZ85 CARRIER lines from ViceHook.log.
+5. EXIT THE GAME AND LAUNCHER. Run RESTORE_CARRIER_PROBE.cmd and type RESTORE.
+   Restore BEFORE running your normal Mark85 disable or installing any other menu update.
+   Both previous menu copies are backed up. Your original Mark85 payload has not been changed.
+
+Follow + hold passed = only evidence of NPC kinematic translation, not player flight.
+Followed, but falling/ragdoll observed = translation worked, locomotion problem remains.
+Timeout / blocked = send report; do not repeatedly retry near obstacles or in missions.
+Cleanup unverified = quit the game; do not save or reload plugins; restore the original menu.
+There is no new flight key. Your existing Alt+7 remains unchanged.

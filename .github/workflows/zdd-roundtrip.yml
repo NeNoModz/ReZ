@@ -1,0 +1,48 @@
+name: ReZ private dictionary roundtrip harness
+on:
+  push:
+    branches: ['feat/rez-iron-man-mk46']
+    paths: ['.github/workflows/zdd-roundtrip.yml']
+permissions:
+  contents: read
+jobs:
+  harness:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: 0x000NULL/vicerpf
+          ref: 8577dd196c24e49135ab8790611a69ed57ecb6da
+          persist-credentials: false
+      - shell: python
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          import os, urllib.request as u, pathlib
+          url='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/contents/iron-man/patch_zdd.py?ref='+os.environ['GITHUB_SHA']
+          pathlib.Path('patch.py').write_bytes(u.urlopen(u.Request(url,headers={'Authorization':'Bearer '+os.environ['TOKEN'],'Accept':'application/vnd.github.raw+json'})).read())
+      - run: |
+          python patch.py
+          cat > test.txt <<'RS'
+              #[test]
+              fn rez85_private_fixture() {
+                  let old=std::fs::read(std::env::var("ORIGINAL_ZDD").unwrap()).unwrap();
+                  let file=std::fs::read(std::env::var("REPLACEMENT_ZDD").unwrap()).unwrap();
+                  let (v,body)=rez_zdd(&old[8..16],&file).unwrap();
+                  let c=Change {virt:Some(v),name:1,hash32:None,ty:Some(5),bytes:file.clone(),raw:false};
+                  let item=new_item(vec![(COL_NAME,vec![1;8]),(COL_LOC_RSC,old[8..16].to_vec())],c,Form::Resource(2), &|x|x==COL_CHUNKS,16).unwrap();
+                  let Err(stored)=&item.src else {panic!()};
+                  let decoded=unpack(stored,16,&table_of(&item).1);
+                  assert!(decoded==body);
+                  let loc=&item.raw.iter().find(|r|r.0==COL_LOC_RSC).unwrap().1;
+                  assert!(loose_resource(loc,&decoded,Some(v)).unwrap()==file);
+              }
+          RS
+          sed -i '/^mod tests {$/r test.txt' core/src/write.rs
+          cargo test --locked -p vicerpf-core rez85_split_roundtrip
+          find target/debug -type f -name 'vicerpf_core-*' -executable -exec cp {} roundtrip \;
+          ./roundtrip --list | grep rez85_private_fixture
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rez85-roundtrip
+          path: roundtrip

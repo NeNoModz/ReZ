@@ -1,0 +1,7 @@
+ReZ Mark 85 template exporter
+Close the game. Extract this ZIP to a new writable folder outside the game and double-click EXPORT_SUIT_PARTS.cmd.
+It uses Windows PowerShell 5.1 and downloads the pinned vicerpf reader and name list on the first run.
+It checks the ReZ launcher settings. If asked, select the main game folder with game_scarlett_master.exe and packs.rpf.
+The exporter reads up to 22 native part references in metapeds_s.rpf. It writes a private REZ-Mark85-Parts-*.zip beside this file.
+Keep that ZIP private. It can include game resources. A partial result is useful. If you only want to share the inventory, send parts.json.
+This is an offline conversion input. It installs nothing and does not modify game archives.
