@@ -99,7 +99,7 @@ const STRENGTH: &[&str] = &["strong", "medium", "weak", "off"];
 pub const RESOLUTION: &str = "resolution";
 
 pub const F10_OPTIONS: &[Option10] = &[
-    row("picture", RESOLUTION, Need::Any, &["1280x720", "1920x1080", "1920x1200", "2560x1080", "2560x1440", "2560x1600", "3440x1440", "3840x1600", "3840x2160", "3840x2400", "5120x1440"]),
+    row("picture", RESOLUTION, Need::Any, &["1280x720", "1920x1080", "1920x1200", "2560x1080", "2560x1440", "2560x1600", "3200x1800", "3440x1440", "3840x1600", "3840x2160", "3840x2400", "5120x1440"]),
     row("picture", "display_mode", Need::Any, &["borderless", "windowed"]),
     row("picture", "vsync", Need::Any, OFF_ON),
     row("picture", "frame_rate", Need::Any, &["20", "30", "40", "60", "120", "unlimited"]),

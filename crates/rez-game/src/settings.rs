@@ -797,6 +797,7 @@ pub const SETTINGS: &[Setting] = &[
             c("3840x2160", size(3840, 2160)),
             c("3840x1600", size(3840, 1600)),
             c("3440x1440", size(3440, 1440)),
+            c("3200x1800", size(3200, 1800)),
             c("2560x1600", size(2560, 1600)),
             c("2560x1440", size(2560, 1440)),
             c("2560x1080", size(2560, 1080)),
@@ -1561,7 +1562,7 @@ mod tests {
             // Only offer unlisted sizes covered by the hosted patches.
             if !title_lists(w, h) {
                 let wide = [(5120, 1440), (3840, 1600), (3440, 1440), (2560, 1080)];
-                assert!(w * 10 == h * 16 || wide.contains(&(w, h)), "{w}x{h}");
+                assert!(w * 10 == h * 16 || (w, h) == (3200, 1800) || wide.contains(&(w, h)), "{w}x{h}");
                 assert!((640..=7680).contains(&w) && (360..=4320).contains(&h));
             }
         }
@@ -1571,6 +1572,9 @@ mod tests {
         assert_eq!(ui_plane(5120, 2160), (5171, 2182));
         assert_eq!(ui_plane(1920, 1080), (3840, 2160));
         assert_eq!(output_choice(" 2560x1600 "), Some((2560, 1600)));
+        assert_eq!(output_choice("3200x1800"), Some((3200, 1800)));
+        assert!(!title_lists(3200, 1800));
+        assert_eq!(ui_plane(3200, 1800), (3840, 2160));
         assert!(!title_lists(2560, 1600));
         assert_eq!(output_choice("3441x1440"), None);
     }

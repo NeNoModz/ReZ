@@ -1,0 +1,117 @@
+name: Genesis V Alpha 3 1800p engine
+on:
+  push:
+    branches: [feat/rez-1800p]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  shaders:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      digest: ${{ steps.validate.outputs.digest }}
+    steps:
+      - name: Fetch pinned source and full history
+        run: |
+          git init --object-format=sha256
+          git config core.autocrlf false
+          git fetch --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout --detach "$GITHUB_SHA"
+          python3 tools/check_baseline.py
+          python3 tools/genesis_alpha2.py prepare "$RUNNER_TEMP/trial"
+      - name: Test the Wave32 rewrite guards
+        run: python3 -B -m unittest discover -s tools -p test_genesis_iii_rdna.py
+      - name: Compile and validate both sides with pinned DXC and DXV
+        id: validate
+        run: |
+          curl -fsSL --retry 3 https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2505.1/linux_dxc_2025_07_14.x86_64.tar.gz -o dxc.tar.gz
+          echo 'f2213da1fc99dc8778c8823078e16ba97c7f80f86a1d4520ab1adf4b462bc48c  dxc.tar.gz' | sha256sum -c -
+          mkdir compiler
+          tar xzf dxc.tar.gz -C compiler
+          chmod +x compiler/bin/dxc compiler/bin/dxv
+          export PATH="$PWD/compiler/bin:$PATH"
+          python3 tools/genesis_iii_rdna.py "$RUNNER_TEMP/trial" --apply
+          digest=$(python3 tools/genesis_iii_stage.py "$RUNNER_TEMP/trial")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          python3 -B -m unittest discover -s tools -p 'test_genesis_v_*.py'
+          python3 tools/genesis_v_shadow.py "$RUNNER_TEMP"
+          file=191ecaed66eea3b1.compute
+          dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Fo "$file.dxil" "$RUNNER_TEMP/$file.hlsl"
+          dxv "$file.dxil"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: validated-shadow-intermediate
+          path: 191ecaed66eea3b1.compute.dxil
+          if-no-files-found: error
+          retention-days: 1
+  verify:
+    needs: [shaders]
+    runs-on: windows-2025
+    timeout-minutes: 100
+    steps:
+      - name: Fetch exact ReZ revision and Genesis history
+        shell: pwsh
+        run: |
+          git init --object-format=sha256
+          if ($LASTEXITCODE) { throw 'SHA-256 repository initialization failed' }
+          git config core.autocrlf false
+          git fetch --no-tags "https://github.com/$env:GITHUB_REPOSITORY.git" "$env:GITHUB_SHA"
+          if ($LASTEXITCODE) { throw 'History fetch failed' }
+          git checkout --detach "$env:GITHUB_SHA"
+          if ($LASTEXITCODE) { throw 'Revision checkout failed' }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Replay and test experimental renderer
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustc --edition 2024 -O --test tools/command_replay.rs -o replay_tests.exe
+          ./replay_tests.exe
+          rustc --edition 2024 -O tools/genesis_iii_promotion.rs -o promotion.exe
+          ./promotion.exe
+          rustc --edition 2024 -O --test tools/genesis_iv_submission.rs -o submission-tests.exe
+          ./submission-tests.exe
+          rustc --edition 2024 -O tools/genesis_iv_submission.rs -o submission.exe
+          ./submission.exe
+          rustc --edition 2024 -O tools/rt_instance_bench.rs -o instances.exe
+          ./instances.exe
+          cargo test --locked -p rez-gpu --features genesis-v,command-trace --lib -- genesis_v:: copy_progress rt::build_batch_tests rt::build_stats:: shader_cache:: pipeline::manifest:: pipeline::host::shader_profile:: genesis::iv rt::instance_lookup:: rt::instance_warp:: genesis::iii genesis::planning barriers:: list::thin:: descriptor:: texheap:: mips::maintenance:: queue_tracks_each_shared_shader builds_share_an_end_barrier flight_window:: changed_watches_match spatial_watches_cover glass_prepass_defaults
+      - name: Generate isolated shader sources
+        env:
+          VALIDATED: ${{ needs.shaders.outputs.digest }}
+        shell: pwsh
+        run: |
+          python tools/check_baseline.py
+          if ($LASTEXITCODE) { throw 'Baseline mismatch' }
+          python tools/genesis_alpha2.py prepare "$env:RUNNER_TEMP/alpha2"
+          if ($LASTEXITCODE) { throw 'Shader generation failed' }
+          python tools/genesis_iii_stage.py "$env:RUNNER_TEMP/alpha2" --validated "$env:VALIDATED"
+          if ($LASTEXITCODE) { throw 'Shader verification failed' }
+      - name: Test translator and build Genesis V Alpha 3 engine
+        shell: pwsh
+        run: |
+          Set-Location "$env:RUNNER_TEMP/alpha2"
+          $env:REZ_BUILD_ID = "rez-genesis-v-alpha-3-$env:GITHUB_SHA"
+          cl.exe /nologo /std:c++17 /EHsc /O2 tools/genesis_half_test.cpp /Fe:genesis-half-test.exe
+          if ($LASTEXITCODE) { throw 'Half rounding test build failed' }
+          ./genesis-half-test.exe
+          if ($LASTEXITCODE) { throw 'Half rounding equivalence failed' }
+          cl.exe /nologo /std:c++17 /EHsc /O2 tools/genesis_v_matrix_test.cpp /Fe:matrix-test.exe
+          if ($LASTEXITCODE) { throw 'Matrix test build failed' }
+          ./matrix-test.exe
+          if ($LASTEXITCODE) { throw 'Matrix rounding equivalence failed' }
+          cargo test --locked -p rez-shader --features genesis-v --lib -- genesis_iv genesis_v_trials bitcode::opt bitcode::tails rdna2 nonuniform::
+          if ($LASTEXITCODE) { throw 'Translator tests failed' }
+          ./scripts/BUILD_AMD.ps1 -GenesisV -CpuTarget x86-64-v3
+          if ($LASTEXITCODE) { throw 'Engine build failed' }
+          $engine = @(Get-ChildItem build/artifacts/*/rez-engine.exe)
+          if ($engine.Count -ne 1) { throw 'Expected one engine' }
+          Copy-Item $engine[0].FullName "$env:RUNNER_TEMP/rez-engine.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REZ-1800p-Engine
+          path: ${{ runner.temp }}/rez-engine.exe
+          if-no-files-found: error
+          retention-days: 14

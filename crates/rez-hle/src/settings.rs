@@ -1780,7 +1780,7 @@ mod tests {
     /// Every option and value launcher 1.7 offers (its `F10_OPTIONS`), with `resolution`,
     /// `hdr` and the ray-tracing preset it also sends: a renamed row or value fails here.
     const LAUNCHER_OFFERS: &[(&str, &str)] = &[
-        ("resolution", "1280x720 1920x1080 1920x1200 2560x1080 2560x1440 2560x1600 3440x1440 3840x1600 3840x2160 3840x2400 5120x1440"),
+        ("resolution", "1280x720 1920x1080 1920x1200 2560x1080 2560x1440 2560x1600 3200x1800 3440x1440 3840x1600 3840x2160 3840x2400 5120x1440"),
         ("language", "en es"),
         ("display_mode", "borderless windowed"),
         ("hdr", "on off"),
@@ -2163,6 +2163,14 @@ mod tests {
             (run.size, run.fell_back, size(b)),
             ((2560, 1600), false, (2560, 1600))
         );
+
+        // 1800p is 16:9 but still needs custom output support.
+        for (patched, expected) in [(true, (3200, 1800)), (false, (2560, 1440))] {
+            let mut run = RunOutput { size: (0, 0), fell_back: false };
+            put(b, (3200, 1800));
+            unsafe { settle_output(b, (width_at, height_at), true, &mut run, || patched) };
+            assert_eq!((run.size, run.fell_back, size(b)), (expected, !patched, expected));
+        }
 
         // A listed size: the patches are not asked about.
         let mut run = RunOutput {
