@@ -188,7 +188,7 @@
     "crates/rez-gpu/src/wcdemand.rs": "2da9113269fc4a70cb8d65e3f94805ac012ecb29da21739523556e9b6e9fbc77",
     "crates/rez-gpu/src/wcheap.rs": "4b011bf438d760e5517299c7429c2f851b44e344c38fbc56a97537082a0cd2fd",
     "crates/rez-gpu/src/writers.rs": "a9fb8c9dbc99e55731c912881a5944e64c0d19b0a84c5977967492c60bf26a30",
-    "crates/rez-gpu/src/xefg.rs": "c7110aef7c94d9b6d6a8b7227f6ca238187574d5a71a1d2942f37ced78c55e4d",
+    "crates/rez-gpu/src/xefg.rs": "39c3fb80e15721450342c79a00807dac412f86bc628af227de67f1c466fd7f90",
     "crates/rez-gpu/src/xess.rs": "426a1699ff9752caf156f82c16821aa9ed7bb59d767b1db749a55a9b4b43a8ff",
     "crates/rez-hle/src/discord.rs": "1f41c08f977534a47a25aa5bb8879a78557f8d3323940a9ad13cfe9058505924",
     "crates/rez-hle/src/firstperson.rs": "3279b60dce6b0524d15d2cbc59e84b8bd8316c06f4a1eceaf293ee0d2f82a71b",
@@ -582,6 +582,7 @@
     "crates/rez-gpu/src/draw_upload_index.rs": "d246422f7baf537a2df04c32e120da932ccf7de8420e1d1468b983fdb517109c"
   },
   "reviewed_changes": {
+    "crates/rez-gpu/src/xefg.rs": "Experimental XeLL simulation start marker immediately after the once-per-id wait on the presenting thread.",
     "crates/rez-shader/src/lib.rs": "Genesis II. Fingerprint the loop-tail source when caching shader translations.",
     "crates/rez-shader/src/emit/shader/nonuniform.rs": "Genesis II. Apply the upstream per-lane descriptor workaround to decals and indirect lighting on RDNA 2.",
     "crates/rez-shader/src/emit/bitcode/tails.rs": "Genesis II. Adapt GPL-3.0 VODKA RDNA loop-tail pass and exclude ray-query operations.",

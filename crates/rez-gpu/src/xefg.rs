@@ -537,7 +537,7 @@ pub(crate) fn tag(
     sleep(api, r);
     // SAFETY: a live XeLL context; markers of the frame's id.
     unsafe {
-        for marker in [XELL_SIMULATION_START, XELL_SIMULATION_END, XELL_RENDERSUBMIT_START] {
+        for marker in [XELL_SIMULATION_END, XELL_RENDERSUBMIT_START] {
             (api.xell_marker)(r.xell, id, marker);
         }
     }
@@ -615,6 +615,10 @@ fn sleep(api: &Api, r: &mut Running) {
         let ms = started.elapsed().as_secs_f32() * 1000.0;
         r.meter.sleep_ms += f64::from(ms);
         r.meter.sleep_longest_ms = r.meter.sleep_longest_ms.max(ms);
+        // Approximate frame start on the presenting thread. Tagging happens
+        // near submission, too late to measure the work since XeLL woke us.
+        // SAFETY: live XeLL context, same id as the preceding sleep.
+        unsafe { (api.xell_marker)(r.xell, r.id, XELL_SIMULATION_START) };
         r.slept = Some(r.id);
     }
 }
