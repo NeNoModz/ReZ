@@ -60,6 +60,36 @@ const RECORD: usize = 32;
 /// runtime knobs, logging, UI/presentation toggles, stall and crash
 /// diagnostics, and this switch itself.
 const RUNTIME_ONLY: &[&str] = &[
+    // CPU-only bookkeeping; GPU/PSO/shader state is unchanged.
+    "REZ_CPU_EXPERIMENT",
+    "REZ_CPU_RESOURCE_SET",
+    "REZ_CPU_REFRESH_CACHE",
+    "REZ_CPU_OWNER_INDEX",
+    "REZ_CPU_FLIGHT_FILTER",
+    "REZ_FLIGHT_METADATA",
+    "REZ_JOURNAL_PRUNE",
+    "REZ_DESCRIPTOR_BLOCKS",
+    "REZ_FINALS_PRUNE",
+    "REZ_GEOMETRY_INDEX",
+    "REZ_PLANNER_INDEX",
+    "REZ_RELAY_SPARSE",
+    "REZ_GEOMETRY_OVERLAP",
+    "REZ_FLIGHT_SNAPSHOTS",
+    "REZ_DEPENDENCY_REVERSE",
+    "REZ_BRACKET_SUBSET",
+    "REZ_PLANNER_EARLY_EXIT",
+    "REZ_JOURNAL_CLEAN_SUMMARY",
+    "REZ_JOURNAL_MARKER_BATCH",
+    "REZ_USER_DATA_PLAN",
+    "REZ_ROOT_BIND_OPS",
+    "REZ_UPLOAD_INDEX",
+    "REZ_GEOMETRY_IDLE",
+    "REZ_RESOURCE_METADATA",
+    "REZ_COMMAND_PACK",
+    "REZ_PAGER_WORDS",
+    "REZ_RT_LOG_CACHE",
+    "REZ_BOOKKEEPING_MATH",
+
     // Profile storage is independent of pipeline descriptions. The actual
     // post-processing settings are hashed separately in identity_now.
     "REZ_DATA_DIR",

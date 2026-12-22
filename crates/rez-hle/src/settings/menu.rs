@@ -1029,7 +1029,7 @@ fn badge(s: &State, o: usize) -> Badge {
     match effective(s, o, opt.wanted) {
         When::Now => (tr("menu.badge.instant", "INSTANT"), neon::MINT),
         When::Reset => (tr("menu.badge.reload", "RELOADS"), neon::CYAN),
-        When::Start(_) => (tr("menu.badge.restart", "RESTART"), neon::GOLD),
+        When::Start(_) => (tr("menu.badge.restart", "RESTART"), neon::AMBER),
     }
 }
 
@@ -1204,7 +1204,7 @@ fn controls_view(s: &State) -> View {
             None => words(&value),
         };
         let badge = match when {
-            "next start" => (tr("menu.badge.restart", "RESTART"), neon::GOLD),
+            "next start" => (tr("menu.badge.restart", "RESTART"), neon::AMBER),
             "rebind" => (tr("menu.badge.rebind", "REBIND"), neon::DIM),
             _ => (tr("menu.badge.instant", "INSTANT"), neon::MINT),
         };

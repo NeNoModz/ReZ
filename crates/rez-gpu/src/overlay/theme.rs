@@ -1,7 +1,7 @@
-//! ReZ's overlay theme (REZ: the launcher's dark luxury): every colour and every
+//! ReZ Neon Dusk overlay theme, matching the launcher: every colour and every
 //! metric the overlay's panels are drawn with, in one place. A near-black
-//! warm graphite ground, ivory and soft-grey text, a champagne gold accent
-//! used sparingly (the active page, section capitals, the monogram, bars),
+//! warm graphite ground, ivory and soft-grey text, a violet accent
+//! used for the active page, section capitals, the monogram and bars,
 //! hairlines rather than heavy borders, rounded corners.
 //!
 //! Colours are display (sRGB) values; metrics are pixels before scaling.
@@ -12,57 +12,57 @@ pub type Rgb = [u8; 3];
 // --- Ground -----------------------------------------------------------------
 
 /// The panel's ground, a vertical gradient top to bottom.
-pub const GROUND_TOP: Rgb = [20, 19, 23];
-pub const GROUND_BOTTOM: Rgb = [10, 10, 12];
+pub const GROUND_TOP: Rgb = [22, 11, 34];
+pub const GROUND_BOTTOM: Rgb = [8, 6, 13];
 /// The F1 menu's header band and its sidebar.
-pub const HEADER: Rgb = [17, 16, 20];
-pub const SIDEBAR: Rgb = [14, 13, 16];
+pub const HEADER: Rgb = [17, 12, 26];
+pub const SIDEBAR: Rgb = [11, 8, 18];
 /// The footer band (key hints).
-pub const FOOTER: Rgb = [12, 12, 14];
+pub const FOOTER: Rgb = [10, 7, 16];
 /// A selected row / active page, lifted with a warm tint.
-pub const LIFT: Rgb = [40, 34, 25];
+pub const LIFT: Rgb = [44, 18, 51];
 /// The 1px line just inside the top border, a soft bevel.
-pub const BEVEL: Rgb = [36, 34, 38];
+pub const BEVEL: Rgb = [48, 35, 64];
 
 // --- Lines ------------------------------------------------------------------
 
 /// The border around a panel and the sidebar's edge.
-pub const HAIRLINE: Rgb = [58, 52, 43];
+pub const HAIRLINE: Rgb = [58, 42, 74];
 /// A rule between sections (faded to the ground at its ends).
-pub const RULE: Rgb = [46, 43, 38];
+pub const RULE: Rgb = [42, 32, 54];
 /// A meter's empty track.
-pub const TRACK: Rgb = [33, 31, 29];
+pub const TRACK: Rgb = [30, 22, 42];
 
 // --- Accent -----------------------------------------------------------------
 
-/// Champagne gold, the accent.
-pub const GOLD: Rgb = [0xF2, 0xBC, 0x48];
+/// ReZ violet, the primary accent (legacy token name retained).
+pub const GOLD: Rgb = [166, 117, 255];
 /// The accent lit: values, the active page's name.
-pub const GOLD_LIGHT: Rgb = [0xF8, 0xD4, 0x8A];
+pub const GOLD_LIGHT: Rgb = [211, 188, 255];
 /// The accent in shadow: the start of a gold bar's gradient, the monogram's box.
-pub const GOLD_DEEP: Rgb = [0x94, 0x70, 0x1F];
-/// Sunset pink, the second accent: the brand's `BY REZ` and the active
+pub const GOLD_DEEP: Rgb = [104, 61, 179];
+/// ReZ lilac, the second accent: the brand's `BY REZ` and the active
 /// page's underline only.
-pub const SUNSET: Rgb = [0xFF, 0x3D, 0x8B];
+pub const SUNSET: Rgb = [209, 130, 255];
 
 // --- Text -------------------------------------------------------------------
 
-pub const IVORY: Rgb = [240, 234, 220];
-pub const TEXT: Rgb = [192, 188, 180];
-pub const DIM: Rgb = [146, 142, 134];
+pub const IVORY: Rgb = [247, 239, 250];
+pub const TEXT: Rgb = [201, 191, 212];
+pub const DIM: Rgb = [164, 151, 180];
 
 // --- Status -----------------------------------------------------------------
 
 /// Takes effect at once.
-pub const SAGE: Rgb = [150, 198, 158];
+pub const SAGE: Rgb = [95, 240, 208];
 /// Takes effect at the next start.
-pub const AMBER: Rgb = [224, 170, 98];
+pub const AMBER: Rgb = [255, 179, 92];
 /// Fixed by the environment; a hitch in the frame graph.
-pub const ROSE: Rgb = [220, 124, 110];
+pub const ROSE: Rgb = [255, 107, 107];
 /// The frame-time graph's ordinary bars.
-pub const GRAPH: Rgb = [176, 156, 114];
+pub const GRAPH: Rgb = [166, 117, 255];
 /// Frame generation's presented rate.
-pub const GENERATED: Rgb = [150, 198, 158];
+pub const GENERATED: Rgb = [95, 240, 208];
 
 // --- Metrics (before scaling) -----------------------------------------------
 
@@ -155,27 +155,27 @@ mod tests {
     }
 }
 
-/// V2.3 "dark luxury neon": the F10 menu's and the F9 panel's own tokens
+/// ReZ "Neon Dusk": the F10 menu's and the F9 panel's own tokens
 /// (the grid panels keep the colours above).
 pub mod neon {
     use super::Rgb;
 
-    pub const GROUND: Rgb = [9, 8, 13];
-    pub const GROUND_TOP: Rgb = [19, 16, 27];
-    pub const SIDE: Rgb = [12, 10, 18];
-    pub const CARD: Rgb = [20, 18, 29];
-    pub const CARD_LIFT: Rgb = [33, 26, 44];
-    pub const LINE: Rgb = [46, 40, 62];
-    pub const IVORY: Rgb = [243, 238, 228];
-    pub const TEXT: Rgb = [204, 199, 210];
-    pub const DIM: Rgb = [146, 140, 160];
-    pub const GOLD: Rgb = [242, 196, 98];
-    pub const PINK: Rgb = [255, 72, 158];
-    pub const CYAN: Rgb = [74, 222, 255];
-    pub const VIOLET: Rgb = [154, 112, 255];
-    pub const MINT: Rgb = [110, 231, 168];
-    pub const AMBER: Rgb = [255, 179, 71];
-    pub const RED: Rgb = [255, 108, 108];
+    pub const GROUND: Rgb = [8, 6, 13];
+    pub const GROUND_TOP: Rgb = [22, 11, 34];
+    pub const SIDE: Rgb = [11, 8, 18];
+    pub const CARD: Rgb = [17, 12, 26];
+    pub const CARD_LIFT: Rgb = [44, 18, 51];
+    pub const LINE: Rgb = [58, 42, 74];
+    pub const IVORY: Rgb = [247, 239, 250];
+    pub const TEXT: Rgb = [201, 191, 212];
+    pub const DIM: Rgb = [164, 151, 180];
+    pub const GOLD: Rgb = [211, 188, 255];
+    pub const PINK: Rgb = [166, 117, 255];
+    pub const CYAN: Rgb = [139, 172, 255];
+    pub const VIOLET: Rgb = [209, 130, 255];
+    pub const MINT: Rgb = [95, 240, 208];
+    pub const AMBER: Rgb = [255, 179, 92];
+    pub const RED: Rgb = [255, 107, 107];
 }
 
 #[cfg(test)]
@@ -183,7 +183,7 @@ pub mod neon {
 fn neon_text_keeps_aa_contrast_on_its_grounds() {
     use neon::*;
     for ground in [GROUND, GROUND_TOP, SIDE, CARD, CARD_LIFT] {
-        for (name, text) in [("ivory", IVORY), ("text", TEXT), ("dim", DIM), ("gold", GOLD), ("pink", PINK), ("cyan", CYAN), ("mint", MINT), ("amber", AMBER), ("red", RED)] {
+        for (name, text) in [("ivory", IVORY), ("text", TEXT), ("dim", DIM), ("gold", GOLD), ("pink", PINK), ("cyan", CYAN), ("violet", VIOLET), ("mint", MINT), ("amber", AMBER), ("red", RED)] {
             let ratio = contrast(text, ground);
             assert!(ratio >= 4.5, "{name} on {ground:?}: {ratio:.2}");
         }

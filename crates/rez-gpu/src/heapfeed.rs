@@ -1879,7 +1879,7 @@ fn take_all(number: u64, feed_queued: &mut Vec<Queued>, sc: &mut SubmitCoalescer
                 ..
             } = &mut **guard;
             if !queued.is_empty() {
-                take_queued_pieces(queued, |x| (x.arena, x.pieces), |arena| staging.taken(arena, number));
+                take_queued_staging(queued, staging, number);
                 feed_queued.extend(queued.drain(..));
                 if queued.capacity() > 4096 {
                     queued.shrink_to(4096);
@@ -3521,6 +3521,14 @@ fn take_queued_pieces<T>(
     }
 }
 
+fn take_queued_staging(queued: &[Queued], staging: &mut Staging, number: u64) {
+    if crate::cpu_experiment::bookkeeping_math() {
+        for q in queued { staging.taken_many(q.arena, number, q.pieces); }
+    } else {
+        take_queued_pieces(queued, |q| (q.arena, q.pieces), |arena| staging.taken(arena, number));
+    }
+}
+
 /// Sends the queued heap bytes ahead of submission `number`. Staging cuts
 /// remain alive until that submission finishes on its own queue.
 pub(crate) fn send(number: u64, send: impl FnOnce(&[CopyUp<&ID3D12Resource>])) {
@@ -3554,7 +3562,7 @@ pub(crate) fn send(number: u64, send: impl FnOnce(&[CopyUp<&ID3D12Resource>])) {
     let mut sc = SUBMIT_COALESCE.lock().unwrap_or_else(|e| e.into_inner());
     QUEUED.store(!guard.pending_small.is_empty(), Ordering::Release);
     std::mem::swap(&mut queued, &mut guard.queued);
-    take_queued_pieces(&queued, |q| (q.arena, q.pieces), |arena| guard.staging.taken(arena, number));
+    take_queued_staging(&queued, &mut guard.staging, number);
     let (generation, small_min, small_max) = take_all(number, &mut queued, &mut sc);
     direct::sent(queued.iter().map(|q| (q.at, q.len)), number);
     let heap_info = (!queued.is_empty() || !sc.writes.is_empty()).then(|| {

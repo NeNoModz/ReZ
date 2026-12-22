@@ -2571,11 +2571,9 @@ pub(crate) fn counters() -> Option<u64> {
 pub(crate) fn walks_bound(hash: &str) {
     count(hash, P_WALKS_BOUND);
     static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
-    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
-    if !said.iter().any(|h| h == hash) {
-        said.push(hash.to_owned());
+    rt_log_cache::warn_once(0, hash, &SAID, || {
         tracing::warn!(hash, "host ray tracing: a program with query sites runs with its walks (its translation says why)");
-    }
+    });
 }
 
 /// A program that reads title memory by address and traces no host structure is bound for a
@@ -2596,14 +2594,12 @@ pub(crate) fn walks_unbuilt(hash: &str) -> bool {
         dropped_unbuilt(hash, 0, "its walks of the console's structures, which nothing builds");
     } else {
         static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
-        let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
-        if !said.iter().any(|h| h == hash) {
-            said.push(hash.to_owned());
+        rt_log_cache::warn_once(1, hash, &SAID, || {
             tracing::warn!(
                 hash,
                 "host ray tracing: a program runs with its walks of the console's structures, which nothing builds"
             );
-        }
+        });
     }
     #[cfg(feature = "diagnostics")]
     {
@@ -7239,3 +7235,6 @@ mod triangles_shader_tests {
         assert!(!update_compatible((true, true, 0x01, tlas_sig_10), true, 0x21, tlas_sig_11));
     }
 }
+
+#[path = "rt_log_cache.rs"]
+mod rt_log_cache;

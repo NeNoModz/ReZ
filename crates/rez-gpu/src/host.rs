@@ -30,6 +30,8 @@ mod genesis_queue;
 #[cfg(any(not(feature = "diagnostics"), test))]
 mod flight_window;
 mod sweepfree;
+mod owner_index;
+mod refresh_cache;
 pub(crate) mod sendprep;
 
 /// Resource states without the console's own bits (compression hints from
@@ -221,6 +223,7 @@ thread_local! {
 
 pub(crate) struct Host {
     pub(crate) device: ID3D12Device,
+    pub(crate) metadata: crate::resource::MetadataCache,
     /// The host queues, by `crate::queues::GRAPHICS` and `COMPUTE`.
     queues: [ID3D12CommandQueue; 2],
     /// Each queue's fence, signalled behind what goes to it.
@@ -2576,6 +2579,7 @@ fn create(usage: HostUse) -> Result<Host, DeviceFailure> {
         crate::pipeline::samplers::prime(&device);
         Ok(Host {
             device,
+            metadata: crate::resource::MetadataCache::default(),
             queues: [queue, compute],
             fences: [fence, compute_fence],
             submitted: Mutex::new([0; 2]),
@@ -5512,6 +5516,9 @@ struct Touch {
     bracket_any: bool,
     bracket_read_only: bool,
     textures: FastMap<usize, TexUse>,
+    /// Immutable subset, built after texture write and prelude notes merge.
+    /// Numeric IDs only; absence retains the original map scan.
+    brackets: Option<Vec<(usize, bool)>>,
     /// By host copy (its pointer): title address ranges, sorted and joined.
     reads: FastMap<usize, TouchRanges>,
     writes: FastMap<usize, TouchRanges>,
@@ -5610,7 +5617,13 @@ impl Touch {
         for ranges in t.reads.values_mut().chain(t.writes.values_mut()).chain(t.steps.values_mut()) {
             ranges.join();
         }
+        t.index_brackets(crate::cpu_experiment::bracket_subset());
         t
+    }
+
+    fn index_brackets(&mut self, enabled: bool) {
+        self.brackets = enabled.then(|| self.textures.iter()
+            .filter_map(|(&k, u)| u.bracket.then_some((k, u.write))).collect());
     }
 
     /// Whether the submission names host copy `shadow` at all.
@@ -5700,7 +5713,9 @@ fn meet(a: &Touch, b: &Touch) -> Shared {
     if (a.rt_write && (b.rt_read || b.rt_write)) || (b.rt_write && a.rt_read) {
         s.order = true;
     }
-    s.held = a.held.iter().any(|k| b.names(*k)) || b.held.iter().any(|k| a.names(*k));
+    if !crate::cpu_experiment::flight_metadata() {
+        s.held = a.held.iter().any(|k| b.names(*k)) || b.held.iter().any(|k| a.names(*k));
+    }
     s
 }
 
@@ -5716,6 +5731,9 @@ fn meet(a: &Touch, b: &Touch) -> Shared {
 /// texture is behind every flight before it on its queue, and [`meet`]
 /// puts the submission behind it.
 fn untold(t: &Touch, newest: &Touch) -> u32 {
+    if let Some(subset) = &t.brackets {
+        return subset.iter().filter(|(k, write)| !*write && !newest.textures.contains_key(k)).count() as u32;
+    }
     t.textures.iter().filter(|(k, u)| u.bracket && !u.write && !newest.textures.contains_key(*k)).count() as u32
 }
 
@@ -5736,6 +5754,9 @@ fn untold(t: &Touch, newest: &Touch) -> u32 {
 /// whatever the title's waits. A texture `t` names is [`meet`]'s.
 fn bracketed(t: &Touch, f: &Touch, floor: u64) -> u32 {
     let into = floor > f.from;
+    if let Some(subset) = &f.brackets {
+        return subset.iter().filter(|(k, write)| (into || !*write) && !t.textures.contains_key(k)).count() as u32;
+    }
     f.textures.iter().filter(|(k, u)| u.bracket && (into || !u.write) && !t.textures.contains_key(*k)).count() as u32
 }
 
@@ -5749,6 +5770,44 @@ fn bracketed(t: &Touch, f: &Touch, floor: u64) -> u32 {
 /// `queue` is not behind yet, the newest such flight with what each found.
 /// The pairs the title's waits leave unordered are counted.
 fn across(
+    queue: usize,
+    t: &Touch,
+    flights: &[(u64, Option<&Touch>)],
+    waited: u64,
+    floor: u64,
+) -> (u64, Option<(u64, [u32; 2])>) {
+    if crate::cpu_experiment::dependency_reverse() {
+        across_reverse(t, flights, waited, floor)
+    } else {
+        across_linear(queue, t, flights, waited, floor)
+    }
+}
+
+fn across_reverse(
+    t: &Touch,
+    flights: &[(u64, Option<&Touch>)],
+    waited: u64,
+    floor: u64,
+) -> (u64, Option<(u64, [u32; 2])>) {
+    // Return the last matching ordinal, exactly as the forward overwrite
+    // did. Do not change bracket/untold traversal or its original title floor.
+    let shared = flights.iter().rev().find_map(|&(fence, other)|
+        other.is_none_or(|other| meet(t, other).order).then_some(fence)).unwrap_or(0);
+    let (mut latest, mut found) = (0, [0u32; 2]);
+    for &(fence, other) in flights {
+        if let Some(other) = other && fence > waited {
+            let n = bracketed(t, other, floor);
+            if n > 0 { latest = fence; found[1] += n; }
+        }
+    }
+    if let Some(&(fence, Some(newest))) = flights.last() && fence > waited {
+        let n = untold(t, newest);
+        if n > 0 { latest = fence; found[0] = n; }
+    }
+    (shared, (latest > 0).then_some((latest, found)))
+}
+
+fn across_linear(
     queue: usize,
     t: &Touch,
     flights: &[(u64, Option<&Touch>)],
@@ -5789,6 +5848,23 @@ fn across(
         }
     }
     (shared, (latest > 0).then_some((latest, found)))
+}
+
+/// The newest live flight (inputs are in queue order) and whether any
+/// live flight names a helper send. Defer the potentially expensive Touch
+/// lookup until the fence is eligible, stopping once a name is found.
+fn live_send_decision<T>(flights: impl Iterator<Item = (u64, T)>, floor: u64, names: impl Fn(T) -> bool) -> Option<(u64, bool)> {
+    let mut latest = None;
+    let mut named = false;
+    for (fence, flight) in flights {
+        if fence > floor {
+            latest = Some(fence);
+            if !named {
+                named = names(flight);
+            }
+        }
+    }
+    latest.map(|fence| (fence, named))
 }
 
 /// Whether two sorted, joined range lists of one host copy overlap.
@@ -5840,6 +5916,7 @@ struct Line {
     /// `written` by owner (`Shadow` pointer, or `0` for read-backs), joined
     /// per owner so an aliased `Shadow` refresh sees writes of other copies.
     by_copy: Vec<(usize, usize, usize)>,
+    range_cache: flight_ranges::Cache,
     /// Host lists in the flights.
     lists: usize,
     /// A settle has taken the line and is not done: a signal still goes
@@ -5864,6 +5941,12 @@ struct Line {
 // say) nearly every submission would wait; where they lie has not been
 // looked at in a run.
 
+impl Line {
+    fn capture_ranges(&mut self) -> flight_ranges::Capture {
+        self.range_cache.capture(&self.written, &self.by_copy, crate::cpu_experiment::flight_snapshots())
+    }
+}
+
 // SAFETY: D3D12 objects (free-threaded) and host lists nothing records
 // into; touched under the lock.
 unsafe impl Send for Line {}
@@ -5872,6 +5955,7 @@ static LINE: Mutex<Line> = Mutex::new(Line {
     line: Vec::new(),
     written: Vec::new(),
     by_copy: Vec::new(),
+    range_cache: flight_ranges::Cache::new(),
     lists: 0,
     settling: false,
     poke: false,
@@ -5969,10 +6053,8 @@ impl ReadSettle {
 
     fn begin(runs: &[&HostList]) -> Self {
         READ_SETTLES[1].fetch_add(Self::flying(), Ordering::Relaxed);
-        let (written, by_copy) = {
-            let line = line();
-            (line.written.clone(), line.by_copy.clone())
-        };
+        let capture = { line().capture_ranges() };
+        let (written, by_copy) = &*capture;
         let (mut before, mut total) = (None, 0u64);
         for list in runs {
             for step in &list.deferred().copies {
@@ -6014,8 +6096,8 @@ const SWEEP_SETTLE_MS: u64 = 5000;
 /// ([`in_air_changed`]): the recording threads ask at every constant view,
 /// and do not wait for the line or for each other.
 #[allow(clippy::type_complexity)]
-static IN_AIR: std::sync::RwLock<(Vec<(usize, usize)>, Vec<(usize, usize, usize)>)> =
-    std::sync::RwLock::new((Vec::new(), Vec::new()));
+static IN_AIR: std::sync::RwLock<(Vec<(usize, usize)>, Vec<(usize, usize, usize)>, Option<owner_index::OwnerIndex>)> =
+    std::sync::RwLock::new((Vec::new(), Vec::new(), None));
 
 /// Lock-free seqlock bounding box over `IN_AIR` (`[min, max)` covering every
 /// range in `written` and `by_copy`; `min >= max` when empty). Recording
@@ -6045,6 +6127,10 @@ fn in_air_disjoint(from: usize, to: usize) -> bool {
 
 /// The line's `written` and `by_copy` are these now.
 fn in_air_changed(written: &[(usize, usize)], by_copy: &[(usize, usize, usize)]) {
+    in_air_changed_with_index(written, by_copy, crate::cpu_experiment::owner_index());
+}
+
+fn in_air_changed_with_index(written: &[(usize, usize)], by_copy: &[(usize, usize, usize)], index_enabled: bool) {
     let mut now = IN_AIR.write().unwrap_or_else(|e| e.into_inner());
     let mut min = usize::MAX;
     let mut max = 0usize;
@@ -6063,10 +6149,16 @@ fn in_air_changed(written: &[(usize, usize)], by_copy: &[(usize, usize, usize)])
     let seq = IN_AIR_SEQ.load(Ordering::Relaxed);
     IN_AIR_SEQ.store(seq.wrapping_add(1), Ordering::Relaxed);
     std::sync::atomic::fence(Ordering::Release);
+    // Build under the writer lock, after invalidating the old seqlock
+    // bounds, rather than extending how long readers can see those bounds.
+    // The derived index and canonical ranges publish as one snapshot.
+    let index = (index_enabled && by_copy.len() >= owner_index::INDEX_MIN)
+        .then(|| owner_index::OwnerIndex::build(by_copy));
     now.0.clear();
     now.0.extend_from_slice(written);
     now.1.clear();
     now.1.extend_from_slice(by_copy);
+    now.2 = index;
     IN_AIR_MIN.store(min, Ordering::Relaxed);
     IN_AIR_MAX.store(max, Ordering::Relaxed);
     IN_AIR_SEQ.store(seq.wrapping_add(2), Ordering::Release);
@@ -6086,11 +6178,17 @@ pub(crate) fn flights_write(from: usize, to: usize) -> bool {
 /// copy's buffer; a texture read-back, or another copy over the same bytes,
 /// lands in title memory only, so `copy`'s card side would not hold it).
 pub(crate) fn flights_write_only(copy: &crate::shadow::Shadow, from: usize, to: usize) -> bool {
+    in_air_write_only(copy as *const crate::shadow::Shadow as usize, from, to)
+}
+
+fn in_air_write_only(owner: usize, from: usize, to: usize) -> bool {
     if in_air_disjoint(from, to) {
         return true;
     }
-    let owner = copy as *const crate::shadow::Shadow as usize;
     let now = IN_AIR.read().unwrap_or_else(|e| e.into_inner());
+    if let Some(index) = &now.2 {
+        return !index.overlaps_other(owner, from, to);
+    }
     now.1
         .iter()
         .filter(|&&(_, a, b)| a < to && from < b)
@@ -6326,8 +6424,8 @@ fn plan_card_order(runs: &[&HostList]) {
     }
     // The card copies go in a list of the card's own work.
     let card = CARD_WORK.lock().unwrap_or_else(|e| e.into_inner()).is_some();
-    let (written, by_copy, owners) = {
-        let line = line();
+    let (capture, owners) = {
+        let mut line = line();
         if line.written.is_empty() {
             return;
         }
@@ -6343,8 +6441,9 @@ fn plan_card_order(runs: &[&HostList]) {
                 }
             }
         }
-        (line.written.clone(), line.by_copy.clone(), owners)
+        (line.capture_ranges(), owners)
     };
+    let (written, by_copy) = &*capture;
     let any_written = |from: usize, to: usize| touches(&written, from, to);
     // The steps, one list after another: (list, step index, step address, kind,
     // the title bytes it touches, the copy pointer it names). Kinds: 0 copy
@@ -6381,7 +6480,12 @@ fn plan_card_order(runs: &[&HostList]) {
                 Step::Exact(shadow, address, len, _) => item(3, *address, *len, 0, Arc::as_ptr(shadow) as usize),
                 &Step::HostRead(src, len, _) => item(3, src, len, 0, 0),
                 Step::GpuWrite(shadow, address, len) => item(4, *address, *len, 0, Arc::as_ptr(shadow) as usize),
-                Step::Run(_) => item(5, 0, 0, 0, 0),
+                Step::Run(_) => {
+                    // The baseline rejects this whole plan before publishing
+                    // anything. No need to finish flattening or build maps.
+                    if crate::cpu_experiment::planner_early_exit() { return; }
+                    item(5, 0, 0, 0, 0)
+                },
                 Step::Host(_) => continue,
             });
         }
@@ -6402,6 +6506,35 @@ fn plan_card_order(runs: &[&HostList]) {
     if items.iter().any(|t| t.kind == 5) {
         return;
     }
+    // Build only on a hazardous query and only for larger submissions.
+    // Reports are replayed in original ordinal order; both copy source and
+    // destination intervals must be included before applying the old body.
+    let item_index = std::cell::OnceCell::new();
+    let owner_ranges = std::cell::OnceCell::new();
+    let item_candidates = |a, b| {
+        let index = item_index.get_or_init(|| {
+            if !crate::cpu_experiment::planner_index() || items.len() < 64 { return None; }
+            let mut ranges = Vec::with_capacity(items.len());
+            for (i, u) in items.iter().enumerate() {
+                ranges.push((u.from, u.to, i));
+                if u.kind == 0 {
+                    // Overflow takes the baseline path; do not introduce an
+                    // eager arithmetic failure for an unvisited source.
+                    let end = u.src.checked_add(u.to.checked_sub(u.from)?)?;
+                    ranges.push((u.src, end, i));
+                }
+            }
+            Some(range_index::Index::new(ranges))
+        });
+        range_index::candidates(index.as_ref(), items.len(), a, b)
+    };
+    let owner_candidates = |a, b| {
+        let index = owner_ranges.get_or_init(|| {
+            (crate::cpu_experiment::planner_index() && by_copy.len() >= 64)
+                .then(|| range_index::Index::new(by_copy.iter().enumerate().map(|(i, &(_, a, b))| (a, b, i))))
+        });
+        range_index::candidates(index.as_ref(), by_copy.len(), a, b)
+    };
     if fill_late() {
         let met = items.iter().filter(|t| t.kind == 1 && any_written(t.from, t.to)).count();
         FILL_LATE[3].fetch_add(met as u64, Ordering::Relaxed);
@@ -6466,7 +6599,10 @@ fn plan_card_order(runs: &[&HostList]) {
                     if !usable(&source, src, len) || !usable(&dest, dst, len) || key(&source) == key(&dest) {
                         return Err("the fed heap's copy, too short, or the same copy");
                     }
-                    if by_copy.iter().any(|&(o, a, b)| a < src + len && src < b && o != key(&source)) {
+                    if owner_candidates(src, src + len).any(|i| {
+                        let (o, a, b) = by_copy[i];
+                        a < src + len && src < b && o != key(&source)
+                    }) {
                         return Err("another copy's shaders write its source");
                     }
                     // The other steps over the destination's bytes. One before
@@ -6479,7 +6615,8 @@ fn plan_card_order(runs: &[&HostList]) {
                     // after it that reads them, and anything that writes
                     // them, keeps the settle.
                     let mut extra: Vec<(Arc<crate::shadow::Shadow>, usize, usize)> = Vec::new();
-                    for (m, u) in items.iter().enumerate() {
+                    for m in item_candidates(dst, dst + len) {
+                        let u = &items[m];
                         if m == n {
                             continue;
                         }
@@ -6563,12 +6700,17 @@ fn plan_card_order(runs: &[&HostList]) {
                     // CPU writes nothing there that the card copy wrote.
                     let mut pieces = Vec::new();
                     let mut sources = Vec::new();
-                    for &(o, a, b) in by_copy.iter().filter(|&&(o, a, b)| o != mine && a < to && from < b) {
+                    for owner_at in owner_candidates(from, to) {
+                        let (o, a, b) = by_copy[owner_at];
+                        if !(o != mine && a < to && from < b) { continue; }
                         let (a, b) = (a.max(from), b.min(to));
                         if o == 0 {
                             return Err("a read-back writes those bytes");
                         }
-                        if by_copy.iter().any(|&(p, c, d)| p != o && c < b && a < d) {
+                        if owner_candidates(a, b).any(|i| {
+                            let (p, c, d) = by_copy[i];
+                            p != o && c < b && a < d
+                        }) {
                             return Err("two copies' shaders write the same bytes");
                         }
                         let source = owners.iter().find(|w| w.0 == o).map(|w| w.1.clone()).ok_or("the writing flight is being landed")?;
@@ -6796,13 +6938,12 @@ fn flying() -> bool {
 /// read or write it anywhere; what the flights write is not there yet.
 fn late_blocked(runs: &[&HostList]) -> Option<usize> {
     let _zone = rez_tracy::zone!("late_blocked");
-    let (written, by_copy) = {
-        let line = line();
-        if line.written.is_empty() {
-            return None;
-        }
-        (line.written.clone(), line.by_copy.clone())
+    let capture = {
+        let mut line = line();
+        if line.written.is_empty() { return None; }
+        line.capture_ranges()
     };
+    let (written, by_copy) = &*capture;
     blocked_by(&written, &by_copy, runs, true)
 }
 
@@ -9580,10 +9721,14 @@ impl Host {
         // name (`None`: one of them is not known). Taken before the order of
         // the queue is held, which the line's lock must not be taken under.
         #[cfg(not(feature = "diagnostics"))]
-        let air = self.latest_compute_flight();
+        let air = if crate::cpu_experiment::flight_metadata() { self.helper_fence() } else { self.latest_compute_flight() };
         #[cfg(feature = "diagnostics")]
-        let air = self
-            .flights(crate::queues::COMPUTE, 0, |flights, waited| {
+        let air = if crate::cpu_experiment::flight_metadata() {
+            // Membership affects only diagnostic reasons; the same latest
+            // eligible compute fence orders every helper send.
+            self.helper_fence().map(|latest| (latest, None))
+        } else {
+            self.flights(crate::queues::COMPUTE, 0, |flights, waited| {
                 let live: Vec<_> = flights.iter().filter(|f| f.0 > waited).collect();
                 let latest = live.last()?.0;
                 let mut named: Option<FastSet<usize>> = Some(FastSet::default());
@@ -9597,7 +9742,8 @@ impl Host {
                 }
                 Some((latest, named))
             })
-            .flatten();
+            .flatten()
+        };
         // With the relay: the order of the queue is held from here until
         // what is taken is on the queue, and the taking is numbered.
         let mut order = late().then(|| QUEUE_ORDER.lock().unwrap_or_else(|e| e.into_inner()));
@@ -10160,7 +10306,7 @@ impl Host {
             let differs = unsafe { std::slice::from_raw_parts(differs as *const u32, dwords) };
             let mut seen = std::collections::HashSet::new();
             for plan in plans {
-                let flags: Vec<(usize, u32, bool)> = plan
+                let flags = || plan
                     .ranges
                     .iter()
                     .flat_map(|r| {
@@ -10168,13 +10314,18 @@ impl Host {
                             let flagged = !r.compared || differs.get((r.at + p) as usize).is_none_or(|&d| d != 0);
                             (std::sync::Arc::as_ptr(&r.shadow) as usize, r.span.first + p, flagged)
                         })
-                    })
-                    .collect();
-                let fetched = flagged_pieces(&flags);
+                    });
+                let sparse = crate::cpu_experiment::relay_sparse()
+                    .then(|| relay_sparse::Pieces::new(flags().filter_map(|(c,p,on)| on.then_some((c,p)))));
+                let fetched = if sparse.is_some() { Default::default() }
+                    else { flagged_pieces(&flags().collect::<Vec<_>>()) };
                 for r in &plan.ranges {
                     let copy = std::sync::Arc::as_ptr(&r.shadow) as usize;
-                    for p in 0..r.span.pieces {
-                        if !fetched.contains(&(copy, r.span.first + p)) {
+                    let offsets = sparse.as_ref().map_or_else(
+                        || relay_sparse::Offsets::All(0..r.span.pieces),
+                        |index| index.offsets(copy, r.span.first, r.span.pieces));
+                    for p in offsets {
+                        if sparse.is_none() && !fetched.contains(&(copy, r.span.first + p)) {
                             continue;
                         }
                         let (lo, hi) = r.shadow.card_piece(&r.span, p);
@@ -10396,16 +10547,24 @@ impl Host {
                             }
                             tickets.insert((copy, r.span.first + p), entry);
                         }
-                        flags.push((copy, r.span.first + p, flag != 0));
+                        let piece = r.span.first + p;
+                        if !crate::cpu_experiment::relay_sparse() {
+                            flags.push((copy, piece, flag != 0));
+                        }
                     }
                 }
-                let fetched = flagged_pieces(&flags);
+                let sparse = crate::cpu_experiment::relay_sparse()
+                    .then(|| relay_sparse::Pieces::new(tickets.keys().copied()));
+                let fetched = if sparse.is_some() { Default::default() } else { flagged_pieces(&flags) };
                 let mut seen = std::collections::HashSet::new();
                 for r in &plan.ranges {
                     let copy = Arc::as_ptr(&r.shadow) as usize;
-                    for p in 0..r.span.pieces {
+                    let offsets = sparse.as_ref().map_or_else(
+                        || relay_sparse::Offsets::All(0..r.span.pieces),
+                        |index| index.offsets(copy, r.span.first, r.span.pieces));
+                    for p in offsets {
                         let piece = r.span.first + p;
-                        if !fetched.contains(&(copy, piece)) {
+                        if sparse.is_none() && !fetched.contains(&(copy, piece)) {
                             continue;
                         }
                         let (lo, hi) = r.shadow.card_piece(&r.span, p);
@@ -10561,6 +10720,7 @@ impl Host {
                 line: items,
                 written,
                 by_copy,
+                range_cache,
                 lists,
                 settling,
                 poke,
@@ -10600,6 +10760,7 @@ impl Host {
             join_ranges(written, ranges);
             join_copy_ranges(by_copy, copy_ranges);
             in_air_changed(written, by_copy);
+            range_cache.invalidate();
             *settling = false;
             // What queues hold is looked at by the helper thread (it takes
             // locks a waiter may hold); the landed lists are reset by the
@@ -10927,7 +11088,12 @@ impl Host {
         };
         // SAFETY: a plain query.
         let done = unsafe { self.fences[of].GetCompletedValue() };
-        latest > floor.max(done)
+        if latest <= floor.max(done) { return false; }
+        if crate::cpu_experiment::flight_metadata() {
+            let waited = self.waited.lock().unwrap_or_else(|e| e.into_inner())[crate::queues::other(of)];
+            return latest > floor.max(done).max(waited);
+        }
+        true
     }
 
     /// The flights of host queue `of` the card may still be running whose
@@ -10953,6 +11119,9 @@ impl Host {
         let floor = flight_window::covered(floor, done, waited);
         #[cfg(feature = "diagnostics")]
         let floor = floor.max(done);
+        // Keep the caller's title-order floor unchanged for bracketed().
+        // Already-ordered flights cannot request another effective wait.
+        let floor = if crate::cpu_experiment::flight_metadata() { floor.max(waited) } else { floor };
         if latest <= floor {
             return None;
         }
@@ -10982,8 +11151,15 @@ impl Host {
         self.sends_made.store(true, Ordering::Relaxed);
         #[cfg(not(feature = "diagnostics"))]
         {
-            let _ = (kind, touches);
-            if let Some(latest) = self.latest_compute_flight() {
+            let _ = kind;
+            let fence = if crate::cpu_experiment::flight_metadata() {
+                self.helper_fence()
+            } else if crate::cpu_experiment::flight_filter() {
+                self.graphics_send_live(&touches).map(|v| v.0)
+            } else {
+                self.latest_compute_flight()
+            };
+            if let Some(latest) = fence {
                 self.order(crate::queues::GRAPHICS, latest, crate::queues::WHY_SEND);
             }
         }
@@ -11000,6 +11176,50 @@ impl Host {
                 crate::queues::untold_send(kind);
             }
         }
+    }
+
+    /// Capture helper-send ordering at the original point, without forcing
+    /// lazy Touch construction. Do not use signalled as a substitute for an
+    /// actual flight, or hold LINE across a queue order/QUEUE_ORDER lock.
+    fn helper_fence(&self) -> Option<u64> {
+        use crate::queues::{COMPUTE, GRAPHICS};
+        let latest = self.signalled[COMPUTE].load(Ordering::Acquire);
+        let waited = self.waited.lock().unwrap_or_else(|e| e.into_inner())[GRAPHICS];
+        // SAFETY: a plain query, matching flights().
+        let done = unsafe { self.fences[COMPUTE].GetCompletedValue() };
+        if latest <= done.max(waited) { return None; }
+        let line = line();
+        line.line.iter().filter_map(|item| match item {
+            Late::Run(flight) if flight.queue == COMPUTE && flight.fence > done && flight.fence > waited => Some(flight.fence),
+            _ => None,
+        }).last()
+    }
+
+    /// Only helper sends disregard flights the graphics queue already waits
+    /// for. General flights() also supports title-order pair diagnostics and
+    /// therefore must retain the original floor. No wait decision here changes.
+    fn graphics_send_live(&self, touches: impl Fn(&Touch) -> bool) -> Option<(u64, bool)> {
+        use crate::queues::{COMPUTE, GRAPHICS};
+        let latest = self.signalled[COMPUTE].load(Ordering::Acquire);
+        let waited = self.waited.lock().unwrap_or_else(|e| e.into_inner())[GRAPHICS];
+        if latest <= waited {
+            return None;
+        }
+        // SAFETY: a plain query, as in flights().
+        let done = unsafe { self.fences[COMPUTE].GetCompletedValue() };
+        let floor = waited.max(done);
+        if latest <= floor {
+            return None;
+        }
+        let line = line();
+        live_send_decision(
+            line.line.iter().filter_map(|item| match item {
+                Late::Run(flight) if flight.queue == COMPUTE => Some((flight.fence, flight)),
+                _ => None,
+            }),
+            floor,
+            |flight| flight.touch_ref().is_none_or(&touches),
+        )
     }
 
     /// After a submission's sends to the graphics queue (if it made any):
@@ -11264,7 +11484,7 @@ impl Host {
         };
         let most = {
             let mut line = line();
-            let Line { line: items, written, by_copy, lists: flying, .. } = &mut *line;
+            let Line { line: items, written, by_copy, range_cache, lists: flying, .. } = &mut *line;
             join_ranges(
                 written,
                 sent.back
@@ -11285,6 +11505,7 @@ impl Host {
                     .chain(closed_in_line(&sent.closed)),
             );
             in_air_changed(written, by_copy);
+            range_cache.invalidate();
             *flying += order.len();
             items.push(Late::Run(Flight {
                 number: sent.number,
@@ -11375,7 +11596,7 @@ impl Host {
         let number = sent.number;
         {
             let mut line = line();
-            let Line { line: items, written, by_copy, lists: flying, .. } = &mut *line;
+            let Line { line: items, written, by_copy, range_cache, lists: flying, .. } = &mut *line;
             join_ranges(
                 written,
                 sent.back
@@ -11396,6 +11617,7 @@ impl Host {
                     .chain(closed_in_line(&sent.closed)),
             );
             in_air_changed(written, by_copy);
+            range_cache.invalidate();
             *flying += 1;
             items.push(Late::Run(Flight {
                 number,
@@ -13744,12 +13966,26 @@ impl HostList {
         len: usize,
         ask: Ask,
     ) {
-        let mut deferred = self.deferred();
         let key = (std::sync::Arc::as_ptr(shadow) as usize, address, len);
+        let cached = crate::cpu_experiment::refresh_cache();
+        if cached {
+            let (id, epoch) = self.refresh_key();
+            if refresh_cache::contains(id, epoch, key) {
+                return;
+            }
+        }
+        let mut deferred = self.deferred();
         if deferred.refreshed.insert(key) {
             deferred
                 .copies
                 .push(Step::Refresh(shadow.clone(), address, len, ask));
+        }
+        if cached {
+            // Capture membership and its epoch under the deferred lock.
+            // Recording has exclusive access to this list; reset/reuse
+            // changes its id before another recording can see it.
+            let (id, epoch) = self.refresh_key();
+            refresh_cache::remember(id, epoch, key);
         }
     }
 
@@ -13771,11 +14007,25 @@ impl HostList {
         len: usize,
         ask: Ask,
     ) {
-        let mut deferred = self.deferred();
         // Apart from a plain refresh of the same range.
         let key = (std::sync::Arc::as_ptr(shadow) as usize, address, len | 1 << 63);
+        let cached = crate::cpu_experiment::refresh_cache();
+        if cached {
+            let (id, epoch) = self.refresh_key();
+            if refresh_cache::contains(id, epoch, key) {
+                return;
+            }
+        }
+        let mut deferred = self.deferred();
         if deferred.refreshed.insert(key) {
             deferred.copies.push(Step::Exact(shadow.clone(), address, len, ask));
+        }
+        if cached {
+            // Capture membership and its epoch under the deferred lock.
+            // Recording has exclusive access to this list; reset/reuse
+            // changes its id before another recording can see it.
+            let (id, epoch) = self.refresh_key();
+            refresh_cache::remember(id, epoch, key);
         }
     }
 
@@ -18863,6 +19113,34 @@ mod lazy_touch_and_submit_tests {
     use std::sync::atomic::AtomicUsize;
 
     #[test]
+    fn cpu_bundle_live_send_filter_preserves_wait_and_attribution_without_old_touch_lookups() {
+        use std::cell::Cell;
+        let fences = [1, 3, 4, 9, 12];
+        for mask in 0..1usize << fences.len() {
+            let flights = fences.into_iter().enumerate().map(|(i, fence)| (fence, mask & (1 << i) != 0)).collect::<Vec<_>>();
+            for done in 0..=13 {
+                for waited in 0..=13 {
+                    let expected = flights.iter().rev().find(|&&(f, _)| f > done && f > waited).map(|&(last, _)| {
+                        (last, flights.iter().any(|&(f, named)| f > done && f > waited && named))
+                    });
+                    let floor = done.max(waited);
+                    let calls = Cell::new(0);
+                    let result = live_send_decision(flights.iter().map(|&(f, named)| (f, (f, named))), floor, |(f, named)| {
+                        assert!(f > floor, "old flights must not materialize Touch");
+                        calls.set(calls.get() + 1);
+                        named
+                    });
+                    assert_eq!(result, expected);
+                    let live = flights.iter().filter(|&&(f, _)| f > floor);
+                    let total = live.clone().count();
+                    let needed = live.enumerate().find(|(_, (_, named))| *named).map_or(total, |(i, _)| i + 1);
+                    assert_eq!(calls.get(), needed);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn touch_ranges_match_sorting_all_ranges_and_release_bridged_storage() {
         let choices = [(0, 5), (5, 8), (1, 2), (3, 3), (8, 13), (16, 20), (0, 20), (usize::MAX - 1, usize::MAX)];
         for mut code in 0..choices.len().pow(4) {
@@ -19095,6 +19373,33 @@ mod in_air_seqlock_tests {
         in_air_changed(&[], &[]);
         assert!(in_air_disjoint(0x2800, 0x2900));
         assert!(!flights_write(0x2800, 0x2900));
+    }
+
+    #[test]
+    fn cpu_bundle_owner_index_publication_replaces_and_clears_with_canonical_snapshot() {
+        use super::{IN_AIR, in_air_changed_with_index, in_air_write_only};
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let ranges = (0..64usize).map(|i| (i % 3, 100 + 8 * i, 104 + 8 * i)).collect::<Vec<_>>();
+        let written = ranges.iter().map(|&(_, a, b)| (a, b)).collect::<Vec<_>>();
+        for enabled in [false, true] {
+            in_air_changed_with_index(&written, &ranges, enabled);
+            assert_eq!(IN_AIR.read().unwrap().2.is_some(), enabled);
+            for owner in 0..4 {
+                for from in 99..620 {
+                    let to = from + 6;
+                    let expected = !ranges.iter().any(|&(o, a, b)| o != owner && a < to && from < b);
+                    assert_eq!(in_air_write_only(owner, from, to), expected);
+                }
+            }
+        }
+        // A later publication with fewer rows bypasses the index (and
+        // therefore must discard the previous index, even while enabled).
+        in_air_changed_with_index(&[(150, 160)], &[(0, 150, 160)], true);
+        assert!(IN_AIR.read().unwrap().2.is_none());
+        assert!(!in_air_write_only(1, 150, 155));
+        assert!(in_air_write_only(1, 200, 205));
+        in_air_changed_with_index(&[], &[], true);
+        assert!(in_air_write_only(1, 150, 155));
     }
 
     #[test]
@@ -19403,3 +19708,18 @@ fn barycentrics_are_emulated_where_missing_or_asked() {
     assert!(emulate_barycentrics(Some("1"), Some(true)));
     assert!(!emulate_barycentrics(Some("0"), Some(false)));
 }
+
+#[cfg(test)]
+#[path = "host/flight_metadata_tests.rs"]
+mod flight_metadata_tests;
+
+#[path = "host/range_index.rs"]
+mod range_index;
+#[path = "host/relay_sparse.rs"]
+mod relay_sparse;
+#[path = "host/flight_ranges.rs"]
+mod flight_ranges;
+
+#[cfg(test)]
+#[path = "host/dependency_search_tests.rs"]
+mod dependency_search_tests;

@@ -894,6 +894,7 @@ fn normalize_config(mut c: Config) -> Config {
     c.experimental.retain(|key, _| EXPERIMENTAL_SWITCHES.contains(&key.as_str()));
     // Language is no longer a selectable title option. Ignore an older saved override.
     c.f10.remove("language");
+    c.experimental.retain(|key, _| EXPERIMENTAL_SWITCHES.contains(&key.as_str()));
     if c.texture_room == 0 {
         c.texture_room = advice::DEFAULT_TEXTURE_ROOM;
     }
@@ -5188,6 +5189,24 @@ mod f10_start_tests {
 }
 
 #[cfg(test)]
+mod experimental_tests {
+    use super::*;
+    #[test]
+    fn baseline_and_selected_experiments_are_explicit_and_allowlisted() {
+        let empty = experimental_env(&BTreeMap::new());
+        assert_eq!(empty.len(), EXPERIMENTAL_SWITCHES.len() + 1);
+        assert!(empty.iter().all(|(_, value)| value == "0"));
+        let selected = BTreeMap::from([("REZ_COMMAND_PACK".into(), true), ("UNTRUSTED".into(), true)]);
+        let env = experimental_env(&selected);
+        assert_eq!(env.iter().filter(|(_, v)| v == "1").count(), 1);
+        assert!(env.iter().any(|(k,v)| k == "REZ_COMMAND_PACK" && v == "1"));
+        assert!(!env.iter().any(|(k,_)| k == "UNTRUSTED"));
+        let config: Config = serde_json::from_str("{}").unwrap();
+        assert!(config.experimental.is_empty());
+    }
+}
+
+#[cfg(test)]
 mod portable_package_tests {
     use super::*;
     #[test]
@@ -5217,5 +5236,25 @@ mod portable_package_tests {
         std::fs::write(zip.with_file_name("BogdyMenu-1.0.0-rez.3-victory.zip.sha256"), b"checked during installation").unwrap();
         assert_eq!(menus::bundled_zip(&[versions.join("v2.4.0-complete.1")]), Some(zip));
         std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(test)]
+mod bundled_memory_tests {
+    use super::*;
+    #[test]
+    fn bundled_scripts_accept_card_target_and_kept_texture_values() {
+        let script = format!("{}\n{}", include_str!("../../../scripts/PLAY_AMD.ps1"), include_str!("../../../scripts/ENV_AMD.ps1"));
+        let reach = memory::reach(&script);
+        assert!(reach.card_target && reach.card_budget && reach.kept_mips);
+        let (switches, env) = memory::plan(reach, 16384, Some(88), 2048, 0, 0);
+        assert!(switches.contains(&"VRAM_TARGET_PCT=88".to_string()));
+        assert!(!switches.iter().any(|s| s.starts_with("CARD_BUDGET_MB=")), "do not apply the percentage twice");
+        assert!(env.contains(&("REZ_KEPT_MIPS_MB", "2048".to_string())));
+        assert!(script.contains("$env:REZ_CARD_BUDGET_MB = $v"));
+        assert!(script.contains("'--card-budget'"));
+        let saved = Config { texture_room: 88, vram_manual: true, kept_mips_mb: 2048, ..Config::default() };
+        let restored: Config = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        assert_eq!(restored.kept_mips_mb, 2048);
+        assert_eq!(memory::manual_vram_pct(restored.vram_manual, restored.texture_room), Some(88));
     }
 }

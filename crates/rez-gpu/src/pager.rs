@@ -585,6 +585,9 @@ impl State {
     ) {
         let limit = keep_pages();
         if limit > 0 && *kept + pages <= limit {
+            if crate::cpu_experiment::pager_words() {
+                *kept += pager_bits::change(kept_bits, page, pages, true);
+            } else {
             for p in page..page + pages {
                 let (w, b) = ((p / 64) as usize, p % 64);
                 if let Some(word) = kept_bits.get_mut(w)
@@ -594,6 +597,7 @@ impl State {
                     *kept += 1;
                 }
             }
+            }
             return;
         }
         Self::decommit_at(base, page, pages);
@@ -602,6 +606,9 @@ impl State {
     fn all_kept(&self, page: u32, pages: u32) -> bool {
         if self.kept < pages {
             return false;
+        }
+        if crate::cpu_experiment::pager_words() {
+            return pager_bits::all(&self.kept_bits, page, pages);
         }
         for p in page..page + pages {
             let (w, b) = ((p / 64) as usize, p % 64);
@@ -615,6 +622,11 @@ impl State {
     fn unkeep(&mut self, page: u32, pages: u32) -> u32 {
         if self.kept == 0 {
             return 0;
+        }
+        if crate::cpu_experiment::pager_words() {
+            let taken = pager_bits::change(&mut self.kept_bits, page, pages, false);
+            self.kept -= taken;
+            return taken;
         }
         let mut taken = 0u32;
         for p in page..page + pages {
@@ -2350,3 +2362,6 @@ mod tests {
         assert_eq!(BREACHES.load(Relaxed), breaches_before);
     }
 }
+
+#[path = "pager_bits.rs"]
+mod pager_bits;

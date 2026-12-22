@@ -1647,21 +1647,7 @@ fn subresource(shape: &Shape, hosted: &Hosted, level: u32, slice: u32) -> Option
 /// rows, the bytes of a row with no padding, and its bytes.
 fn footprint(d: &D3D12_RESOURCE_DESC, sub: u32) -> Option<(D3D12_PLACED_SUBRESOURCE_FOOTPRINT, u32, u64, u64)> {
     let host = crate::host::host()?;
-    let mut footprint = D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default();
-    let (mut rows, mut row_bytes, mut bytes) = (0u32, 0u64, 0u64);
-    // SAFETY: outputs for one subresource.
-    unsafe {
-        host.device.GetCopyableFootprints(
-            d,
-            sub,
-            1,
-            0,
-            Some(&mut footprint),
-            Some(&mut rows),
-            Some(&mut row_bytes),
-            Some(&mut bytes),
-        );
-    }
+    let (footprint, rows, row_bytes, bytes) = host.metadata.copyable_footprint(&host.device, d, sub, 0, 0, 0);
     (bytes != u64::MAX && bytes > 0).then_some((footprint, rows, row_bytes, bytes))
 }
 
@@ -3684,13 +3670,12 @@ fn plan(shape: &Shape, hosted: &Hosted, level: u32) -> Option<Plan> {
     let (mut total, mut rows, mut row_bytes) = (0u64, 0u32, 0u64);
     for slice in 0..slices {
         let sub = subresource(shape, hosted, level, slice)?;
-        let mut f = D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default();
-        let mut bytes = 0u64;
         total = total.next_multiple_of(PLACEMENT);
-        // SAFETY: outputs for one subresource.
-        unsafe {
-            host.device.GetCopyableFootprints(d, sub, 1, total, Some(&mut f), Some(&mut rows), Some(&mut row_bytes), Some(&mut bytes));
-        }
+        // Keep the exact base offset and outputs of each individual driver
+        // query; do not derive a packed offset from a zero-offset footprint.
+        let (f, r, rb, bytes) = host.metadata.copyable_footprint(&host.device, d, sub, total, rows, row_bytes);
+        rows = r;
+        row_bytes = rb;
         if bytes == u64::MAX || bytes == 0 {
             return None;
         }

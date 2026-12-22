@@ -127,7 +127,9 @@ impl Heap {
         if crate::genesis::iii::enabled(crate::genesis::iii::DESCRIPTORS) {
             return crate::genesis::iii::index(at, step as u32, self.desc.count);
         }
-        let index = at / step;
+        let index = if crate::cpu_experiment::bookkeeping_math() && step.is_power_of_two() {
+            at >> step.trailing_zeros()
+        } else { at / step };
         (index < u64::from(self.desc.count)).then_some(index as u32)
     }
 

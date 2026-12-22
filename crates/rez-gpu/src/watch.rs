@@ -155,6 +155,41 @@ pub(crate) fn subpages(start: usize, end: usize) -> Vec<(usize, u64, u64, u16)> 
     out
 }
 
+/// Read exactly the sub-page entries in the chunks the marked planner will
+/// walk, using its captured selection (never consult live chunk marks here).
+/// As in `subpages`, each shard's entries are read under one shared lock.
+pub(crate) fn subpages_pruned(
+    start: usize,
+    end: usize,
+    read: &crate::shadow::cold_skip::PrunedWrites,
+) -> Vec<(usize, u64, u64, u16)> {
+    if !read.any_written || !dirty4k() || start >= end {
+        return Vec::new();
+    }
+    let (first, last) = (start / PAGE, end.div_ceil(PAGE));
+    let s0 = first >> JOURNAL_PAGE_STRIPE_SHIFT;
+    let s1 = (last - 1) >> JOURNAL_PAGE_STRIPE_SHIFT;
+    let mut out = Vec::new();
+    let mut kept = 0;
+    for stripe in s0..=s1 {
+        let lo = first.max(stripe << JOURNAL_PAGE_STRIPE_SHIFT);
+        let hi = last.min((stripe + 1) << JOURNAL_PAGE_STRIPE_SHIFT);
+        while read.kept.get(kept).is_some_and(|r| r.end <= lo) {
+            kept += 1;
+        }
+        if read.kept.get(kept).is_none_or(|r| r.start >= hi) {
+            continue;
+        }
+        let sub = SUB_JOURNALS[stripe & (JOURNAL_SHARDS - 1)]
+            .read()
+            .unwrap_or_else(|e| e.into_inner());
+        for r in read.kept[kept..].iter().take_while(|r| r.start < hi) {
+            out.extend(sub.range(r.start.max(lo)..r.end.min(hi)).map(|(&p, &(a, b, m))| (p, a, b, m)));
+        }
+    }
+    out
+}
+
 #[inline]
 fn journal_shard(page: usize) -> usize {
     (page >> JOURNAL_PAGE_STRIPE_SHIFT) & (JOURNAL_SHARDS - 1)
@@ -283,6 +318,20 @@ fn journal_record_and_read_marked(
     kernel_sub: bool,
     marks: Option<&mut Vec<(usize, u64)>>,
 ) -> Vec<(usize, u64)> {
+    journal_record_and_read_marked_with_batch(
+        pages, now, first, last, kernel_sub, marks, crate::cpu_experiment::journal_marker_batch,
+    )
+}
+
+fn journal_record_and_read_marked_with_batch(
+    pages: &[(usize, u16)],
+    now: u64,
+    first: usize,
+    last: usize,
+    kernel_sub: bool,
+    marks: Option<&mut Vec<(usize, u64)>>,
+    batch_markers: impl FnOnce() -> bool,
+) -> Vec<(usize, u64)> {
     let d4k = dirty4k();
     let track_sub = kernel_sub && d4k;
     let clear_sub = !kernel_sub && d4k;
@@ -293,6 +342,7 @@ fn journal_record_and_read_marked(
             Vec::new()
         };
     }
+    let batch_markers = batch_markers();
     let single = if first < last {
         let s0 = first >> JOURNAL_PAGE_STRIPE_SHIFT;
         let s1 = (last - 1) >> JOURNAL_PAGE_STRIPE_SHIFT;
@@ -310,15 +360,20 @@ fn journal_record_and_read_marked(
         let mut out = Vec::new();
         {
             let mut j = journal_shard_write(shard);
-            for &(page, mask) in pages {
-                let before = j.insert(page, now).unwrap_or(0);
-                if before != now {
-                    bump_region_epochs(page * PAGE, (page + 1) * PAGE);
-                }
-                if d4k {
-                    prevs.push((page, before, mask));
+            {
+                let mut batch = j.marker_batch(batch_markers);
+                for &(page, mask) in pages {
+                    let before = batch.insert(page, now).unwrap_or(0);
+                    if before != now {
+                        bump_region_epochs(page * PAGE, (page + 1) * PAGE);
+                    }
+                    if d4k {
+                        prevs.push((page, before, mask));
+                    }
                 }
             }
+            // The batch dropped under this write lock, publishing its last
+            // chunk mark before the existing marked read.
             if first < last {
                 j.extend_noted(first, last, marks, &mut out);
             }
@@ -343,9 +398,10 @@ fn journal_record_and_read_marked(
         let mut prevs: Vec<(usize, u64, u16)> = Vec::new();
         {
             let mut j = journal_shard_write(shard);
+            let mut batch = j.marker_batch(batch_markers);
             while i < pages.len() && (pages[i].0 >> JOURNAL_PAGE_STRIPE_SHIFT) == stripe {
                 let (page, mask) = pages[i];
-                let before = j.insert(page, now).unwrap_or(0);
+                let before = batch.insert(page, now).unwrap_or(0);
                 if before != now {
                     bump_region_epochs(page * PAGE, (page + 1) * PAGE);
                 }
@@ -375,9 +431,14 @@ fn journal_record_and_read_marked(
 }
 
 fn journal_record_range(first: usize, last: usize, now: u64) {
+    journal_record_range_with_batch(first, last, now, crate::cpu_experiment::journal_marker_batch)
+}
+
+fn journal_record_range_with_batch(first: usize, last: usize, now: u64, batch_markers: impl FnOnce() -> bool) {
     if first >= last {
         return;
     }
+    let batch_markers = batch_markers();
     let clear_sub = dirty4k();
     let s0 = first >> JOURNAL_PAGE_STRIPE_SHIFT;
     let s1 = (last - 1) >> JOURNAL_PAGE_STRIPE_SHIFT;
@@ -388,8 +449,9 @@ fn journal_record_range(first: usize, last: usize, now: u64) {
         let mut prevs: Vec<(usize, u64)> = Vec::new();
         {
             let mut j = journal_shard_write(shard);
+            let mut batch = j.marker_batch(batch_markers);
             for page in lo..hi {
-                let before = j.insert(page, now).unwrap_or(0);
+                let before = batch.insert(page, now).unwrap_or(0);
                 if clear_sub {
                     prevs.push((page, before));
                 }
@@ -877,6 +939,18 @@ pub(crate) fn clean_ahead_or_journal(
     last_asked: u64,
     clean_epoch: Option<u64>,
 ) -> Option<u64> {
+    clean_ahead_or_journal_with_summary(
+        start, end, last_asked, clean_epoch, crate::cpu_experiment::journal_clean_summary,
+    )
+}
+
+fn clean_ahead_or_journal_with_summary(
+    start: usize,
+    end: usize,
+    last_asked: u64,
+    clean_epoch: Option<u64>,
+    use_summary: impl FnOnce() -> bool,
+) -> Option<u64> {
     if !AHEAD_ACTIVE.load(Ordering::Acquire) || start >= end {
         return None;
     }
@@ -893,17 +967,25 @@ pub(crate) fn clean_ahead_or_journal(
     if clean_epoch == Some(ep) {
         return Some(ep);
     }
+    (!journal_has_newer(first, last, last_asked, use_summary())).then_some(ep)
+}
+
+/// The two clean-span queries read their stripes in exactly the same order.
+/// The optional fast rejection uses only the summary of the shard whose
+/// read guard is held. Neither publication nor the epoch/coverage checks
+/// above/below are replaced. General predicates still use the journal.
+fn journal_has_newer(first: usize, last: usize, last_asked: u64, use_summary: bool) -> bool {
     let s0 = first >> JOURNAL_PAGE_STRIPE_SHIFT;
     let s1 = (last - 1) >> JOURNAL_PAGE_STRIPE_SHIFT;
     for stripe in s0..=s1 {
         let lo = first.max(stripe << JOURNAL_PAGE_STRIPE_SHIFT);
         let hi = last.min((stripe + 1) << JOURNAL_PAGE_STRIPE_SHIFT);
         let j = journal_shard_read(stripe & (JOURNAL_SHARDS - 1));
-        if j.range(lo..hi).any(|(_, &w)| w > last_asked) {
-            return None;
+        if j.has_newer(lo, hi, last_asked, use_summary) {
+            return true;
         }
     }
-    Some(ep)
+    false
 }
 
 /// Zero-allocation check of whether any page written in `[start, end)`
@@ -992,14 +1074,9 @@ fn writes_marked_into(
     }
     // Fast read-only path: when asked ahead for the submission, parallel
     // refresh threads share the journal without serializing on write-watch locks.
-    if AHEAD_ACTIVE.load(Ordering::Acquire) && first < last {
-        let ahead = AHEAD.read().unwrap_or_else(|e| e.into_inner());
-        if ahead_contains(&ahead.ranges, first, last) {
-            let asked = ahead.asked;
-            drop(ahead);
-            journal_read_range_into(first, last, marks, out);
-            return Some(asked);
-        }
+    if let Some(asked) = ahead_asking(first, last) {
+        journal_read_range_into(first, last, marks, out);
+        return Some(asked);
     }
     // A known view: the kernel asking would fail.
     if guarded && known_view(first * PAGE) {
@@ -1042,6 +1119,58 @@ fn writes_marked_into(
     Some(now)
 }
 
+/// The initial ahead-covered branch of writes_marked_into. The AHEAD guard
+/// is dropped before reading journals, just as for the ordinary read.
+fn ahead_asking(first: usize, last: usize) -> Option<u64> {
+    if !AHEAD_ACTIVE.load(Ordering::Acquire) || first >= last {
+        return None;
+    }
+    let ahead = AHEAD.read().unwrap_or_else(|e| e.into_inner());
+    ahead_contains(&ahead.ranges, first, last).then_some(ahead.asked)
+}
+
+/// Prune extraction only for an ahead-covered asking. On a miss this does
+/// no reset, guard operation, timestamp allocation, or journal read: the
+/// caller must use the ordinary writes_marked path, without the shadow
+/// locks used to keep verification stable for this fast path.
+pub(crate) fn writes_ahead_pruned(
+    start: usize,
+    end: usize,
+    base_page: usize,
+    verified: &[u64],
+) -> Option<(u64, crate::shadow::cold_skip::PrunedWrites)> {
+    let _zone = rez_tracy::zone_fine!("write watch: pruned ahead range");
+    if start >= end {
+        return None;
+    }
+    let (first, last) = (start / PAGE, end.div_ceil(PAGE));
+    let asked = ahead_asking(first, last)?;
+    Some((asked, journal_read_pruned(first, last, base_page, verified)))
+}
+
+fn journal_read_pruned(
+    first: usize,
+    last: usize,
+    base_page: usize,
+    verified: &[u64],
+) -> crate::shadow::cold_skip::PrunedWrites {
+    use crate::shadow::cold_skip::{CHUNK_PAGES, PrunedWrites};
+    const _: () = assert!((1usize << JOURNAL_PAGE_STRIPE_SHIFT) % CHUNK_PAGES == 0);
+    let mut read = PrunedWrites::default();
+    if first >= last {
+        return read;
+    }
+    let s0 = first >> JOURNAL_PAGE_STRIPE_SHIFT;
+    let s1 = (last - 1) >> JOURNAL_PAGE_STRIPE_SHIFT;
+    for stripe in s0..=s1 {
+        let lo = first.max(stripe << JOURNAL_PAGE_STRIPE_SHIFT);
+        let hi = last.min((stripe + 1) << JOURNAL_PAGE_STRIPE_SHIFT);
+        let j = journal_shard_read(stripe & (JOURNAL_SHARDS - 1));
+        j.extend_pruned(lo, hi, base_page, verified, &mut read);
+    }
+    read
+}
+
 /// [`journal_read_range_marked`] into the caller's `out` (appended, not
 /// cleared) so ahead-covered refreshes reuse scratch instead of allocating.
 fn journal_read_range_into(
@@ -1078,6 +1207,18 @@ pub(crate) fn clean_guarded_or_journal(
     last_asked: u64,
     clean_epoch: Option<u64>,
 ) -> Option<u64> {
+    clean_guarded_or_journal_with_summary(
+        start, end, last_asked, clean_epoch, crate::cpu_experiment::journal_clean_summary,
+    )
+}
+
+fn clean_guarded_or_journal_with_summary(
+    start: usize,
+    end: usize,
+    last_asked: u64,
+    clean_epoch: Option<u64>,
+    use_summary: impl FnOnce() -> bool,
+) -> Option<u64> {
     if start >= end || !light_refresh() {
         return None;
     }
@@ -1090,17 +1231,7 @@ pub(crate) fn clean_guarded_or_journal(
     if clean_epoch == Some(ep) {
         return Some(ep);
     }
-    let s0 = first >> JOURNAL_PAGE_STRIPE_SHIFT;
-    let s1 = (last - 1) >> JOURNAL_PAGE_STRIPE_SHIFT;
-    for stripe in s0..=s1 {
-        let lo = first.max(stripe << JOURNAL_PAGE_STRIPE_SHIFT);
-        let hi = last.min((stripe + 1) << JOURNAL_PAGE_STRIPE_SHIFT);
-        let j = journal_shard_read(stripe & (JOURNAL_SHARDS - 1));
-        if j.range(lo..hi).any(|(_, &w)| w > last_asked) {
-            return None;
-        }
-    }
-    Some(ep)
+    (!journal_has_newer(first, last, last_asked, use_summary())).then_some(ep)
 }
 
 /// [`writes`] for memory already known to be guarded `MEM_MAPPED` view
@@ -3414,6 +3545,190 @@ mod watch_tests {
     }
 
     #[test]
+    fn journal_marker_batch_preserves_real_single_and_multi_shard_reads_and_subpages() {
+        use crate::shadow::cold_skip::CHUNK_PAGES as C;
+        let _guard = WATCH_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let boundary = 0x7e_c400usize;
+        assert_eq!(boundary % (1 << JOURNAL_PAGE_STRIPE_SHIFT), 0);
+        let (first, last) = (boundary - 2 * C, boundary + 2 * C);
+        let run = |enabled| {
+            journal_clear_range(first, last);
+            let mut snapshots = Vec::new();
+            let mut record = |pages: &[(usize, u16)], now, lo, hi, kernel_sub| {
+                let mut marks = Vec::new();
+                let written = journal_record_and_read_marked_with_batch(
+                    pages, now, lo, hi, kernel_sub, Some(&mut marks), || enabled,
+                );
+                let mut reread_marks = Vec::new();
+                let reread = journal_read_range_marked(lo, hi, Some(&mut reread_marks));
+                // The direct marked result (even in the single-shard
+                // branch which reads without releasing its write lock)
+                // must see the final marker of every chunk.
+                assert_eq!(reread, written);
+                assert_eq!(reread_marks, marks);
+                // Global shard note counters are not reset by test clear;
+                // exact note values are compared in the local Written tests.
+                snapshots.push((written, marks.into_iter().map(|m| m.0).collect::<Vec<_>>(), subpages(lo * PAGE, hi * PAGE)));
+            };
+            // Single-shard path. Several consecutive marks in the same
+            // chunk, including repeated-page same-asking masks, then
+            // a different chunk and back to the first one.
+            record(&[
+                (first + 1, 0x0001),
+                (first + 2, 0x0002),
+                (first + 1, 0x0004),
+                (first + C + 1, 0x0010),
+                (first + 1, 0x0020),
+                (first + C + 2, 0x0040),
+            ], 110, first, boundary, true);
+            // Multi-shard path, deliberately not in page order. Revisit a
+            // shard (its previous burst must already have been flushed).
+            record(&[
+                (boundary, 0x0001),
+                (boundary + 1, 0x0002),
+                (boundary - 1, 0x0004),
+                (boundary + 1, 0x0008),
+                (boundary - 2, 0x0010),
+                (boundary - 1, 0x0020),
+            ], 120, first, last, true);
+            // Non-kernel note promotes previously tracked subpages.
+            record(&[(boundary + 1, 0xffff), (boundary + 2, 0xffff)], 100, first, last, false);
+            drop(record);
+            journal_record_range_with_batch(boundary - 2, boundary + 3, 90, || enabled);
+            let mut marks = Vec::new();
+            let written = journal_record_and_read_marked_with_batch(
+                &[], 0, first, last, true, Some(&mut marks), || panic!("read-only asks do not start a batch"),
+            );
+            let mut read_marks = Vec::new();
+            assert_eq!(journal_read_range_marked(first, last, Some(&mut read_marks)), written);
+            assert_eq!(marks, read_marks);
+            snapshots.push((written, marks.into_iter().map(|m| m.0).collect(), subpages(first * PAGE, last * PAGE)));
+            journal_clear_range(first, last);
+            snapshots
+        };
+        assert_eq!(run(false), run(true));
+    }
+
+    #[test]
+    fn journal_prune_matches_marked_planner_across_chunks_and_shards() {
+        use crate::shadow::cold_skip::CHUNK_PAGES as C;
+        let _guard = WATCH_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let boundary = 0x5b_0000usize; // aligned to a 64 MiB journal stripe
+        assert_eq!(boundary % (1 << JOURNAL_PAGE_STRIPE_SHIFT), 0);
+        let first = boundary - C - 3;
+        let last = boundary + 2 * C + 7;
+        // The copy and both ends of its requested range need not start on a
+        // page/chunk boundary. The first and last chunks are partial slices.
+        let start = first * PAGE + 315;
+        let end = last * PAGE - 129;
+        journal_clear_range(first, last);
+        // Three chunks with historical entries and two with no mark/pages.
+        let initial: Vec<_> = (first..boundary + C).map(|p| (p, 0x0002)).collect();
+        let _ = journal_record_and_read(&initial, 80, first, last, true);
+        let prev = {
+            let mut a = AHEAD.write().unwrap_or_else(|e| e.into_inner());
+            let old = (
+                std::mem::replace(&mut a.ranges, vec![(first, last)]),
+                a.asked,
+                a.kept,
+                AHEAD_ACTIVE.load(Ordering::Acquire),
+            );
+            a.asked = 100;
+            a.kept = false;
+            AHEAD_ACTIVE.store(true, Ordering::Release);
+            old
+        };
+
+        let mut copied = vec![0; last - first];
+        // Deliberately exercise the initially-short verification vector.
+        let mut verified = vec![0; (last - first).div_ceil(C)];
+        let refresh = |copied: &mut [u64], verified: &mut Vec<u64>, from, to| {
+            let mut marks = Vec::new();
+            let (now, written) = writes_marked(from, to, false, Some(&mut marks)).expect("ahead");
+            let (ask_pruned, read) = writes_ahead_pruned(from, to, first, verified).expect("ahead");
+            assert_eq!(now, ask_pruned);
+            let subs = if written.is_empty() { Vec::new() } else { subpages(from, to) };
+            let pruned_subs = subpages_pruned(from, to, &read);
+            let retained = |p: usize| read.kept.iter().any(|r| r.contains(&p));
+            assert_eq!(read.written, written.iter().copied().filter(|w| retained(w.0)).collect::<Vec<_>>());
+            assert_eq!(pruned_subs, subs.iter().copied().filter(|s| retained(s.0)).collect::<Vec<_>>());
+            let (runs, walked, passed) = crate::shadow::journal_prune_assert_plan(
+                start, end - start, copied, verified, from, to, now, &written, &subs, &marks, &read, &pruned_subs,
+            );
+            (read, pruned_subs.len(), runs, walked, passed)
+        };
+        assert!(writes_ahead_pruned(start - PAGE, end, first, &verified).is_none());
+        assert!(writes_ahead_pruned(start, start, first, &verified).is_none());
+        let (read, _, runs, walked, passed) = refresh(&mut copied, &mut verified, start, end);
+        assert_eq!(read.written.len(), initial.len());
+        assert_eq!(runs, vec![(start, end)]);
+        assert_eq!((walked, passed), (last - first, 0));
+
+        // All chunks verified: omit *every* historical tuple, despite the
+        // original written-is-empty branch taking the sub-page read.
+        let (read, sub_count, runs, walked, passed) = refresh(&mut copied, &mut verified, start, end);
+        assert!(read.any_written);
+        assert!(read.written.is_empty() && read.kept.is_empty() && runs.is_empty());
+        assert_eq!(sub_count, 0);
+        assert_eq!((walked, passed), (0, last - first));
+
+        // Invalidate one chunk on EACH side of a shard boundary, keeping
+        // the other chunks cold. Dirty 4 KiB runs across that boundary
+        // merge exactly as on the baseline path.
+        let ep = region_epoch(start, end);
+        let _ = journal_record_and_read(&[(boundary - 1, 0x8000), (boundary, 0x0001)], 120, first, last, true);
+        assert_ne!(region_epoch(start, end), ep);
+        assert!(clean_ahead_or_journal(start, end, 100, Some(ep)).is_none());
+        AHEAD.write().unwrap_or_else(|e| e.into_inner()).asked = 130;
+        let (read, sub_count, runs, walked, passed) = refresh(&mut copied, &mut verified, start, end);
+        assert_eq!(read.written.len(), 2 * C);
+        assert_eq!(sub_count, 2 * C);
+        assert_eq!(read.kept, vec![boundary - C..boundary + C]);
+        assert_eq!((walked, passed), (2 * C, last - first - 2 * C));
+        assert_eq!(runs, vec![(boundary * PAGE - KERNEL_PAGE, boundary * PAGE + KERNEL_PAGE)]);
+
+        // Epoch changes from view/remap notification alone are not journal
+        // marks. This experiment doesn't substitute epochs for verification
+        // or change the clean-span check. Compare after an epoch-only bump
+        // and then after the runtime's explicit whole-page write note.
+        let ep = region_epoch(start, end);
+        bump_region_epochs(start, start + 1);
+        assert_ne!(region_epoch(start, end), ep);
+        assert!(clean_ahead_or_journal(start, end, 130, Some(ep)).is_some());
+        let (read, _, runs, walked, _) = refresh(&mut copied, &mut verified, start + 1, end - 1);
+        assert!(read.written.is_empty() && runs.is_empty());
+        assert_eq!(walked, 0);
+        journal_record_range(first, first + 1, 140);
+        AHEAD.write().unwrap_or_else(|e| e.into_inner()).asked = 150;
+        let (_, _, runs, walked, _) = refresh(&mut copied, &mut verified, start, end);
+        assert_eq!(runs, vec![(start, (first + 1) * PAGE)]);
+        assert_eq!(walked, 3);
+
+        // A zero or missing verification slot may not omit a chunk even
+        // when there is no journal mark. A partial requesting span also
+        // may not verify a previously unverified whole chunk.
+        verified[3] = 0;
+        verified.truncate(4);
+        let from = (boundary + C + 4) * PAGE + 1;
+        let to = end - 1;
+        let (read, _, runs, walked, passed) = refresh(&mut copied, &mut verified, from, to);
+        assert!(!read.any_written && read.written.is_empty() && runs.is_empty());
+        assert_eq!(read.kept, vec![from / PAGE..last]);
+        assert_eq!((walked, passed), (last - from / PAGE, 0));
+        assert_eq!(verified[3], 0); // partial span, despite all copied pages fresh
+        assert_eq!(verified[4], 1); // whole slice of final chunk walked
+
+        {
+            let mut a = AHEAD.write().unwrap_or_else(|e| e.into_inner());
+            a.ranges = prev.0;
+            a.asked = prev.1;
+            a.kept = prev.2;
+            AHEAD_ACTIVE.store(prev.3, Ordering::Release);
+        }
+        journal_clear_range(first, last);
+    }
+
+    #[test]
     fn subpages_accumulate_and_conservatively_promote_on_whole_page_write() {
         let first = 0x30_0000usize;
         let last = first + 2;
@@ -3558,6 +3873,106 @@ mod watch_tests {
             AHEAD_ACTIVE.store(prev.3, Ordering::Release);
         }
         journal_clear_range(first, last);
+    }
+
+    #[test]
+    fn journal_clean_summary_matches_ahead_and_guarded_queries_across_shards() {
+        let _guard = WATCH_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let boundary = 0x6d_7400usize;
+        assert_eq!(boundary % (1 << JOURNAL_PAGE_STRIPE_SHIFT), 0);
+        let (first, last) = (boundary - 4, boundary + 4);
+        let (start, end) = (first * PAGE + 7, last * PAGE - 3);
+        // Another stripe hashed to the first queried shard. Its write must
+        // only defeat the fast rejection, never turn the range dirty.
+        let alias = first + (JOURNAL_SHARDS << JOURNAL_PAGE_STRIPE_SHIFT);
+        assert_eq!(journal_shard(first), journal_shard(alias));
+        assert_ne!(journal_shard(first), journal_shard(last - 1));
+        journal_clear_range(first - 1, last + 1);
+        journal_clear_range(alias, alias + 1);
+        let prev = {
+            let mut a = AHEAD.write().unwrap_or_else(|e| e.into_inner());
+            let old = (
+                std::mem::replace(&mut a.ranges, vec![(first, last)]),
+                a.asked,
+                a.kept,
+                AHEAD_ACTIVE.load(Ordering::Acquire),
+            );
+            a.asked = 60;
+            a.kept = false;
+            AHEAD_ACTIVE.store(true, Ordering::Release);
+            old
+        };
+        // Synthetic published-span fixture: these queries only inspect
+        // PUBLISHED/epochs/journals, never dereference a title address.
+        // The real guarded publication and pending-note tests are unchanged.
+        let old_light = LIGHT_REFRESH_HERE.get();
+        LIGHT_REFRESH_HERE.set(Some(true));
+        for block in first..last {
+            assert!(!PUBLISHED.all(block, block + 1));
+            PUBLISHED.set(block);
+        }
+        for (page, asked) in [
+            (first - 1, 70),
+            (last, 70),
+            (alias, 80),
+            (first, 30),
+            (boundary - 1, 40),
+            (boundary, 50),
+            (last - 1, 60),
+        ] {
+            journal_record_range(page, page + 1, asked);
+        }
+
+        let check = |a, b, asked, epoch, clean: bool| {
+            let ahead = clean_ahead_or_journal_with_summary(a, b, asked, epoch, || false);
+            let guarded = clean_guarded_or_journal_with_summary(a, b, asked, epoch, || false);
+            assert_eq!(ahead, clean_ahead_or_journal_with_summary(a, b, asked, epoch, || true));
+            assert_eq!(guarded, clean_guarded_or_journal_with_summary(a, b, asked, epoch, || true));
+            assert_eq!(ahead, guarded);
+            assert_eq!(ahead.is_some(), clean);
+        };
+        // High water mark proves the whole shard old, or falls back to
+        // exact bounds when newer writes sit outside the request.
+        check(start, end, u64::MAX, None, true);
+        check(start, end, 60, None, true);
+        check(start, end, 59, None, false);
+        check(start, (last - 1) * PAGE, 50, None, true);
+        check(start, boundary * PAGE, 40, None, true);
+        check(boundary * PAGE, end, 49, None, false);
+        check(start - PAGE, end, u64::MAX, None, false); // uncovered
+        check(start, start, u64::MAX, None, false);
+        check(end, start, u64::MAX, None, false);
+        // An unchanged clean epoch bypasses journals, as before.
+        let ep = region_epoch(start, end);
+        assert_eq!(clean_ahead_or_journal_with_summary(start, end, 0, Some(ep), || panic!("epoch hit")), Some(ep));
+        assert_eq!(clean_guarded_or_journal_with_summary(start, end, 0, Some(ep), || panic!("epoch hit")), Some(ep));
+
+        // Out-of-order replacement with an older timestamp, then a new
+        // write on the other shard. The region epoch gate remains intact.
+        journal_record_range(last - 1, last, 20);
+        check(start, end, 50, Some(ep), true);
+        let ep = region_epoch(start, end);
+        journal_record_range(boundary, boundary + 1, 90);
+        check(start, end, 50, Some(ep), false);
+        journal_clear_range(boundary, boundary + 1);
+        check(start, end, 50, None, true); // high summary is conservative
+        // Neither summary nor cached epoch can certify missing coverage.
+        let ep = region_epoch(start, end);
+        AHEAD_ACTIVE.store(false, Ordering::Release);
+        PUBLISHED.clear(boundary);
+        check(start, end, u64::MAX, Some(ep), false);
+
+        {
+            let mut a = AHEAD.write().unwrap_or_else(|e| e.into_inner());
+            a.ranges = prev.0;
+            a.asked = prev.1;
+            a.kept = prev.2;
+            AHEAD_ACTIVE.store(prev.3, Ordering::Release);
+        }
+        PUBLISHED.clear_range(first, last);
+        LIGHT_REFRESH_HERE.set(old_light);
+        journal_clear_range(first - 1, last + 1);
+        journal_clear_range(alias, alias + 1);
     }
 
     #[test]

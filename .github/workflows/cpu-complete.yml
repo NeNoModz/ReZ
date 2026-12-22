@@ -1,0 +1,85 @@
+name: ReZ engine and launcher update
+on:
+  push:
+    branches: [experiment/cpu-complete]
+    paths-ignore: ['docs/**', 'README.md', 'PROVENANCE.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - name: Clone public source with automatic Git object format
+        run: git clone --depth=1 --branch experiment/cpu-complete https://github.com/NeNoModz/ReZ .
+      - name: Preserve package shell script line endings
+        shell: pwsh
+        run: |
+          Get-ChildItem linux -Filter *.sh | ForEach-Object {
+            $text = [IO.File]::ReadAllText($_.FullName).Replace("`r`n", "`n")
+            [IO.File]::WriteAllText($_.FullName, $text, [Text.UTF8Encoding]::new($false))
+          }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Validate baseline and focused cache tests
+        shell: pwsh
+        run: |
+          python tools/check_baseline.py
+          if ($LASTEXITCODE) { throw 'Baseline check failed' }
+          ./scripts/TEST_REZ_ENV.ps1
+          foreach ($filter in 'cpu_experiment::', 'resource_membership::', 'refresh_cache::', 'owner_index::', 'cpu_bundle_', 'flight_metadata_tests::', 'lazy_touch_and_submit_tests::', 'journal_prune', 'range_blocks::', 'finals_prune', 'geometry_index', 'planner_index', 'relay_sparse::', 'geometry_overlap', 'flight_snapshots', 'dependency_search_tests::', 'journal_clean', 'journal_marker_batch', 'user_projection::', 'root_bind_ops::', 'upload_index::', 'geometry_idle', 'resource_metadata', 'blob_pack::', 'pager_words', 'rt_log_cache::', 'bookkeeping_math', 'overlay::theme::') {
+            cargo test --locked -p rez-gpu --lib $filter
+            if ($LASTEXITCODE) { throw "CPU experiment tests failed: $filter" }
+          }
+          cargo test --locked -p rez-pipeline --lib
+          if ($LASTEXITCODE) { throw 'Cache tests failed' }
+      - name: Check diagnostic baseline
+        shell: pwsh
+        run: |
+          cargo check --locked -p rez-gpu --features diagnostics
+          if ($LASTEXITCODE) { throw 'Diagnostic check failed' }
+      - name: Build engine
+        shell: pwsh
+        run: ./scripts/BUILD_AMD.ps1 -CpuTarget x86-64-v3
+      - name: Test and build launcher
+        shell: pwsh
+        run: |
+          npm ci --prefix launcher
+          if ($LASTEXITCODE) { throw 'npm install failed' }
+          cargo test --locked --manifest-path launcher/src-tauri/Cargo.toml
+          if ($LASTEXITCODE) { throw 'Launcher tests failed' }
+          Push-Location launcher
+          npm run build
+          if ($LASTEXITCODE) { throw 'Launcher build failed' }
+          Pop-Location
+      - name: Stage replacement executables
+        shell: pwsh
+        run: |
+          $artifact = Get-ChildItem build/artifacts -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          New-Item -ItemType Directory -Force dist/engine-update, dist/launcher-update | Out-Null
+          Copy-Item "$($artifact.FullName)/rez-engine.exe" dist/engine-update/rez-engine.exe
+          Copy-Item launcher/src-tauri/target/release/rez-launcher.exe dist/launcher-update/ReZ-Launcher.exe
+          Copy-Item packaging/UNSIGNED-DOWNLOAD-NOTICE.txt dist/engine-update/READ-FIRST-UNSIGNED.txt
+          Copy-Item packaging/UNSIGNED-DOWNLOAD-NOTICE.txt dist/launcher-update/READ-FIRST-UNSIGNED.txt
+          Get-Content packaging/UNSIGNED-DOWNLOAD-NOTICE.txt | Add-Content $env:GITHUB_STEP_SUMMARY
+          foreach ($file in 'dist/engine-update/rez-engine.exe', 'dist/launcher-update/ReZ-Launcher.exe') {
+            if (!(Test-Path $file)) { throw "Missing replacement: $file" }
+            (Get-FileHash $file -Algorithm SHA256).Hash | Set-Content "$file.sha256"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReZ-engine-update
+          path: dist/engine-update/*
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReZ-launcher-update
+          path: dist/launcher-update/*
+          if-no-files-found: error
+          retention-days: 14

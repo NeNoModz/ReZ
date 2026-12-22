@@ -26,6 +26,12 @@ pub(crate) mod compiler_guard;
 #[cfg(feature = "genesis-v")]
 #[path = "shader_profile.rs"]
 mod shader_profile;
+#[path = "user_projection.rs"]
+mod user_projection;
+pub(crate) use user_projection::{UserProjectionOp, copy_constant_span};
+#[path = "root_bind_ops.rs"]
+mod root_bind_ops;
+pub(crate) use root_bind_ops::{RootBindOp, RootBindKind};
 
 /// A stream's graphics state, owned (the title's stream lives only for the
 /// creation call). Subobjects the stream leaves out keep D3D12's defaults.
@@ -656,6 +662,7 @@ pub(crate) struct Stage {
     pub(crate) root_srvs: Vec<(u8, u32)>,
     /// Root UAVs: one-view tables.
     pub(crate) root_uavs: Vec<(u8, u32)>,
+    pub(crate) root_ops: Option<Vec<RootBindOp>>,
     /// The program walks structures by the sites table
     /// (`rez_shader::emit::sites::listed`) and binds no host structure
     /// view: what `crate::rt::walks_bound` is told of at each bind.
@@ -690,6 +697,7 @@ pub(crate) struct Plan {
     pub(crate) structure_user: [Option<(u8, u32)>; rez_shader::emit::sites::RTAS_VIEWS as usize],
     /// The used-resource entries read through tables.
     pub(crate) table_used: Vec<rez_shader::UsedResource>,
+    pub(crate) user_projection: Vec<UserProjectionOp>,
     /// The tables whose user-data dword the stage reads or whose entries it
     /// names, by root parameter in order.
     pub(crate) tables: Vec<TablePlan>,
@@ -809,6 +817,10 @@ impl Plan {
             biased,
             structure_user,
             table_used,
+            user_projection: if user_projection::user_data_plan_enabled() {
+                let ops = user_projection::compile(&host.user_data);
+                if ops.len() < host.user_data.len() { ops } else { Vec::new() }
+            } else { Vec::new() },
             tables,
         }
     }
@@ -1063,6 +1075,7 @@ impl HostPipeline {
                 root_cbvs: Vec::new(),
                 root_srvs: Vec::new(),
                 root_uavs: Vec::new(),
+                root_ops: None,
                 walks_listed: !t.root_srvs.iter().any(|&s| rez_shader::emit::sites::is_rtas_slot(s))
                     && u64::from_str_radix(&shader.hash, 16).is_ok_and(rez_shader::emit::sites::listed),
                 heap_structures: !stage_fallback && crate::shader_replace::heap_structures(&shader.hash),
@@ -1226,6 +1239,9 @@ impl HostPipeline {
                     RegisterSpace: SAMPLER_SPACE,
                     ShaderVisibility: visibility,
                 });
+            }
+            if crate::cpu_experiment::root_bind_ops() {
+                stage.root_ops = Some(root_bind_ops::compile(&stage.root_cbvs, &stage.root_srvs, &stage.root_uavs, &stage.plan));
             }
             bound.push(stage);
         }

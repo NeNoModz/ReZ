@@ -93,175 +93,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rez"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "blake3",
- "rez-core",
- "rez-game",
- "rez-gpu",
- "rez-hle",
- "rez-loader",
- "rez-pe",
- "rez-shader",
- "rez-tracy",
- "rez-ultrawide",
- "clap",
- "memchr",
- "mimalloc",
- "tracing",
- "walkdir",
-]
-
-[[package]]
-name = "rez-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "thiserror",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "rez-deflate"
-version = "0.1.0"
-dependencies = [
- "cc",
-]
-
-[[package]]
-name = "rez-formats"
-version = "0.1.0"
-dependencies = [
- "fast-bcpack",
-]
-
-[[package]]
-name = "rez-game"
-version = "0.1.0"
-dependencies = [
- "rez-core",
- "rez-formats",
- "rez-loader",
- "memchr",
- "thiserror",
- "tracing",
- "windows-sys",
- "zlib-rs",
-]
-
-[[package]]
-name = "rez-gpu"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "blake3",
- "rez-core",
- "rez-formats",
- "rez-pipeline",
- "rez-shader",
- "rez-tracy",
- "cc",
- "smallvec",
- "tracing",
- "windows",
- "windows-sys",
- "zlib-rs",
-]
-
-[[package]]
-name = "rez-hle"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "rez-core",
- "rez-deflate",
- "rez-formats",
- "rez-game",
- "rez-gpu",
- "rez-loader",
- "rez-opus",
- "rez-pe",
- "rez-tracy",
- "opus-pure",
- "tracing",
- "windows",
- "windows-sys",
- "zlib-rs",
-]
-
-[[package]]
-name = "rez-loader"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "blake3",
- "rez-core",
- "rez-pe",
- "rez-tracy",
- "iced-x86",
- "thiserror",
- "tracing",
- "windows-sys",
-]
-
-[[package]]
-name = "rez-opus"
-version = "0.1.0"
-dependencies = [
- "cc",
-]
-
-[[package]]
-name = "rez-pe"
-version = "0.1.0"
-dependencies = [
- "object",
- "thiserror",
-]
-
-[[package]]
-name = "rez-pipeline"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "blake3",
- "rez-core",
- "rez-tracy",
- "tracing",
-]
-
-[[package]]
-name = "rez-shader"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "rez-tracy",
- "thiserror",
- "windows",
- "windows-sys",
- "zlib-rs",
-]
-
-[[package]]
-name = "rez-tracy"
-version = "0.1.0"
-dependencies = [
- "tracy-client",
- "tracy-client-sys",
- "windows-sys",
-]
-
-[[package]]
-name = "rez-ultrawide"
-version = "0.1.0"
-dependencies = [
- "miniz_oxide",
-]
-
-[[package]]
 name = "cc"
 version = "1.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -535,6 +366,175 @@ name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
+
+[[package]]
+name = "rez"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "clap",
+ "memchr",
+ "mimalloc",
+ "rez-core",
+ "rez-game",
+ "rez-gpu",
+ "rez-hle",
+ "rez-loader",
+ "rez-pe",
+ "rez-shader",
+ "rez-tracy",
+ "rez-ultrawide",
+ "tracing",
+ "walkdir",
+]
+
+[[package]]
+name = "rez-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "thiserror",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "rez-deflate"
+version = "0.1.0"
+dependencies = [
+ "cc",
+]
+
+[[package]]
+name = "rez-formats"
+version = "0.1.0"
+dependencies = [
+ "fast-bcpack",
+]
+
+[[package]]
+name = "rez-game"
+version = "0.1.0"
+dependencies = [
+ "memchr",
+ "rez-core",
+ "rez-formats",
+ "rez-loader",
+ "thiserror",
+ "tracing",
+ "windows-sys",
+ "zlib-rs",
+]
+
+[[package]]
+name = "rez-gpu"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "cc",
+ "rez-core",
+ "rez-formats",
+ "rez-pipeline",
+ "rez-shader",
+ "rez-tracy",
+ "smallvec",
+ "tracing",
+ "windows",
+ "windows-sys",
+ "zlib-rs",
+]
+
+[[package]]
+name = "rez-hle"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "opus-pure",
+ "rez-core",
+ "rez-deflate",
+ "rez-formats",
+ "rez-game",
+ "rez-gpu",
+ "rez-loader",
+ "rez-opus",
+ "rez-pe",
+ "rez-tracy",
+ "tracing",
+ "windows",
+ "windows-sys",
+ "zlib-rs",
+]
+
+[[package]]
+name = "rez-loader"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "iced-x86",
+ "rez-core",
+ "rez-pe",
+ "rez-tracy",
+ "thiserror",
+ "tracing",
+ "windows-sys",
+]
+
+[[package]]
+name = "rez-opus"
+version = "0.1.0"
+dependencies = [
+ "cc",
+]
+
+[[package]]
+name = "rez-pe"
+version = "0.1.0"
+dependencies = [
+ "object",
+ "thiserror",
+]
+
+[[package]]
+name = "rez-pipeline"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "rez-core",
+ "rez-tracy",
+ "tracing",
+]
+
+[[package]]
+name = "rez-shader"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "rez-tracy",
+ "thiserror",
+ "windows",
+ "windows-sys",
+ "zlib-rs",
+]
+
+[[package]]
+name = "rez-tracy"
+version = "0.1.0"
+dependencies = [
+ "tracy-client",
+ "tracy-client-sys",
+ "windows-sys",
+]
+
+[[package]]
+name = "rez-ultrawide"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide",
+]
 
 [[package]]
 name = "rustversion"

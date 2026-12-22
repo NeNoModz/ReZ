@@ -18,6 +18,7 @@
 mod genesis;
 #[cfg(feature = "genesis-v")]
 mod genesis_v;
+mod cpu_experiment;
 mod submitzones;
 mod submitahead;
 pub mod framewaits;

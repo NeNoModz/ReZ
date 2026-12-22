@@ -282,13 +282,9 @@ impl Front {
         let at = self.words.len();
         self.words.push(0);
         self.words.extend_from_slice(args);
+        let packed = crate::cpu_experiment::command_pack();
         for blob in blobs {
-            let from = self.words.len();
-            self.words.resize(from + blob.len().div_ceil(8), 0);
-            // SAFETY: the words just made hold the bytes; plain data.
-            unsafe {
-                std::ptr::copy_nonoverlapping(blob.as_ptr(), self.words.as_mut_ptr().add(from).cast(), blob.len())
-            };
+            blob_pack::append(&mut self.words, blob, packed);
         }
         let len = (self.words.len() - at - 1) as u64;
         self.words[at] = op | len << 16;
@@ -3664,3 +3660,6 @@ mod upload_tests {
         assert!(super::BACKS_MOST * 2 <= 96);
     }
 }
+
+#[path = "thin/blob_pack.rs"]
+mod blob_pack;

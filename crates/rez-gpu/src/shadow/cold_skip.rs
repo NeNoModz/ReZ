@@ -43,6 +43,72 @@ pub(crate) struct Written {
     pages: BTreeMap<usize, u64>,
     marks: BTreeMap<usize, u64>,
     notes: u64,
+    /// Conservative upper bound on the asking of every page in this
+    /// shard. Independent of chunk marks: writes may be noted out of
+    /// asking order, and writes with cold skip disabled count too.
+    max_asking: u64,
+}
+
+/// One burst of page notes while the caller holds its journal shard's
+/// write guard. Only consecutive marks for the *same* chunk are coalesced:
+/// every note still increments the counter and inserts the page immediately.
+/// The exclusive borrow prevents even a same-shard marked read until the
+/// pending mark is flushed, including on early return/unwind.
+pub(crate) struct MarkerBatch<'a> {
+    journal: &'a mut Written,
+    enabled: bool,
+    mark: bool,
+    pending: Option<(usize, u64)>,
+}
+
+impl MarkerBatch<'_> {
+    pub(crate) fn insert(&mut self, page: usize, asking: u64) -> Option<u64> {
+        if !self.enabled {
+            return self.journal.insert(page, asking);
+        }
+        self.note(page, asking, self.mark)
+    }
+
+    fn note(&mut self, page: usize, asking: u64, mark: bool) -> Option<u64> {
+        if !self.enabled || !mark {
+            return self.journal.note(page, asking, mark);
+        }
+        let pending = &mut self.pending;
+        self.journal.note_with_mark(page, asking, mark, |marks, chunk, note| {
+            if let Some((previous, at)) = *pending
+                && previous != chunk
+            {
+                marks.insert(previous, at);
+            }
+            *pending = Some((chunk, note));
+        })
+    }
+}
+
+impl Drop for MarkerBatch<'_> {
+    fn drop(&mut self) {
+        if let Some((chunk, mark)) = self.pending.take() {
+            self.journal.marks.insert(chunk, mark);
+        }
+    }
+}
+
+/// Snapshot of the same journal marks as an ordinary marked read, but with
+/// tuples from already-verified unchanged chunks omitted. The verification
+/// vector used to produce this must also be used by the stale planner.
+#[derive(Default)]
+pub(crate) struct PrunedWrites {
+    pub(crate) written: Vec<(usize, u64)>,
+    pub(crate) marks: Vec<(usize, u64)>,
+    /// Page ranges of chunks the planner WILL walk (sorted and coalesced).
+    pub(crate) kept: Vec<Range<usize>>,
+    /// Whether the *unfiltered* read contained any historical write. Needed
+    /// to preserve the original written-empty branch before reading subs.
+    pub(crate) any_written: bool,
+}
+
+fn unchanged(verified: &[u64], at: usize, mark: u64) -> bool {
+    verified.get(at).is_some_and(|&v| v != 0 && mark < v)
 }
 
 impl Written {
@@ -52,12 +118,24 @@ impl Written {
             pages: BTreeMap::new(),
             marks: BTreeMap::new(),
             notes: 0,
+            max_asking: 0,
         }
     }
 
     /// Notes `page` found written at `asking`, returning any prior asking.
     pub(crate) fn insert(&mut self, page: usize, asking: u64) -> Option<u64> {
         self.note(page, asking, mode() != 0)
+    }
+
+    /// Notes under the caller's existing shard write lock. With the
+    /// experiment off, insert takes the original per-page path.
+    pub(crate) fn marker_batch(&mut self, enabled: bool) -> MarkerBatch<'_> {
+        MarkerBatch {
+            journal: self,
+            enabled,
+            mark: enabled && mode() != 0,
+            pending: None,
+        }
     }
 
     /// Clears tracked pages and chunk marks overlapping `[first, last)` in tests.
@@ -78,11 +156,41 @@ impl Written {
     }
 
     fn note(&mut self, page: usize, asking: u64, mark: bool) -> Option<u64> {
+        self.note_with_mark(page, asking, mark, |marks, chunk, note| {
+            marks.insert(chunk, note);
+        })
+    }
+
+    /// Shared per-page chronology. Only the marks map update may be
+    /// deferred, not the per-page asking, high-water bound, counter, or
+    /// return of the previous asking.
+    fn note_with_mark(
+        &mut self,
+        page: usize,
+        asking: u64,
+        mark: bool,
+        set_mark: impl FnOnce(&mut BTreeMap<usize, u64>, usize, u64),
+    ) -> Option<u64> {
+        self.max_asking = self.max_asking.max(asking);
         if mark {
             self.notes += 1;
-            self.marks.insert(page / CHUNK_PAGES, self.notes);
+            set_mark(&mut self.marks, page / CHUNK_PAGES, self.notes);
         }
         self.pages.insert(page, asking)
+    }
+
+    /// Whether any page in `[first, last)` has a last-write asking newer
+    /// than the caller's. A shard-wide upper bound at or below the asked
+    /// value proves there is no such page. Otherwise keep the exact
+    /// original range scan: a newer note elsewhere (even in this shard)
+    /// cannot make these pages dirty.
+    pub(crate) fn has_newer(&self, first: usize, last: usize, last_asked: u64, use_summary: bool) -> bool {
+        // Keep BTreeMap's original inverted-range panic; production
+        // callers check the interval before obtaining a shard.
+        if use_summary && first <= last && self.max_asking <= last_asked {
+            return false;
+        }
+        self.pages.range(first..last).any(|(_, &w)| w > last_asked)
     }
 
     /// Appends `[first, last)` written `(page, asking)` entries into `out` and,
@@ -99,6 +207,69 @@ impl Written {
             marks.extend(self.marks.range(chunks).map(|(&c, &m)| (c, m)));
         }
         out.extend(self.pages.range(first..last).map(|(&p, &w)| (p, w)));
+    }
+
+    /// Like `extend_noted`, called under the very same shard lock, but
+    /// materialize page tuples only from chunks the planner would walk.
+    /// Chunk indexes are global, including for a shadow starting mid-chunk.
+    /// The shard boundaries are aligned to chunk boundaries.
+    pub(crate) fn extend_pruned(
+        &self,
+        first: usize,
+        last: usize,
+        base_page: usize,
+        verified: &[u64],
+        out: &mut PrunedWrites,
+    ) {
+        if first >= last {
+            return;
+        }
+        let mark_start = out.marks.len();
+        let chunks = first / CHUNK_PAGES..last.div_ceil(CHUNK_PAGES);
+        out.marks.extend(self.marks.range(chunks).map(|(&c, &m)| (c, m)));
+        let slice = &out.marks[mark_start..];
+        let mut marks = slice.iter().peekable();
+        let mut kept_start = None;
+        // Preserve the old logical empty check without walking the skipped
+        // tuples or relying on an absent mark to imply an absent page.
+        if !out.any_written {
+            out.any_written = self.pages.range(first..last).next().is_some();
+        }
+        for span in spans(first, last - 1) {
+            let chunk = span.start / CHUNK_PAGES;
+            let mark = if marks.peek().is_some_and(|m| m.0 == chunk) {
+                marks.next().unwrap().1
+            } else {
+                0
+            };
+            let at = chunk.saturating_sub(base_page / CHUNK_PAGES);
+            if unchanged(verified, at, mark) {
+                if let Some(lo) = kept_start.take() {
+                    append_kept(&self.pages, lo..span.start, &mut out.written, &mut out.kept);
+                }
+            } else {
+                kept_start.get_or_insert(span.start);
+            }
+        }
+        if let Some(lo) = kept_start {
+            append_kept(&self.pages, lo..last, &mut out.written, &mut out.kept);
+        }
+    }
+}
+
+fn append_kept(
+    pages: &BTreeMap<usize, u64>,
+    range: Range<usize>,
+    written: &mut Vec<(usize, u64)>,
+    kept: &mut Vec<Range<usize>>,
+) {
+    written.extend(pages.range(range.clone()).map(|(&p, &w)| (p, w)));
+    if let Some(prev) = kept.last_mut()
+        && prev.end == range.start
+    {
+        prev.end = range.end;
+    } else {
+        kept.push(range);
     }
 }
 
@@ -156,7 +327,7 @@ impl<'a> Chunks<'a> {
     /// not advanced since.
     pub(crate) fn unchanged(&self, span: &Range<usize>) -> bool {
         let (at, mark) = self.of(span.start);
-        self.verified.get(at).is_some_and(|&v| v != 0 && mark < v)
+        unchanged(self.verified, at, mark)
     }
 
     /// Records completion of `span`: stores `mark + 1` if all pages in the
@@ -257,6 +428,206 @@ mod tests {
             }
             runs.extend(run.map(|a| a..last + 1));
             (runs, passed)
+        }
+    }
+
+    #[test]
+    fn journal_clean_summary_bounds_out_of_order_replacement_and_partial_clear() {
+        let mut j = Written::new();
+        assert!(!j.has_newer(0, 128, 0, true));
+        // A high asking must remain in the upper bound after an older note
+        // to another page, even if the latter was made with marks disabled.
+        j.note(31, 100, false);
+        j.note(32, 7, true);
+        assert_eq!(j.max_asking, 100);
+        assert!(j.has_newer(31, 32, 99, true));
+        assert!(!j.has_newer(31, 32, 100, true));
+        assert!(!j.has_newer(32, 33, 7, true));
+        assert!(j.has_newer(32, 33, 6, true));
+        assert!(!j.has_newer(31, 31, 0, true));
+
+        // A replacement is authoritative, not max(old page, new asking).
+        // Only the shard upper bound remains conservatively high.
+        assert_eq!(j.note(31, 5, false), Some(100));
+        assert_eq!(j.max_asking, 100);
+        assert!(!j.has_newer(31, 33, 7, true));
+        j.note(33, 200, false);
+        j.clear_range(33, 34);
+        assert_eq!(j.max_asking, 200);
+        assert!(!j.has_newer(31, 34, 7, true));
+        assert!(j.has_newer(31, 34, 6, true));
+        assert!(!j.has_newer(31, 34, u64::MAX, true));
+        assert!(std::panic::catch_unwind(|| j.has_newer(33, 32, u64::MAX, false)).is_err());
+        assert!(std::panic::catch_unwind(|| j.has_newer(33, 32, u64::MAX, true)).is_err());
+    }
+
+    #[test]
+    fn journal_clean_summary_randomized_matches_exact_scan() {
+        let mut j = Written::new();
+        let mut oracle = BTreeMap::<usize, u64>::new();
+        let mut seed = 0x85e9a74019u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let mut high = 0u64;
+        let mut notes = 0u64;
+        for step in 0..10_000 {
+            let page = next() as usize % 512;
+            if step % 5 == 0 {
+                let end = page + next() as usize % 64;
+                j.clear_range(page, end);
+                oracle.retain(|&p, _| p < page || p >= end);
+            } else {
+                let asking = next() % 4096; // deliberately not timestamp order
+                let mark = step % 2 == 0; // include cold-skip-disabled notes
+                assert_eq!(j.note(page, asking, mark), oracle.insert(page, asking));
+                notes += u64::from(mark);
+                high = high.max(asking);
+            }
+            assert_eq!(j.max_asking, high);
+            assert_eq!(j.notes, notes);
+            for _ in 0..4 {
+                let lo = next() as usize % 576;
+                let hi = lo + next() as usize % 96;
+                for asking in [0, next() % 4096, high.saturating_sub(1), high, u64::MAX] {
+                    let expected = oracle.range(lo..hi).any(|(_, &w)| w > asking);
+                    assert_eq!(j.has_newer(lo, hi, asking, false), expected);
+                    assert_eq!(j.has_newer(lo, hi, asking, true), expected);
+                }
+            }
+        }
+        j.clear_range(0, 512);
+        assert!(!j.has_newer(0, 512, 0, true));
+        assert_eq!(j.max_asking, high);
+    }
+
+    fn check_marker_batch_journals(base: &Written, batched: &Written) {
+        assert_eq!(base.pages, batched.pages);
+        assert_eq!(base.marks, batched.marks);
+        assert_eq!(base.notes, batched.notes);
+        assert_eq!(base.max_asking, batched.max_asking);
+    }
+
+    #[test]
+    fn journal_marker_batch_coalesces_marks_not_notes_and_flushes_before_read() {
+        let mut base = Written::new();
+        let mut batched = Written::new();
+        {
+            let mut batch = batched.marker_batch(true);
+            for (p, asking, mark) in [(3, 10, true), (3, 10, true), (5, 8, true)] {
+                assert_eq!(batch.note(p, asking, mark), base.note(p, asking, mark));
+            }
+            // Three ordinary notes; no marks-map insert is needed yet.
+            assert_eq!(batch.journal.notes, 3);
+            assert_eq!(batch.pending, Some((0, 3)));
+            assert!(batch.journal.marks.is_empty());
+            for (p, asking, mark) in [
+                (CHUNK_PAGES + 3, 20, true),
+                (2 * CHUNK_PAGES, 40, false),
+                (CHUNK_PAGES + 1, 3, true),
+            ] {
+                assert_eq!(batch.note(p, asking, mark), base.note(p, asking, mark));
+            }
+            assert_eq!(batch.journal.marks.get(&0), Some(&3));
+            assert_eq!(batch.pending, Some((1, 5)));
+            assert_eq!(batch.journal.max_asking, 40); // independent of marks
+            // A prior chunk can reappear (no sorting or merging notes).
+            assert_eq!(batch.note(3, 12, true), base.note(3, 12, true));
+            assert_eq!(batch.journal.marks.get(&1), Some(&5));
+            assert_eq!(batch.pending, Some((0, 6)));
+        }
+        // Out-of-order asking, same-page replacement, disabled note and
+        // repeated chunks all yield exactly the ordinary journal.
+        check_marker_batch_journals(&base, &batched);
+        let (mut a, mut am, mut b, mut bm) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        base.extend_noted(0, 3 * CHUNK_PAGES, Some(&mut am), &mut a);
+        batched.extend_noted(0, 3 * CHUNK_PAGES, Some(&mut bm), &mut b);
+        assert_eq!(a, b);
+        assert_eq!(am, bm);
+        assert_eq!(bm, vec![(0, 6), (1, 5)]);
+    }
+
+    #[test]
+    fn journal_marker_batch_flushes_on_unwind_and_disabled_mode_never_marks() {
+        let mut base = Written::new();
+        let mut batched = Written::new();
+        base.note(1, 7, true);
+        base.note(1, 8, true);
+        base.note(2, 3, false);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut batch = batched.marker_batch(true);
+            batch.note(1, 7, true);
+            batch.note(1, 8, true);
+            batch.note(2, 3, false);
+            panic!("unwind while last chunk is pending");
+        }));
+        assert!(result.is_err());
+        check_marker_batch_journals(&base, &batched);
+        // The flag-off path still writes each mark immediately.
+        {
+            let mut batch = batched.marker_batch(false);
+            assert_eq!(batch.note(2, 11, true), base.note(2, 11, true));
+            assert_eq!(batch.journal.marks, base.marks);
+            assert_eq!(batch.pending, None);
+        }
+        check_marker_batch_journals(&base, &batched);
+        // Cold skip off means no marks/counter even with marker batching on.
+        let mut unmarked = Written::new();
+        {
+            let mut batch = unmarked.marker_batch(true);
+            assert_eq!(batch.note(0, 2, false), None);
+            assert_eq!(batch.note(0, 1, false), Some(2));
+            assert_eq!(batch.pending, None);
+        }
+        assert!(unmarked.marks.is_empty());
+        assert_eq!(unmarked.notes, 0);
+        assert_eq!(unmarked.max_asking, 2);
+        assert_eq!(unmarked.pages.get(&0), Some(&1));
+    }
+
+    #[test]
+    fn journal_marker_batch_randomized_matches_each_insert_and_marked_read() {
+        let mut base = Written::new();
+        let mut batched = Written::new();
+        let mut seed = 0x5417a2da81u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for burst in 0..2000 {
+            if burst % 7 == 0 {
+                let lo = next() as usize % 512;
+                let hi = lo + next() as usize % 64;
+                base.clear_range(lo, hi);
+                batched.clear_range(lo, hi);
+            }
+            {
+                let mut batch = batched.marker_batch(burst % 3 != 0);
+                let count = next() as usize % 64; // including empty bursts
+                let mut chunk = next() as usize % 16;
+                for i in 0..count {
+                    if i % 7 == 0 { chunk = next() as usize % 16; }
+                    let p = chunk * CHUNK_PAGES + next() as usize % CHUNK_PAGES;
+                    let asking = next() % 128;
+                    let mark = i % 5 != 0;
+                    assert_eq!(batch.note(p, asking, mark), base.note(p, asking, mark));
+                    assert_eq!(batch.journal.notes, base.notes);
+                    assert_eq!(batch.journal.max_asking, base.max_asking);
+                }
+            }
+            check_marker_batch_journals(&base, &batched);
+            let lo = next() as usize % 512;
+            let hi = lo + next() as usize % 128;
+            let (mut a, mut am, mut b, mut bm) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+            base.extend_noted(lo, hi, Some(&mut am), &mut a);
+            batched.extend_noted(lo, hi, Some(&mut bm), &mut b);
+            assert_eq!(a, b);
+            assert_eq!(am, bm);
         }
     }
 

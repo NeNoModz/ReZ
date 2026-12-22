@@ -1,3 +1,8 @@
+> UNSIGNED BUILD: Windows may block downloaded scripts. Before extracting the
+> ZIP, use Properties -> Unblock -> Apply if available. A trusted code-signing
+> certificate is not configured. Unblocking does not satisfy AllSigned or
+> managed signing policies. Preserve saved games/settings when re-extracting.
+
 # ReZ Windows development package
 
 

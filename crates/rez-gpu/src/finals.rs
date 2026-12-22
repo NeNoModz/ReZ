@@ -644,6 +644,36 @@ impl Held {
     }
 }
 
+/// Removes exactly the stale start keys inside the request, using the
+/// same address-ordered snapshot as the refresh below. In particular, a
+/// final range beginning before `from` may overlap the request; its held
+/// entry is not pruned here (the refresh's generation check handles it).
+fn prune_held_ordered(
+    held: &mut BTreeMap<usize, (u64, Vec<(usize, usize)>)>,
+    finals: &[Arc<Final>],
+    from: usize,
+    to: usize,
+) {
+    if from >= to { return; }
+    let mut remaining = finals;
+    let mut stale = Vec::new();
+    for (&start, (generation, _)) in held.range(from..to) {
+        // Both key streams are ordered. Each final is passed at most once
+        // and entries outside the requested interval are not visited.
+        while remaining.first().is_some_and(|f| f.start < start) {
+            remaining = &remaining[1..];
+        }
+        if !remaining.first().is_some_and(|f| f.start == start && f.generation == *generation) {
+            stale.push(start);
+        }
+    }
+    // Finish the immutable range traversal before removing the stale keys.
+    // Removal order is ascending, as in the original retain.
+    for start in stale {
+        let _ = held.remove(&start);
+    }
+}
+
 /// Inserts a range into the sorted intervals, merging touching runs in place.
 fn merge_interval(parts: &mut Vec<(usize, usize)>, a: usize, b: usize) {
     let first = parts.partition_point(|&(_, end)| end < a);
@@ -733,15 +763,31 @@ pub(crate) fn refresh(
     from: usize,
     to: usize,
     path: Path,
-    mut copy: impl FnMut(usize, usize) -> usize,
+    copy: impl FnMut(usize, usize) -> usize,
 ) -> Option<(Vec<(usize, usize)>, usize)> {
     if !touches(from, to) {
         return None;
     }
     let finals = overlapping(&finals().map, from, to);
+    refresh_snapshot(held, from, to, path, finals, copy, crate::cpu_experiment::finals_prune)
+}
+
+/// Refresh against the already collected snapshot, without reacquiring the
+/// global finals lock. The selector is evaluated only for a nonempty snapshot.
+#[inline]
+fn refresh_snapshot(
+    held: &Held,
+    from: usize,
+    to: usize,
+    path: Path,
+    finals: Vec<Arc<Final>>,
+    mut copy: impl FnMut(usize, usize) -> usize,
+    prune_ordered: impl FnOnce() -> bool,
+) -> Option<(Vec<(usize, usize)>, usize)> {
     if finals.is_empty() {
         return None;
     }
+    let prune_ordered = prune_ordered();
     let mut plain = Vec::new();
     let mut upload: Vec<(usize, usize, &Arc<Final>)> = Vec::new();
     #[cfg(feature = "diagnostics")]
@@ -751,10 +797,14 @@ pub(crate) fn refresh(
     {
         let mut h = held.lock();
         // Entries of ranges no longer final, inside what is asked: gone.
-        h.retain(|&start, (generation, _)| {
-            !(from <= start && start < to)
-                || finals.iter().any(|f| f.start == start && f.generation == *generation)
-        });
+        if prune_ordered {
+            prune_held_ordered(&mut h, &finals, from, to);
+        } else {
+            h.retain(|&start, (generation, _)| {
+                !(from <= start && start < to)
+                    || finals.iter().any(|f| f.start == start && f.generation == *generation)
+            });
+        }
         let mut at = from;
         for f in &finals {
             let (a, b) = (f.start.max(from), f.end.min(to));
@@ -1637,5 +1687,42 @@ mod tests {
             new_dt.as_secs_f64() * 1e3,
             old_dt.as_secs_f64() / new_dt.as_secs_f64(),
         );
+    }
+}
+
+#[cfg(test)]
+mod finals_prune_tests {
+    use super::*;
+    fn final_range(start: usize, end: usize, generation: u64) -> Arc<Final> {
+        Arc::new(Final { start, end, generation, class: Class::Streamed, origin: 0,
+            #[cfg(feature = "diagnostics")] how: "test",
+            #[cfg(feature = "diagnostics")] chain: Default::default(),
+            #[cfg(feature = "diagnostics")] check: Default::default(),
+        })
+    }
+    #[test]
+    fn finals_prune_preserves_full_refresh_results_and_copy_order() {
+        let mut seed = 0x987654321u64;
+        for _ in 0..3000 {
+            seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17;
+            let from = (seed % 192) as usize;
+            let to = from + ((seed >> 8) % 128) as usize;
+            let finals: Vec<_> = (0..32).filter(|k| (seed >> (k % 32)) & 1 != 0)
+                .map(|k| final_range(k * 16, k * 16 + 12, (k % 3) as u64 + 1))
+                .filter(|f| f.start < to && from < f.end).collect();
+            let map: BTreeMap<_, _> = (0..40).map(|k|
+                (k * 16, (((k + (seed % 3) as usize) % 3) as u64 + 1, vec![(k * 16, k * 16 + 4)]))).collect();
+            let old = Held(Mutex::new(map.clone()));
+            let new = Held(Mutex::new(map));
+            let mut old_copies = Vec::new();
+            let mut new_copies = Vec::new();
+            let a = refresh_snapshot(&old, from, to, Path::Refresh, finals.clone(),
+                |a,b| { old_copies.push((a,b)); b-a }, || false);
+            let b = refresh_snapshot(&new, from, to, Path::Refresh, finals,
+                |a,b| { new_copies.push((a,b)); b-a }, || true);
+            assert_eq!(a,b);
+            assert_eq!(old_copies,new_copies);
+            assert_eq!(*old.lock(),*new.lock());
+        }
     }
 }

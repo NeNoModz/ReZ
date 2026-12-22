@@ -111,12 +111,16 @@
 //! title's premises the design rests on.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::{Acquire, Relaxed, Release}};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 
 use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
 
 use crate::shadow::Shadow;
+
+#[path = "pieces/free_runs.rs"]
+mod free_runs;
+use free_runs::FreeRuns;
 
 /// A large buffer's bytes, and a slot of the address range.
 pub(crate) const LARGE: u64 = 256 << 20;
@@ -243,7 +247,6 @@ impl Piece {
     }
 }
 
-mod free_runs;
 
 /// A buffer of pieces: a large one (its free units) or one of its own.
 struct Buffer {
@@ -251,7 +254,7 @@ struct Buffer {
     /// The slots it takes.
     slots: u32,
     /// A large buffer's free units: first unit → units, apart.
-    free: Option<free_runs::FreeRuns>,
+    free: Option<FreeRuns>,
     /// A large buffer that is a reserved one: its memory follows its
     /// pieces' spans.
     sparse: Option<Arc<crate::sparse::Sparse>>,
@@ -272,6 +275,146 @@ struct Upload {
     used: u64,
 }
 
+/// Pieces whose system copy meets one REACH bucket. With the overlap
+/// experiment, the prefix contains exactly the pieces starting in this
+/// bucket, and the suffix contains pieces crossing into it. The baseline
+/// keeps the original append order and never uses the prefix.
+#[derive(Default)]
+struct SystemBucket {
+    addresses: Vec<u64>,
+    starts_len: usize,
+}
+
+impl SystemBucket {
+    fn insert(&mut self, address: u64, home: bool, indexed: bool) {
+        self.addresses.push(address);
+        if indexed && home {
+            // Insert at the home/crossing boundary without shifting a
+            // potentially large suffix. Results are sorted by address by
+            // meeting, so bucket-local insertion order is immaterial.
+            let last = self.addresses.len() - 1;
+            self.addresses.swap(self.starts_len, last);
+            self.starts_len += 1;
+        }
+    }
+
+    fn remove(&mut self, address: u64, home: bool, indexed: bool) {
+        let before = self.addresses.len();
+        self.addresses.retain(|&a| a != address);
+        if indexed && home {
+            self.starts_len -= before - self.addresses.len();
+        }
+    }
+
+    fn candidates(&self, first: bool, indexed: bool) -> &[u64] {
+        if indexed && !first {
+            &self.addresses[..self.starts_len]
+        } else {
+            &self.addresses
+        }
+    }
+}
+
+/// A lock-free hint for the submission's empty-drain path. Only the
+/// holder of STATE writes this (including for an in-progress release);
+/// a false value certifies no *published* drain work. Enqueuing work
+/// first raises the hint, and removing it clears the hint only after
+/// the mutation and its associated release work are complete.
+struct DrainHint(AtomicBool);
+
+impl DrainHint {
+    const fn new() -> Self {
+        Self(AtomicBool::new(false))
+    }
+
+    fn busy(&self) -> bool {
+        self.0.load(Acquire)
+    }
+
+    fn set(&self, busy: bool) {
+        // There is only one writer at a time under the state lock. Avoid
+        // rewriting a hot shared cache line on every already-busy enqueue.
+        if self.0.load(Relaxed) != busy {
+            self.0.store(busy, Release);
+        }
+    }
+}
+
+/// The three authoritative kinds of work take() must attend to. A
+/// reservation counts even before its copy is made, and a resting piece
+/// needs settling even if no copy is pending. C/R are numeric in tests;
+/// production owns the original CopyUp and Rest values here.
+struct DrainWork<C, R> {
+    copies: Vec<C>,
+    bytes: u64,
+    resting: VecDeque<(u64, R)>,
+}
+
+impl<C, R> Default for DrainWork<C, R> {
+    fn default() -> Self {
+        Self { copies: Vec::new(), bytes: 0, resting: VecDeque::new() }
+    }
+}
+
+impl<C, R> DrainWork<C, R> {
+    fn busy(&self) -> bool {
+        self.bytes != 0 || !self.copies.is_empty() || !self.resting.is_empty()
+    }
+
+    fn publish(&self, hint: Option<&DrainHint>) {
+        if let Some(hint) = hint {
+            hint.set(self.busy());
+        }
+    }
+
+    fn before_work(hint: Option<&DrainHint>) {
+        if let Some(hint) = hint {
+            hint.set(true);
+        }
+    }
+
+    fn reserve(&mut self, len: u64, hint: Option<&DrainHint>) {
+        Self::before_work(hint);
+        self.bytes += len;
+        self.publish(hint);
+    }
+
+    fn release_reservation(&mut self, len: u64, hint: Option<&DrainHint>) {
+        self.bytes = self.bytes.saturating_sub(len);
+        self.publish(hint);
+    }
+
+    fn push_copy(&mut self, copy: C, hint: Option<&DrainHint>) {
+        Self::before_work(hint);
+        self.copies.push(copy);
+        self.publish(hint);
+    }
+
+    fn push_rest(&mut self, started: u64, rest: R, hint: Option<&DrainHint>) {
+        Self::before_work(hint);
+        self.resting.push_back((started, rest));
+        self.publish(hint);
+    }
+
+    /// The caller publishes only AFTER actually releasing this rest,
+    /// including its resource/span and descriptor invalidation.
+    fn pop_ready(&mut self, finished: u64) -> Option<R> {
+        if self.resting.front().is_some_and(|r| r.0 <= finished) {
+            self.resting.pop_front().map(|(_, rest)| rest)
+        } else {
+            None
+        }
+    }
+
+    fn take_copies(&mut self, hint: Option<&DrainHint>) -> (Vec<C>, u64) {
+        let copies = std::mem::take(&mut self.copies);
+        let had = self.bytes;
+        self.bytes = 0;
+        self.publish(hint);
+        (copies, had)
+    }
+}
+
 #[derive(Default)]
 struct State {
     /// By first slot.
@@ -282,13 +425,11 @@ struct State {
     pieces: BTreeMap<u64, Piece>,
     /// By each [`REACH`] bytes of the arena its system copy meets (pieces'
     /// system ranges may meet each other's).
-    by_system: HashMap<usize, Vec<u64>>,
+    by_system: HashMap<usize, SystemBucket>,
     /// A buffer object's piece.
     by_object: HashMap<usize, u64>,
-    resting: VecDeque<(u64, Rest)>,
     /// Copies waiting for the next submission, and their bytes.
-    copies: Vec<crate::host::CopyUp>,
-    bytes: u64,
+    drain: DrainWork<crate::host::CopyUp, Rest>,
     upload: Option<Upload>,
     next_id: u64,
     // Lifetime charge, even if a buffer is retired before DXGI refreshes.
@@ -301,8 +442,13 @@ struct State {
 unsafe impl Send for State {}
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
+static DRAIN_HINT: DrainHint = DrainHint::new();
 /// Signalled when a submission took what waited.
 static DRAINED: Condvar = Condvar::new();
+
+fn drain_hint() -> Option<&'static DrainHint> {
+    crate::cpu_experiment::geometry_idle().then_some(&DRAIN_HINT)
+}
 
 fn state() -> std::sync::MutexGuard<'static, Option<State>> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
@@ -345,21 +491,52 @@ impl State {
 
     /// Live pieces whose system range meets `[a, b)`, by address.
     fn meeting(&self, a: usize, b: usize) -> Vec<u64> {
+        self.meeting_with_index(a, b, crate::cpu_experiment::geometry_overlap())
+    }
+
+    fn meeting_with_index(&self, a: usize, b: usize, indexed: bool) -> Vec<u64> {
         let mut found = Vec::new();
-        for part in a / REACH..=(b.max(a + 1) - 1) / REACH {
+        let first = a / REACH;
+        for part in first..=(b.max(a + 1) - 1) / REACH {
             let Some(there) = self.by_system.get(&part) else { continue };
-            found.extend(there.iter().copied().filter(|address| self.pieces.get(address).is_some_and(|p| p.meets(a, b))));
+            // A meeting piece that started before this query's first
+            // bucket must cross into that bucket. Otherwise it is found in
+            // its own start bucket. No need to visit its other memberships.
+            found.extend(there.candidates(part == first, indexed).iter().copied()
+                .filter(|address| self.pieces.get(address).is_some_and(|p| p.meets(a, b))));
         }
         found.sort_unstable();
         found.dedup();
         found
     }
 
+    fn index_piece(&mut self, address: u64, system: usize, used: usize, indexed: bool) {
+        let home = system / REACH;
+        for part in home..=(system + used.max(1) - 1) / REACH {
+            self.by_system.entry(part).or_default().insert(address, part == home, indexed);
+        }
+    }
+
+    fn unindex_piece(&mut self, address: u64, system: usize, used: usize, indexed: bool) {
+        let home = system / REACH;
+        for part in home..=(system + used.max(1) - 1) / REACH {
+            if let Some(there) = self.by_system.get_mut(&part) {
+                there.remove(address, part == home, indexed);
+                if there.addresses.is_empty() {
+                    self.by_system.remove(&part);
+                }
+            }
+        }
+    }
+
     /// What waited for submissions that have now finished is free again.
-    fn settle(&mut self) {
+    fn settle(&mut self, hint: Option<&DrainHint>) {
         let finished = crate::host::submissions().1;
-        while self.resting.front().is_some_and(|r| r.0 <= finished) {
-            let Some((_, rest)) = self.resting.pop_front() else { break };
+        self.settle_through(finished, hint);
+    }
+
+    fn settle_through(&mut self, finished: u64, hint: Option<&DrainHint>) {
+        while let Some(rest) = self.drain.pop_ready(finished) {
             add(SETTLED, 1);
             match rest {
                 Rest::Units(slot, first, n, span) => {
@@ -387,6 +564,7 @@ impl State {
                 }
             }
         }
+        self.drain.publish(hint);
     }
 
     /// The first run of `n` free slots.
@@ -467,7 +645,7 @@ impl State {
             }
             crate::descriptor::stage::changed(start, start + u64::from(slots) * LARGE);
         }
-        let free = large.then(|| free_runs::FreeRuns::new(UNITS));
+        let free = large.then(|| FreeRuns::new(UNITS, crate::cpu_experiment::geometry_index()));
         self.buffers.insert(slot, Buffer { resource, slots, free, sparse });
         if large {
             self.large_made += 1;
@@ -528,23 +706,24 @@ impl State {
     /// of the views the title made of it end
     /// (`crate::descriptor::stage::left`).
     fn release(&mut self, address: u64) {
-        let Some(p) = self.pieces.remove(&address) else { return };
+        let hint = drain_hint();
+        // A release may be preparing a rest while still holding STATE.
+        // Prevent an empty precheck from bypassing its descriptor/work
+        // retirement once that release has begun.
+        DrainWork::<crate::host::CopyUp, Rest>::before_work(hint);
+        let Some(p) = self.pieces.remove(&address) else {
+            self.drain.publish(hint);
+            return;
+        };
         crate::descriptor::stage::left(address, address + p.len.max(1));
-        for part in p.system / REACH..=(p.system + p.used.max(1) - 1) / REACH {
-            if let Some(there) = self.by_system.get_mut(&part) {
-                there.retain(|&a| a != address);
-                if there.is_empty() {
-                    self.by_system.remove(&part);
-                }
-            }
-        }
+        self.unindex_piece(address, p.system, p.used, crate::cpu_experiment::geometry_overlap());
         if self.by_object.get(&p.object) == Some(&address) {
             self.by_object.remove(&p.object);
         }
         let started = crate::host::submissions().0;
         let own = self.buffers.get(&p.slot).is_some_and(|b| b.free.is_none());
         let rest = if own { Rest::Own(p.slot) } else { Rest::Units(p.slot, (p.offset / UNIT) as u32, (p.len / UNIT) as u32, p.span) };
-        self.resting.push_back((started, rest));
+        self.drain.push_rest(started, rest, hint);
     }
 
     /// `len` bytes of upload memory, cut from the current upload buffer, or
@@ -673,7 +852,7 @@ pub fn make(object: usize, vtable: usize, system: usize, len: usize, bind: u16) 
     let (address, id) = {
         let mut g = state();
         let s = g.get_or_insert_with(State::default);
-        s.settle();
+        s.settle(drain_hint());
         // The same object made again with no end between: its piece is
         // not the title's any more.
         if let Some(&old) = s.by_object.get(&object) {
@@ -723,9 +902,7 @@ pub fn make(object: usize, vtable: usize, system: usize, len: usize, bind: u16) 
                 bound: false,
             },
         );
-        for part in system / REACH..=(system + len.max(1) - 1) / REACH {
-            s.by_system.entry(part).or_default().push(address);
-        }
+        s.index_piece(address, system, len, crate::cpu_experiment::geometry_overlap());
         s.by_object.insert(object, address);
         (address, id)
     };
@@ -792,25 +969,25 @@ fn go_up(address: u64, id: u64, system: usize, len: usize, at: u64) {
     let s = g.get_or_insert_with(State::default);
     let Some(to) = s.pieces.get(&address).filter(|p| p.id == id).and_then(|p| Some((s.buffers.get(&p.slot)?.resource.clone(), p.offset)))
     else {
-        s.bytes = s.bytes.saturating_sub(len as u64);
+        s.drain.release_reservation(len as u64, drain_hint());
         return;
     };
     let (to, offset_in) = to;
-    s.copies.push(crate::host::CopyUp {
+    s.drain.push_copy(crate::host::CopyUp {
         class: crate::host::CopyClass::Pieces,
         to,
         from: buffer,
         offset,
         at: offset_in + at,
         len: len as u64,
-    });
+    }, drain_hint());
 }
 
 /// Waits, if upload bytes over the bound wait for a submission, until one
 /// took them (at most a second, counted); then counts `len` with them.
 fn wait_for_room(len: u64) {
     let mut g = state();
-    let busy = |g: &Option<State>| g.as_ref().is_some_and(|s| s.bytes > 0 && s.bytes + len > MOST);
+    let busy = |g: &Option<State>| g.as_ref().is_some_and(|s| s.drain.bytes > 0 && s.drain.bytes + len > MOST);
     if busy(&g) {
         add(WAITS, 1);
         let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
@@ -823,24 +1000,29 @@ fn wait_for_room(len: u64) {
             g = DRAINED.wait_timeout(g, left).unwrap_or_else(|e| e.into_inner()).0;
         }
     }
-    g.get_or_insert_with(State::default).bytes += len;
+    g.get_or_insert_with(State::default).drain.reserve(len, drain_hint());
 }
 
 fn release_room(len: u64) {
     if let Some(s) = state().as_mut() {
-        s.bytes = s.bytes.saturating_sub(len);
+        s.drain.release_reservation(len, drain_hint());
     }
 }
 
 /// The copies waiting for the submission about to start (`Host::pieces_send`,
 /// ahead of its lists).
 pub(crate) fn take() -> Vec<crate::host::CopyUp> {
+    let hint = drain_hint();
+    if hint.is_some_and(|hint| !hint.busy()) {
+        // Linearize the empty drain at the acquire load. A producer
+        // which starts work after that load publishes busy before its
+        // mutation under STATE, so the next drain will attend to it.
+        return Vec::new();
+    }
     let mut g = state();
     let Some(s) = g.as_mut() else { return Vec::new() };
-    s.settle();
-    let copies = std::mem::take(&mut s.copies);
-    let had = s.bytes;
-    s.bytes = 0;
+    s.settle(hint);
+    let (copies, had) = s.drain.take_copies(hint);
     drop(g);
     if had != 0 {
         DRAINED.notify_all();
@@ -1363,8 +1545,8 @@ pub(crate) fn report(frames: f64) {
             s.pieces.values().map(|p| p.len).sum::<u64>(),
             s.buffers.values().filter(|b| b.free.is_some()).count(),
             s.buffers.values().filter(|b| b.free.is_none()).count(),
-            s.resting.len(),
-            s.bytes,
+            s.drain.resting.len(),
+            s.drain.bytes,
         )
     });
     tracing::debug!(
@@ -1518,6 +1700,342 @@ pub(crate) fn report(frames: f64) {
         );
         for line in std::mem::take(&mut *OVER_NAMED.lock().unwrap_or_else(|e| e.into_inner())).iter() {
             tracing::debug!("  pieces, a buffer object made over bytes of a live piece: {line}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod geometry_index_tests {
+    use super::*;
+    #[test]
+    fn geometry_index_matches_split_merge_and_failed_allocation_rollback() {
+        let mut base = FreeRuns::new(8192, false);
+        let mut indexed = FreeRuns::new(8192, true);
+        let mut live = Vec::new();
+        let mut seed = 0x123987u64;
+        for step in 0..30000 {
+            seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17;
+            if step % 3 == 0 && !live.is_empty() {
+                let i = seed as usize % live.len();
+                let (at, n) = live.swap_remove(i);
+                base.give(at, n); indexed.give(at, n);
+            } else {
+                let n = (seed % 257) as u32;
+                let a = base.take(n);
+                let b = indexed.take(n);
+                assert_eq!(a,b);
+                if let Some(at) = a {
+                    if step % 7 == 0 || n == 0 {
+                        // Same rollback as sparse.span failure; no later fit.
+                        base.give(at, n); indexed.give(at, n);
+                    } else { live.push((at,n)); }
+                }
+            }
+            assert_eq!(base.iter().collect::<Vec<_>>(), indexed.iter().collect::<Vec<_>>());
+        }
+    }
+}
+
+#[cfg(test)]
+mod geometry_idle_tests {
+    use super::*;
+
+    #[test]
+    fn geometry_idle_keeps_reservations_and_real_deferred_rests_visible() {
+        let mut s = State::default();
+        let hint = DrainHint::new();
+        let h = Some(&hint);
+        assert!(!hint.busy());
+        s.drain.reserve(18, h);
+        assert!(hint.busy() && s.drain.copies.is_empty());
+        s.settle_through(0, h);
+        assert!(hint.busy()); // no copy yet, but take must reset/notify
+        let (copies, had) = s.drain.take_copies(h);
+        assert!(copies.is_empty());
+        assert_eq!(had, 18);
+        assert!(!hint.busy());
+
+        s.drain.reserve(10, h);
+        s.drain.release_reservation(4, h);
+        assert!(hint.busy());
+        s.drain.release_reservation(20, h); // same saturating cancellation
+        assert!(!hint.busy());
+
+        // Use the actual State settling path with no GPU buffers for these
+        // slots. A pending rest keeps the fast path disabled until finished.
+        s.drain.push_rest(7, Rest::Units(8, 2, 3, None), h);
+        s.drain.push_rest(9, Rest::Own(10), h);
+        assert!(hint.busy());
+        s.settle_through(6, h);
+        assert_eq!(s.drain.resting.len(), 2);
+        s.settle_through(7, h);
+        assert_eq!(s.drain.resting.len(), 1);
+        assert!(hint.busy());
+        let (copies, had) = s.drain.take_copies(h);
+        assert!(copies.is_empty() && had == 0);
+        assert!(hint.busy());
+        s.settle_through(9, h);
+        assert!(!hint.busy() && !s.drain.busy());
+    }
+
+    #[test]
+    fn geometry_idle_drain_work_matches_old_order_accounting_and_release_timing() {
+        let hint = DrainHint::new();
+        let h = Some(&hint);
+        let mut w: DrainWork<u64, u64> = DrainWork::default();
+        let mut copies = Vec::new();
+        let mut bytes = 0u64;
+        let mut rests = VecDeque::new();
+        let mut seed = 0x19238fa7u64;
+        for step in 0..20_000u64 {
+            seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17;
+            match seed % 7 {
+                0 => { let n = seed % 1024; w.reserve(n, h); bytes += n; }
+                1 => { let n = seed % 1024; w.release_reservation(n, h); bytes = bytes.saturating_sub(n); }
+                2 => { w.push_copy(step, h); copies.push(step); }
+                3 => { w.push_rest(step + 2, step, h); rests.push_back((step + 2, step)); }
+                _ => {
+                    // The original guarded drain would settle/rest and
+                    // clear the reservations in this order. If truly idle
+                    // the experiment can bypass these no-op operations.
+                    let finished = step.saturating_sub(1);
+                    if hint.busy() {
+                        while let Some(rest) = w.pop_ready(finished) {
+                            assert_eq!(Some(rest), rests.pop_front().map(|(_, r)| r));
+                            // Hint must stay raised through actual retirement,
+                            // even if this was the last rest.
+                            assert!(hint.busy());
+                        }
+                        assert!(!rests.front().is_some_and(|&(at, _)| at <= finished));
+                        w.publish(h);
+                        let (sent, had) = w.take_copies(h);
+                        assert_eq!(sent, std::mem::take(&mut copies));
+                        assert_eq!(had, bytes);
+                        bytes = 0;
+                    } else {
+                        assert!(copies.is_empty() && rests.is_empty() && bytes == 0);
+                    }
+                }
+            }
+            assert_eq!(w.copies, copies);
+            assert_eq!(w.resting, rests);
+            assert_eq!(w.bytes, bytes);
+            assert_eq!(hint.busy(), w.busy());
+        }
+    }
+
+    #[test]
+    fn geometry_idle_concurrent_publication_and_guarded_drain_never_loses_work() {
+        // This uses exactly the production DrainWork mutations and hint
+        // precheck under a mutex, with numeric copies/rests, not GPU work.
+        let shared = Arc::new((Mutex::new(DrainWork::<u64, u64>::default()), DrainHint::new(), AtomicBool::new(false)));
+        let producer = shared.clone();
+        const N: u64 = 5000;
+        let thread = std::thread::spawn(move || {
+            let h = Some(&producer.1);
+            for i in 0..N {
+                {
+                    let mut w = producer.0.lock().unwrap();
+                    w.reserve(1, h);
+                }
+                // A drain may reset the reservation before its copy is
+                // ready, just as when upload creation is outside STATE.
+                if i % 3 == 0 { std::thread::yield_now(); }
+                {
+                    let mut w = producer.0.lock().unwrap();
+                    w.push_copy(i, h);
+                    w.push_rest(i, i, h);
+                    assert!(producer.1.busy());
+                }
+            }
+            producer.2.store(true, Release);
+        });
+        let h = Some(&shared.1);
+        let mut received = Vec::new();
+        let mut released = Vec::new();
+        loop {
+            if shared.1.busy() {
+                let mut w = shared.0.lock().unwrap();
+                while let Some(r) = w.pop_ready(u64::MAX) {
+                    assert!(shared.1.busy());
+                    released.push(r);
+                }
+                w.publish(h);
+                received.extend(w.take_copies(h).0);
+                assert!(!w.busy() && !shared.1.busy());
+            } else if shared.2.load(Acquire) {
+                // Producer completion orders all earlier publications.
+                // Recheck the hint after that acquire before exiting.
+                if !shared.1.busy() {
+                    let w = shared.0.lock().unwrap();
+                    assert!(!w.busy());
+                    break;
+                }
+            } else {
+                std::thread::yield_now();
+            }
+        }
+        thread.join().unwrap();
+        assert_eq!(received, (0..N).collect::<Vec<_>>());
+        assert_eq!(released, (0..N).collect::<Vec<_>>());
+    }
+}
+
+#[cfg(test)]
+mod geometry_overlap_tests {
+    use super::*;
+
+    // Use real Piece/State indexing and meeting paths without creating GPU
+    // resources. Production make/release call the same index/unindex helpers.
+    fn add(s: &mut State, address: u64, system: usize, used: usize, indexed: bool) {
+        s.next_id += 1;
+        let p = Piece {
+            id: s.next_id,
+            slot: 0,
+            offset: address,
+            len: (used as u64).max(1).next_multiple_of(UNIT),
+            system,
+            used,
+            object: address as usize,
+            bind: 0,
+            kind: Kind::Other,
+            written: false,
+            span: None,
+            #[cfg(feature = "diagnostics")]
+            bound: false,
+        };
+        assert!(s.pieces.insert(address, p).is_none());
+        s.index_piece(address, system, used, indexed);
+    }
+
+    fn remove(s: &mut State, address: u64, indexed: bool) {
+        if let Some(p) = s.pieces.remove(&address) {
+            s.unindex_piece(address, p.system, p.used, indexed);
+        }
+    }
+
+    fn check_buckets(base: &State, indexed: &State) {
+        assert_eq!(base.by_system.len(), indexed.by_system.len());
+        for (&part, original) in &base.by_system {
+            let bucket = &indexed.by_system[&part];
+            let mut want = original.addresses.clone();
+            let mut actual = bucket.addresses.clone();
+            want.sort_unstable();
+            actual.sort_unstable();
+            assert_eq!(actual, want);
+            assert!(!actual.is_empty());
+            for (i, address) in bucket.addresses.iter().enumerate() {
+                let p = &indexed.pieces[address];
+                assert_eq!(i < bucket.starts_len, part == p.system / REACH);
+                assert!(p.system / REACH <= part && part <= (p.system + p.used.max(1) - 1) / REACH);
+            }
+        }
+    }
+
+    fn check_query(base: &State, indexed: &State, a: usize, b: usize) {
+        // Independent oracle over the authoritative pieces, in address order.
+        let want: Vec<_> = base.pieces.iter()
+            .filter(|(_, p)| p.system < b && a < p.system + p.used.max(1))
+            .map(|(&address, _)| address).collect();
+        assert_eq!(base.meeting_with_index(a, b, false), want, "baseline {a:#x}..{b:#x}");
+        assert_eq!(indexed.meeting_with_index(a, b, true), want, "indexed {a:#x}..{b:#x}");
+    }
+
+    #[test]
+    fn geometry_overlap_prunes_crossing_memberships_and_preserves_boundaries() {
+        let (mut base, mut indexed) = (State::default(), State::default());
+        // Mix home/crossing inserts in deliberately nonascending GPU address
+        // order, including a one-byte zero-used piece and exact bucket ends.
+        for (address, system, used) in [
+            (0x500, REACH - 1, REACH * 256 + 1),
+            (0x300, REACH, 0),
+            (0x100, REACH * 2, REACH),
+            (0x400, REACH * 3 - 1, 1),
+            (0x200, REACH * 3, 2),
+        ] {
+            add(&mut base, address, system, used, false);
+            add(&mut indexed, address, system, used, true);
+        }
+        check_buckets(&base, &indexed);
+        for (a, b) in [
+            (REACH - 2, REACH - 1),
+            (REACH - 1, REACH),
+            (REACH, REACH + 1),
+            (REACH + 1, REACH * 2),
+            (REACH * 2, REACH * 3),
+            (REACH * 3 - 1, REACH * 3 + 1),
+            (REACH * 3, REACH * 3),
+            (REACH * 255, REACH * 257),
+            (0, REACH * 258),
+        ] {
+            check_query(&base, &indexed, a, b);
+        }
+        // A wide query still probes the occupied buckets, but only performs
+        // a candidate lookup for the long crossing piece once.
+        let first = REACH;
+        let last = REACH * 256;
+        let visited = |s: &State, enabled| {
+            (first / REACH..=(last - 1) / REACH).filter_map(|part| {
+                s.by_system.get(&part).map(|bucket| bucket.candidates(part == first / REACH, enabled).len())
+            }).sum::<usize>()
+        };
+        assert!(visited(&base, false) > 250);
+        assert_eq!(visited(&indexed, true), 5);
+
+        for address in [0x300, 0x500, 0x100, 0x400, 0x200] {
+            remove(&mut base, address, false);
+            remove(&mut indexed, address, true);
+            check_buckets(&base, &indexed);
+            check_query(&base, &indexed, 0, REACH * 258);
+        }
+        assert!(indexed.by_system.is_empty());
+        // Reuse a GPU address with a changed system range and new creation
+        // ID. It must not leave its previous home or crossing entries.
+        add(&mut base, 0x500, REACH * 5 + 2, 0, false);
+        add(&mut indexed, 0x500, REACH * 5 + 2, 0, true);
+        check_buckets(&base, &indexed);
+        check_query(&base, &indexed, REACH * 5 + 2, REACH * 5 + 3);
+        check_query(&base, &indexed, REACH * 5 + 3, REACH * 6);
+    }
+
+    #[test]
+    fn geometry_overlap_randomized_remove_remake_reuse_and_query() {
+        let (mut base, mut indexed) = (State::default(), State::default());
+        let mut seed = 0xb82f1da72u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed as usize
+        };
+        for step in 0..10_000 {
+            let address = ((next() % 96 + 1) as u64) * UNIT;
+            remove(&mut base, address, false);
+            remove(&mut indexed, address, true);
+            if step % 3 != 0 {
+                let system = (next() % 64) * REACH + if step % 4 == 0 { 0 } else { next() % REACH };
+                let used = match step % 7 {
+                    0 => 0,
+                    1 => 1,
+                    2 => REACH,
+                    3 => REACH * 3,
+                    _ => next() % (REACH * 12),
+                };
+                add(&mut base, address, system, used, false);
+                add(&mut indexed, address, system, used, true);
+            }
+            check_buckets(&base, &indexed);
+            for i in 0..4 {
+                let a = next() % (76 * REACH);
+                let b = match (step + i) % 6 {
+                    0 => a, // preserve even the original zero-range predicate
+                    1 => a.saturating_sub(1),
+                    2 => a + 1,
+                    3 => a.next_multiple_of(REACH) + REACH,
+                    _ => a + next() % (24 * REACH),
+                };
+                check_query(&base, &indexed, a, b);
+            }
         }
     }
 }
