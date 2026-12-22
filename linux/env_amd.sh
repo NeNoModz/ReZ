@@ -195,6 +195,11 @@ rez_engine_environment() { # ROOT CACHE DATA GAME_DIR
             [[ $line =~ ^REZ_[A-Z0-9_]+$ ]] && engine[$line]=1
         done < "$scripts/engine-switches.txt"
     fi
+    # The launcher's inputs share the engine's REZ_ prefix: kept here until their readers below use them.
+    local -A transport=()
+    for name in REZ_LAUNCHER_SWITCHES REZ_F10_START REZ_NO_AUTO_DEPS; do
+        if [[ -n ${!name-} ]]; then transport[$name]=${!name}; fi
+    done
     for name in $(compgen -e); do
         upper=${name^^}
         [[ $upper == REZ_* ]] || continue
@@ -210,6 +215,7 @@ rez_engine_environment() { # ROOT CACHE DATA GAME_DIR
     done
     if ((${#dropped[@]})); then rez_say "Not read by this engine, dropped: ${dropped[*]}"; fi
     for name in "${!kept[@]}"; do export "$name=${kept[$name]}"; rez_say "Your switch kept: $name=${kept[$name]}"; done
+    for name in "${!transport[@]}"; do export "$name=${transport[$name]}"; done
 
     # 2. The launcher's choices.
     rez_launcher_switches

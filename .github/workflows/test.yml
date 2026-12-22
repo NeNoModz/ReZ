@@ -15,9 +15,13 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Clone public source with automatic Git object format
-        run: git clone --depth=1 --branch main https://github.com/NeNoModz/ReZ .
+        shell: bash
+        run: |
+          git clone --depth=1 https://github.com/NeNoModz/ReZ .
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
       - name: cargo test
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
       - name: Linux start scripts match the Windows ones
         shell: pwsh
         run: ./scripts/CHECK_LINUX_PARITY.ps1
@@ -26,7 +30,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Clone public source with automatic Git object format
-        run: git clone --depth=1 --branch main https://github.com/NeNoModz/ReZ .
+        shell: bash
+        run: |
+          git clone --depth=1 https://github.com/NeNoModz/ReZ .
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
       - run: python3 tools/check_baseline.py
       - run: node --check launcher/ui/app.js
   launcher:
@@ -34,7 +42,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Clone public source with automatic Git object format
-        run: git clone --depth=1 --branch main https://github.com/NeNoModz/ReZ .
+        shell: bash
+        run: |
+          git clone --depth=1 https://github.com/NeNoModz/ReZ .
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

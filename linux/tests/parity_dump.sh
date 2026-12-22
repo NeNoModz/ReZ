@@ -19,6 +19,6 @@ else
     PLAY_ARGS=(prepare)
 fi
 for name in $(compgen -e); do
-    case $name in REZ_*|REZ_*) printf '@E %s=%s\n' "$name" "${!name}" ;; esac
+    case $name in REZ_*) printf '@E %s=%s\n' "$name" "${!name}" ;; esac
 done
 for a in "${PLAY_ARGS[@]}"; do printf '@A %s\n' "$a"; done

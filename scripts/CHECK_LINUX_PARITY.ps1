@@ -1,9 +1,9 @@
 # ReZ: the Linux start scripts (linux\) are a port of ENV_AMD.ps1, PLAY_AMD.ps1 and PREPARE_AMD.ps1.
 # This check keeps the two from drifting apart. Runs on Windows with PowerShell 7 and Git Bash:
 #  1. Behaviour: the real PLAY_AMD.ps1 / PREPARE_AMD.ps1 (nothing is started) and linux\env_amd.sh get the same
-#     simulated PCs, variables and settings files; the REZ_/REZ_ environment, the engine's arguments and
+#     simulated PCs, variables and settings files; the REZ_ environment, the engine's arguments and
 #     the written settings.ini must be equal.
-#  2. Names: every REZ_/REZ_ variable and launcher key of the Windows scripts is in linux\, or listed
+#  2. Names: every REZ_ variable and launcher key of the Windows scripts is in linux\, or listed
 #     below as Windows-only with its reason.
 #  3. Fingerprint: the code lines of the Windows scripts, as of the last port (linux\windows-scripts.sha256).
 #     After changing them: port the change to linux\, then run this with -Update.
@@ -16,7 +16,7 @@ Set-StrictMode -Version Latest
 if ($Child) {
     # One simulated Windows start, in a process of its own (DOTNET_PROCESSOR_COUNT).
     $spec = Get-Content -LiteralPath $Child -Raw | ConvertFrom-Json
-    foreach ($item in @(Get-ChildItem env:REZ_*, env:REZ_* -ErrorAction SilentlyContinue)) { Remove-Item "env:$($item.Name)" }
+    foreach ($item in @(Get-ChildItem env:REZ_* -ErrorAction SilentlyContinue)) { Remove-Item "env:$($item.Name)" }
     foreach ($p in $spec.env.PSObject.Properties) { Set-Item "env:$($p.Name)" $p.Value }
     $global:spec = $spec
     $global:captured = $null
@@ -34,7 +34,7 @@ if ($Child) {
         [CmdletBinding()] param($FilePath, $ArgumentList, $WorkingDirectory, [switch]$NoNewWindow, [switch]$PassThru, $RedirectStandardOutput, $RedirectStandardError)
         Set-Content -LiteralPath $RedirectStandardOutput -Value 'simulated'
         $seen = [ordered]@{}
-        foreach ($item in @(Get-ChildItem env:REZ_*, env:REZ_* -ErrorAction SilentlyContinue)) { $seen[$item.Name] = $item.Value }
+        foreach ($item in @(Get-ChildItem env:REZ_* -ErrorAction SilentlyContinue)) { $seen[$item.Name] = $item.Value }
         $global:captured = @{ env = $seen; args = @($ArgumentList | ForEach-Object { "$_".Trim('"') }) }
         $p = [pscustomobject]@{ Handle = 0; ExitCode = 0 }
         $p | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { } -PassThru
@@ -86,7 +86,7 @@ $windowsOnly = @{
 }
 $shell = (Get-ChildItem -LiteralPath $linux -Filter *.sh | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join "`n"
 $codeText = ($windows | ForEach-Object { Get-CodeText $_ }) -join "`n"
-foreach ($name in ([regex]::Matches($codeText, '(?<![A-Za-z])(REZ|REZ)_[A-Z0-9_]*[A-Z0-9]') | ForEach-Object Value | Sort-Object -Unique)) {
+foreach ($name in ([regex]::Matches($codeText, '(?<![A-Za-z])REZ_[A-Z0-9_]*[A-Z0-9]') | ForEach-Object Value | Sort-Object -Unique)) {
     if ($shell -notmatch "\b$name\b" -and !$windowsOnly.ContainsKey($name)) { $problems.Add("$name is in the Windows scripts and not in linux\") }
 }
 $envText = Get-CodeText 'ENV_AMD.ps1'
@@ -149,8 +149,8 @@ function Format-Value([string]$Name, [string]$Value) {
 
 $temp = Join-Path ([IO.Path]::GetTempPath()) "victory-parity-$PID-$([guid]::NewGuid().ToString('N').Substring(0,8))"
 $before = @{}
-foreach ($item in @(Get-ChildItem env:REZ_*, env:REZ_*, env:PARITY_*, env:DOTNET_PROCESSOR_COUNT -ErrorAction SilentlyContinue)) { $before[$item.Name] = $item.Value }
-function Clear-CheckEnvironment { foreach ($item in @(Get-ChildItem env:REZ_*, env:REZ_*, env:PARITY_* -ErrorAction SilentlyContinue)) { Remove-Item "env:$($item.Name)" } }
+foreach ($item in @(Get-ChildItem env:REZ_*, env:PARITY_*, env:DOTNET_PROCESSOR_COUNT -ErrorAction SilentlyContinue)) { $before[$item.Name] = $item.Value }
+function Clear-CheckEnvironment { foreach ($item in @(Get-ChildItem env:REZ_*, env:PARITY_* -ErrorAction SilentlyContinue)) { Remove-Item "env:$($item.Name)" } }
 try {
     $n = 0
     foreach ($s in $scenarios) {
