@@ -4,14 +4,13 @@
 use std::time::{Duration, Instant};
 
 /// The launcher's "unlimited" value is 240. Leave title defaults, very
-/// short intervals and waits already inside the original spin tail alone.
-pub(crate) fn use_timer(
+/// short intervals and immediate catch-up events alone.
+pub(crate) fn use_deadline(
     fps: Option<u32>,
     interval: Duration,
     wait: Duration,
-    maximum: Duration,
 ) -> bool {
-    matches!(fps, Some(1..=120)) && interval >= Duration::from_micros(8_333) && wait > maximum
+    matches!(fps, Some(1..=120)) && interval >= Duration::from_micros(8_333) && !wait.is_zero()
 }
 
 const MIN_TAIL: Duration = Duration::from_micros(350);
@@ -119,8 +118,9 @@ mod native {
 }
 
 pub(crate) fn wait_until(deadline: Instant, maximum: Duration) {
+    // Inside the original spin window, avoid timer setup and wake jitter.
     #[cfg(windows)]
-    let parked = deadline.saturating_duration_since(Instant::now()) <= MIN_TAIL
+    let parked = deadline.saturating_duration_since(Instant::now()) <= maximum
         || native::park(deadline, maximum);
     #[cfg(not(windows))]
     let parked = false;
@@ -143,19 +143,20 @@ mod tests {
     const MAX: Duration = Duration::from_micros(1500);
 
     #[test]
-    fn only_long_capped_waits_are_eligible() {
+    fn positive_capped_waits_keep_the_tick_deadline() {
         let interval = Duration::from_micros(16_667);
         for fps in [None, Some(0), Some(240)] {
-            assert!(!use_timer(fps, interval, interval, MAX));
+            assert!(!use_deadline(fps, interval, interval));
         }
         for fps in [20, 30, 40, 60, 120] {
             let frame = Duration::from_micros(1_000_000 / fps);
             let cap = Some(fps as u32);
-            assert!(use_timer(cap, frame, frame, MAX));
-            for short in [Duration::ZERO, Duration::from_millis(1), MAX] {
-                assert!(!use_timer(cap, frame, short, MAX));
+            assert!(use_deadline(cap, frame, frame));
+            assert!(!use_deadline(cap, frame, Duration::ZERO));
+            for short in [Duration::from_nanos(1), Duration::from_millis(1), MAX] {
+                assert!(use_deadline(cap, frame, short));
             }
-            assert!(!use_timer(cap, Duration::from_micros(4167), frame, MAX));
+            assert!(!use_deadline(cap, Duration::from_micros(4167), frame));
         }
     }
 

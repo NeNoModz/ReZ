@@ -235,7 +235,7 @@ fn next_tick(kind: u32, limit: Duration) -> (u64, Duration, bool, Option<Instant
     // The timer depends only on the cap, not the renderer variant.
     let poll = limit < interval;
     let deadline = if !poll
-        && crate::genesis::pacing::use_timer(configured_fps, interval, wait, SPIN_MARGIN)
+        && crate::genesis::pacing::use_deadline(configured_fps, interval, wait)
     {
         sampled.checked_add(wait)
     } else {
