@@ -39,7 +39,7 @@
     "crates/rez-gpu/src/dlss/nr/runtime.rs": "25e00f3a82140eb3eabf75a06b174beb2ad337fd4c9b90c53e5a3d0a7b71d8b9",
     "crates/rez-gpu/src/dlss/nr/shader.hlsl": "bcf5213b723cba2fa058c8d54244e0d64d9a714670ee7c08a545bd8de897b812",
     "crates/rez-gpu/src/dlss/nr/timing.rs": "59f4e1662936dffae70d6b4e43d75c1d17dc99f6a27bad0e0d44752b03ce9ef2",
-    "crates/rez-gpu/src/dlssfg.rs": "88da12a36e0a2412a37998a037a21b62f1fe5a4ab2d1ed1ef2ccb663e4e6dfbd",
+    "crates/rez-gpu/src/dlssfg.rs": "ff4aa5ffef1afa4891feebcfcc137dff6a50ff1534fc5be70e2022abe3a934f4",
     "crates/rez-gpu/src/draw.rs": "ffeba32c27083a994d00782fcc7b23c9e52ba4b5f24cfd73e069794d92cd3869",
     "crates/rez-gpu/src/draw/water.rs": "5e74f725e914a7d101e221f7438d6531a2e4af5d43e65583ea28284f90f7aee7",
     "crates/rez-gpu/src/drivercache.rs": "3446c721dda3705fd0fa0d4d435bda6da062c6c0da8e7d9586632dda5e817405",
@@ -582,7 +582,6 @@
     "crates/rez-gpu/src/draw_upload_index.rs": "d246422f7baf537a2df04c32e120da932ccf7de8420e1d1468b983fdb517109c"
   },
   "reviewed_changes": {
-    "crates/rez-gpu/src/dlssfg.rs": "Compare plane descriptors without temporary vectors on cache hits before draining AMD presents. Keep the drain before reuse or replacement.",
     "crates/rez-shader/src/lib.rs": "Genesis II. Fingerprint the loop-tail source when caching shader translations.",
     "crates/rez-shader/src/emit/shader/nonuniform.rs": "Genesis II. Apply the upstream per-lane descriptor workaround to decals and indirect lighting on RDNA 2.",
     "crates/rez-shader/src/emit/bitcode/tails.rs": "Genesis II. Adapt GPL-3.0 VODKA RDNA loop-tail pass and exclude ray-query operations.",

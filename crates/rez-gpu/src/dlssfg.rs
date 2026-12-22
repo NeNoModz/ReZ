@@ -1457,20 +1457,16 @@ impl Presenting {
         }
     }
 
-    /// Only inspect immutable descriptors here. The previous AMD present
-    /// can still be reading our copies, so defer replacement until it drains.
-    fn cached_pictures(&self, size: [u32; 2], format: DXGI_FORMAT, count: usize, over: &[Over]) -> Option<Arc<Pictures>> {
-        let p = self.pictures.as_ref()?;
-        (p.made_for == (size[0], size[1], format.0)
-            && p.generated.len() == count
-            && p.over_for.len() == over.len()
-            && p.over_for.iter().copied().eq(over.iter().map(|plane| describe(&plane.0.texture).1)))
-            .then(|| p.clone())
-    }
-
-    fn make_pictures(&mut self, size: [u32; 2], format: DXGI_FORMAT, count: usize, over: &[Over]) -> Option<Arc<Pictures>> {
+    /// Our pictures for a frame of this size and format, with `count`
+    /// generated ones, and our copies for the planes `over` it.
+    fn pictures_for(&mut self, size: [u32; 2], format: DXGI_FORMAT, count: usize, over: &[Over]) -> Option<Arc<Pictures>> {
         let key = (size[0], size[1], format.0);
         let (over_descs, over_for): (Vec<_>, Vec<_>) = over.iter().map(|plane| describe(&plane.0.texture)).unzip();
+        if let Some(p) =
+            self.pictures.as_ref().filter(|p| p.made_for == key && p.generated.len() == count && p.over_for == over_for)
+        {
+            return Some(p.clone());
+        }
         let desc = D3D12_RESOURCE_DESC {
             Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
             Width: u64::from(size[0]),
@@ -1786,16 +1782,15 @@ pub(crate) fn present(
     if p.refused == Some(wanted) {
         return aside(p, failed);
     }
-    // AMD's swap chain has its own pictures for the generated frames.
-    let count = if amd_path { 0 } else { each as usize };
-    let cached = p.cached_pictures(size, format, count, over);
     // Before our copies of the title's planes are written again, AMD's
     // presents that still draw the last ones have been made.
     if amd_path && let Err(result) = crate::fsrfg::finish_interface() {
         give_up(generator, format_args!("AMD's swap chain's presents could not be waited for (FidelityFX {result})"));
         return aside(p, failed);
     }
-    let Some(pictures) = cached.or_else(|| p.make_pictures(size, format, count, over)) else {
+    // AMD's swap chain has its own pictures for the generated frames.
+    let count = if amd_path { 0 } else { each as usize };
+    let Some(pictures) = p.pictures_for(size, format, count, over) else {
         give_up(generator, format_args!("no textures for the generated frames"));
         return aside(p, failed);
     };
@@ -2239,9 +2234,7 @@ fn streamline_frame(
     // has the window's size, drawn stretched where not). With it DLSS-G
     // leaves the interface and the panel out of what it moves.
     let hudless: Option<ID3D12Resource> = if size == window {
-        p.cached_pictures(size, format, 0, &[])
-            .or_else(|| p.make_pictures(size, format, 0, &[]))
-            .map(|pictures| pictures.kept.clone())
+        p.pictures_for(size, format, 0, &[]).map(|pictures| pictures.kept.clone())
     } else {
         sl_stretched(p, window, format)
     };
