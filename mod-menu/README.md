@@ -45,7 +45,9 @@ Based on [Bogdy Menu](https://github.com/ByBogdy/bogdy-menu), revision
 it is based on Kerosene by ACDevkit (MIT). REZ supplies the patch, theme, navigation and packaging.
 Upstream licences and notices are included in the resulting ZIP; no game files are redistributed.
 
-For the existing launcher, extract `REZ-Menu-Launcher-Install.zip` beside the selected version's `rez-engine.exe`, leave the inner ZIP compressed, then choose Mods > Install / update > ReZ Menu. The inner archive keeps its BogdyMenu-*-victory.zip name plus matching SHA-256 so older portable launchers recognize the update. REZ does not show the obsolete advice to remove SDL3.dll; that file is part of the renderer runtime.
+For older launchers, install the replacement `ReZ-Launcher.exe` from the [rez.4 launcher repair package](https://github.com/NeNoModz/ReZ/actions/runs/50960329656/artifacts/17507086221) in the launcher folder next to `versions`. Older launchers skip updates between REZ revisions of 1.0.0. The repair includes the matching menu archive.
+
+With the repaired launcher, extract `REZ-Menu-Launcher-Install.zip` beside the selected version's `rez-engine.exe`, leave the inner ZIP compressed, then choose Mods > Install / update > ReZ Menu. The inner archive keeps its BogdyMenu-*-victory.zip name plus matching SHA-256 so older portable launchers recognize the update. REZ does not show the obsolete advice to remove SDL3.dll; that file is part of the renderer runtime.
 
 
 ## Spotify Car Radio (rez.3)
