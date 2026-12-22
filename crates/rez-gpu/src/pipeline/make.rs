@@ -3637,6 +3637,12 @@ fn workers() -> bool {
                             WORKERS.fetch_sub(1, Ordering::Relaxed);
                             return;
                         };
+                        // Recheck after the dequeue wait. A live draw may
+                        // already be blocked on this pipeline.
+                        sync_worker_priority(
+                            bulk_building() || p.first_request_frame().is_some(),
+                            &mut current_bulk,
+                        );
                         worker_makes(&p, asked, |p| p.make(prebind_on_worker));
                     }
                 });

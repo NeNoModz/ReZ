@@ -1371,7 +1371,7 @@ static QUEUE: Mutex<Option<Queue>> = Mutex::new(None);
 const SPARES: usize = 2;
 /// How long a cut short of room waits for another thread's arena before it
 /// makes one itself (a creation that never ends must not stop the uploads).
-const ARENA_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+const ARENA_WAIT: std::time::Duration = std::time::Duration::from_millis(4);
 
 /// What a cut short of arena room does ([`upload_then`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1459,43 +1459,44 @@ fn upload_then<R>(len: u64, may: impl Fn(&Queue) -> bool, then: impl FnOnce(&mut
             }
             Err(want @ Want::Own(_)) => break want,
             Err(want) if !shared => break want,
-            Err(Want::Arena) => match short(
-                q.spares.len(),
-                q.making,
-                waiting.get_or_insert_with(std::time::Instant::now).elapsed() >= ARENA_WAIT,
-            ) {
-                Short::Spare => {
-                    let spare = q.spares.pop().expect("a spare arena");
-                    gone.extend(q.arena.replace(spare));
-                }
-                Short::Wait => {
-                    g = ARENA_MADE
-                        .wait_timeout(g, std::time::Duration::from_millis(100))
-                        .unwrap_or_else(|e| e.into_inner())
-                        .0;
-                }
-                Short::Make => {
-                    // Waited out another's making: this one is made beside
-                    // it, and `making` stays the other's.
-                    let mine = !q.making;
-                    q.making = true;
-                    drop(g);
-                    let made = make_upload(Want::Arena);
-                    g = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
-                    let q = g.get_or_insert_with(Queue::default);
-                    if mine {
-                        q.making = false;
+            Err(Want::Arena) => {
+                let remaining = ARENA_WAIT.saturating_sub(
+                    waiting.get_or_insert_with(std::time::Instant::now).elapsed(),
+                );
+                match short(q.spares.len(), q.making, remaining.is_zero()) {
+                    Short::Spare => {
+                        let spare = q.spares.pop().expect("a spare arena");
+                        gone.extend(q.arena.replace(spare));
                     }
-                    let Some(Made::Arena(arena)) = made else {
-                        ARENA_MADE.notify_all();
+                    Short::Wait => {
+                        g = ARENA_MADE
+                            .wait_timeout(g, remaining)
+                            .unwrap_or_else(|e| e.into_inner())
+                            .0;
+                    }
+                    Short::Make => {
+                        // Waited out another's making: this one is made beside
+                        // it, and `making` stays the other's.
+                        let mine = !q.making;
+                        q.making = true;
                         drop(g);
-                        drop(gone);
-                        return None;
-                    };
-                    gone.extend(q.keep_spare(arena));
-                    ARENA_MADE.notify_all();
+                        let made = make_upload(Want::Arena);
+                        g = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+                        let q = g.get_or_insert_with(Queue::default);
+                        if mine {
+                            q.making = false;
+                        }
+                        let Some(Made::Arena(arena)) = made else {
+                            ARENA_MADE.notify_all();
+                            drop(g);
+                            drop(gone);
+                            return None;
+                        };
+                        gone.extend(q.keep_spare(arena));
+                        ARENA_MADE.notify_all();
+                    }
                 }
-            },
+            }
         }
     };
     drop(g);
@@ -1524,6 +1525,13 @@ fn make_ahead() {
         let (send, receive) = std::sync::mpsc::sync_channel::<()>(1);
         let work = move || {
             crate::host::frame_thread();
+            // Speculative refills yield CPU time to the title. The caller
+            // can still allocate synchronously if a refill misses its budget.
+            use windows::Win32::System::Threading::{
+                GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+            };
+            // SAFETY: a plain priority change on this worker.
+            unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
             for () in receive {
                 let made = make_upload(Want::Arena);
                 let mut g = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
