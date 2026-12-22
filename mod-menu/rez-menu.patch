@@ -1906,7 +1906,7 @@ index 0651fd9..891d568 100644
  }
 
 diff --git a/src/ui.cpp b/src/ui.cpp
-index 57b15ee..af65f4a 100644
+index 57b15ee..b35fd6c 100644
 --- a/src/ui.cpp
 +++ b/src/ui.cpp
 @@ -8,6 +8,8 @@
@@ -2042,7 +2042,17 @@ index 57b15ee..af65f4a 100644
                "an \"overlay: ready\" line); with it, the overlay: lines above say why the menu is hidden.",
                (void*)fg, cls, wr.right - wr.left, wr.bottom - wr.top, fills ? ", fills the screen" : "",
                (unsigned long)GetWindowLongW(fg, GWL_STYLE), f.hwnd ? "exists" : "not created", (void*)owner,
-@@ -1977,9 +1991,9 @@ void navigate() {
+@@ -1683,7 +1697,9 @@ float utf8Units(const std::string& s) {  // 2 for a wide (CJK) character, else 1
+ // 2% over the font's advances: the ink of a last letter and ClearType can reach a little past its advance.
+ float estW(const std::string& s, float size) { return emWidth(s) * 1.02f * size * (g_winH / g_winW); }
+ std::string fit(const std::string& s, float maxW, float size) {
++    if (size <= 0.f || maxW <= 0.f) return {};
+     if (estW(s, size) <= maxW) return s;
++    if (estW("...", size) > maxW) return {};
+     const float perEm = 1.02f * size * (g_winH / g_winW);
+     const float room = std::max(0.f, maxW - estW("...", size));
+     float used = 0.f;
+@@ -1977,9 +1993,9 @@ void navigate() {
              // One of the two: an adjustment may refresh the page, and `it` is gone after that.
              if (g_btn[B_LEFT].fired) adjust(it, -1);
              else if (g_btn[B_RIGHT].fired) adjust(it, +1);
@@ -2054,7 +2064,86 @@ index 57b15ee..af65f4a 100644
              if (g_btn[B_LEFT].fired) { f.sel = std::max(0, f.sel - page); g_snap = true; }
              if (!it.onRight && g_btn[B_RIGHT].fired) { f.sel = std::min(n - 1, f.sel + page); g_snap = true; }
              clampScroll(f, n);
-@@ -2200,7 +2214,13 @@ std::string breadcrumb(float maxW) {
+@@ -2112,42 +2128,49 @@ void badge(const char* txt, float right, float cy, uint32_t col, uint32_t textCo
+ }
+
+ // Draws the right side of a row; returns where the label must end.
+-float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
++float drawValue(const Item& it, float right, float rowY, float cy, float budget, bool sel) {
+     const uint32_t acc = accent();
+     float end = right;
+     if (it.badge == Badge::NA) {
+-        const std::string na = i18n::tr("N/A");
++        const std::string na = fit(i18n::tr("N/A"), budget - PX(10), th::TextSmall);
++        if (na.empty()) return right;
+         badge(na.c_str(), right, cy, th::NA);
+         return right - std::max(PX(52), estW(na, th::TextSmall) + PX(18));  // a longer translation (N/D, Н/Д...)
+     }
+     switch (it.type) {
+     case Type::Toggle: {
+         bool on = *it.b;
+-        float tw = PX(30), tht = PY(14), tx = right - tw, ty = cy - tht * 0.5f;
++        const float tw = std::min(PX(30), budget);
++        if (tw < PX(12)) break;
++        const float tht = std::min(PY(14), th::RowH * 0.70f), tx = right - tw, ty = cy - tht * 0.5f;
+         rect(tx, ty, tw, tht, on ? WithA(th::On, 0x48) : th::TrackOff);
+         rect(tx, ty, tw, PY(1), on ? WithA(th::On, 0x90) : 0xFFFFFF18);
+-        float kw = PX(12), kh = PY(10);
++        const float kw = std::min(PX(12), tw * 0.42f), kh = tht * 0.72f;
+         rect(on ? tx + tw - kw - PX(2) : tx + PX(2), cy - kh * 0.5f, kw, kh, on ? th::On : th::Off);
+-        const std::string state = i18n::tr(on ? "ON" : "OFF");
++        const std::string state = fit(i18n::tr(on ? "ON" : "OFF"), budget - tw - PX(8), th::TextSmall);
+         text(state, tx - PX(8), cy, th::TextSmall, on ? th::On : th::Off, 2);
+         end = tx - PX(8) - estW(state, th::TextSmall) - PX(8);
+         break;
+     }
+     case Type::Int:
+     case Type::Float: {
+-        float bw = th::SliderBoxW, bx = right - bw, t = fraction(it);
++        const float bw = std::min(th::SliderBoxW, budget), bx = right - bw, t = rezstyle::unit(fraction(it));
++        if (bw < PX(22)) break;
+         uint32_t chev = sel ? acc : th::TextMuted;
+         text("<", bx, cy, th::TextRow, t <= 0.0001f ? WithA(chev, 0x40) : chev, 0);
+         text(">", right, cy, th::TextRow, t >= 0.9999f ? WithA(chev, 0x40) : chev, 2);
+-        text(valueText(it), bx + bw * 0.5f, cy, th::TextRow, sel ? th::TextSel : th::Text, 1);
++        text(fit(valueText(it), bw - PX(26), th::TextRow), bx + bw * 0.5f, cy, th::TextRow, sel ? th::TextSel : th::Text, 1);
+         float barX = bx + PX(14), barW = bw - PX(28), barY = rowY + th::RowH - PY(5);
+-        rect(barX, barY, barW, PY(2), th::Track);
+-        rect(barX, barY, std::max(PX(2), barW * t), PY(2), sel ? acc : WithA(acc, 0x70));
++        if (barW > 0.f) {
++            rect(barX, barY, barW, PY(2), th::Track);
++            if (t > 0.f) rect(barX, barY, barW * t, PY(2), sel ? acc : WithA(acc, 0x70));
++        }
+         end = bx - PX(8);
+         break;
+     }
+     case Type::List: {
+-        float bw = th::ListBoxW, bx = right - bw;
++        const float bw = std::min(th::ListBoxW, budget), bx = right - bw;
++        if (bw < PX(22)) break;
+         uint32_t chev = sel ? acc : th::TextMuted;
+         text("<", bx, cy, th::TextRow, chev, 0);
+         text(">", right, cy, th::TextRow, chev, 2);
+@@ -2158,7 +2181,7 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
+     case Type::Link: {
+         text(">", right, cy, th::TextRow, sel ? acc : th::TextMuted, 2);
+         end = right - PX(18);
+-        std::string v = it.value ? it.value() : std::string();
++        const std::string v = it.value ? fit(it.value(), budget - PX(22), th::TextSmall) : std::string();
+         if (!v.empty()) {
+             text(v, end, cy, th::TextSmall, th::TextMuted, 2);
+             end -= estW(v, th::TextSmall) + PX(8);
+@@ -2169,7 +2192,8 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
+     case Type::Info: {
+         std::string v = it.value ? it.value() : std::string();
+         if (!v.empty()) {
+-            v = fit(v, th::ListBoxW + PX(20), th::TextSmall);
++            v = fit(v, std::min(budget, th::ListBoxW + PX(20)), th::TextSmall);
++            if (v.empty()) break;
+             text(v, right, cy, th::TextSmall, it.type == Type::Info ? th::TextDim : th::TextMuted, 2);
+             end = right - estW(v, th::TextSmall) - PX(8);
+         }
+@@ -2200,7 +2224,13 @@ std::string breadcrumb(float maxW) {
  }
 
  void footerCell(const char* t, float x, float w, float cy, bool active) {
@@ -2069,7 +2158,7 @@ index 57b15ee..af65f4a 100644
  }
 
  // ---- Christmas (Limited) -------------------------------------------------------------------
-@@ -2402,13 +2422,16 @@ void drawMenu() {
+@@ -2402,13 +2432,16 @@ void drawMenu() {
      watchTheme();
      const uint32_t acc = accent(), acc2 = accent2();
      const uint32_t selc = th::Sel ? th::Sel : acc;
@@ -2090,7 +2179,7 @@ index 57b15ee..af65f4a 100644
 
      // 1. Banner
      const float menuTop = y;
-@@ -2438,31 +2461,32 @@ void drawMenu() {
+@@ -2438,31 +2471,32 @@ void drawMenu() {
          for (int i = 0; i < 3; ++i)
              rect(x, y + th::BannerH - PY(7.f + i * 6.f), w, PY(1), WithA(acc2, uint32_t(0x34 - i * 0x10)));
      hgrad(x, y, w, PY(2), acc, acc2);
@@ -2146,7 +2235,7 @@ index 57b15ee..af65f4a 100644
      }
      if (holiday) xmas::lights(x, y, w, th::BannerH, xt);
      if (fancySnow) xmas::snowfall(x, y, w, th::BannerH, xt, true);
-@@ -2485,78 +2509,94 @@ void drawMenu() {
+@@ -2485,78 +2519,95 @@ void drawMenu() {
      } else {
          rect(x, y + PY(8), PX(3), th::TitleH - PY(16), acc2);
      }
@@ -2226,13 +2315,13 @@ index 57b15ee..af65f4a 100644
 +        for (int i = 0; i < vis; ++i) {
 +            if (((f.top + i) & 1) && g_look.stripes)
 +                rect(rowX, y + float(i) * th::RowH + rowInset, rowW, rowH, th::RowStripe);
-+        }
+         }
+-        const float right = x + w - th::PadX - (scroll ? PX(8) : 0.f);
 +        if (g_look.selection >= 0) drawImage(g_look.selection, rowX, hy, rowW, rowH, g_alpha * g_look.selectionAlpha);
 +        else {
 +            rect(rowX, hy, rowW, rowH, WithA(selc, 0x29));
 +            rect(rowX, hy + rowH - PY(1), rowW, PY(1), WithA(acc2, 0x66));
-         }
--        const float right = x + w - th::PadX - (scroll ? PX(8) : 0.f);
++        }
 +        if (g_look.selBar) rect(rowX, hy, PX(3), rowH, selc);
 +        const float right = rowX + rowW - pad * 0.55f;
 +        const float baseAlpha = g_alpha;
@@ -2249,7 +2338,8 @@ index 57b15ee..af65f4a 100644
 +            const bool sel = idx == f.sel;
 +            const float rowY = y + float(i) * th::RowH, cy = rowY + th::RowH * 0.5f;
 +            const float lx = rowX + std::max(pad * 0.55f, PX(7));
-+            const float end = drawValue(it, right, rowY, cy, sel);
++            const float valueBudget = std::max(0.f, right - lx) * (it.badge == Badge::Exp ? 0.43f : 0.56f);
++            const float end = drawValue(it, right, rowY, cy, valueBudget, sel);
              uint32_t col = it.badge == Badge::NA ? th::TextMuted : sel ? th::TextSel : th::Text;
              if (it.type == Type::Info && !sel) col = th::TextDim;
 -            // NEW tags: a pill after the name (the row, or the new page it opens), else a dot (something new further in).
@@ -2289,7 +2379,7 @@ index 57b15ee..af65f4a 100644
              rect(tx, ty, PX(3), tH, th::Track);
              rect(tx, thumbY, PX(3), thumbH, acc);
              if (f.top > 0) hgrad(x, y, w, PY(2), WithA(acc2, 0), acc2);
-@@ -2573,35 +2613,42 @@ void drawMenu() {
+@@ -2573,35 +2624,42 @@ void drawMenu() {
          desc += settings.experimental ? "  [" + i18n::tr("EXP: built on natives not yet checked in game") + "]"
                                         : "  [" + i18n::tr("EXP: locked, see Settings") + "]";
      if (jobs::busy()) desc = i18n::tr("Working: ") + i18n::tr(jobs::current()) + "...   " + desc;
@@ -2341,7 +2431,7 @@ index 57b15ee..af65f4a 100644
      y += descH;
 
      // 6. Footer
-@@ -2610,7 +2657,7 @@ void drawMenu() {
+@@ -2610,7 +2668,7 @@ void drawMenu() {
          const bool pickLink = g_pick && cur && cur->type == Type::Link;  // Key Bindings: Right binds the page
          const bool alternate = cur && (bool(cur->onRight) || pickLink);
          const std::string rightHint = pickLink ? std::string("Bind This Page") : cur ? cur->rightHint : std::string();
@@ -2350,7 +2440,7 @@ index 57b15ee..af65f4a 100644
          float fh = th::FooterRowH;
          rect(x, y, w, fh * 2.f + PY(4), th::FooterBg);
          if (g_look.footer >= 0) drawImage(g_look.footer, x, y, w, fh * 2.f + PY(4), g_alpha);
-@@ -2653,7 +2700,7 @@ void drawMenu() {
+@@ -2653,7 +2711,7 @@ void drawMenu() {
      s_lastH = y - menuTop;
      if (th::BorderPx > 0.f && (th::Border & 0xFF)) {  // frame around the whole menu
          const float bx = PX(th::BorderPx), by = PY(th::BorderPx), h = y - menuTop;
@@ -2359,7 +2449,7 @@ index 57b15ee..af65f4a 100644
          rect(x - bx, menuTop - by, w + bx * 2.f, by, bc);
          rect(x - bx, y, w + bx * 2.f, by, bc);
          rect(x - bx, menuTop, bx, h, bc);
-@@ -2662,14 +2709,16 @@ void drawMenu() {
+@@ -2662,14 +2720,16 @@ void drawMenu() {
 
      // 7. Text entry box over the list
      if (g_text.active) {
@@ -2381,7 +2471,7 @@ index 57b15ee..af65f4a 100644
      }
      g_alpha = 1.f;
  }
-@@ -2728,6 +2777,7 @@ void tick(double now, float dt) {
+@@ -2728,6 +2788,7 @@ void tick(double now, float dt) {
          if (g_open) close();
          g_blockLinger = false;
          g_text.active = false;
@@ -2389,7 +2479,7 @@ index 57b15ee..af65f4a 100644
          g_fade = 0.f;
          bogdy::holdInput(false);
          return;
-@@ -2757,16 +2807,35 @@ void tick(double now, float dt) {
+@@ -2757,16 +2818,35 @@ void tick(double now, float dt) {
      // VIctory-AMD reads pads on its own paths too: ask it to hold the menu's buttons.
      bogdy::holdInput(g_open || g_text.active || (g_blockLinger && anyMenuKeyHeld()));
 
