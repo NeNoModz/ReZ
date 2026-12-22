@@ -1,0 +1,25 @@
+REZ menu update launcher fix
+
+The older launcher compared only 1.0.0 and silently skipped 1.0.0-rez.3.
+This launcher recognises REZ patch revisions and keeps the installed update
+in its cache, so Play does not copy the older menu back over the update.
+This repair also retains CPU Complete's Experimental page and memory controls,
+and detects real engines in the versions folder beside the portable launcher.
+
+1. Close the game and ALL copies of the REZ launcher.
+2. Extract this ZIP into your LAUNCHER folder, beside the existing
+   ReZ-Launcher.exe and versions folder. Replace ReZ-Launcher.exe.
+   Do not put the launcher in the version's mods folder.
+   Keep your existing REZ-PORTABLE.txt if present. A real engine under the
+   sibling versions folder is also detected when that marker is absent.
+3. Keep the previously downloaded menu package and its matching .sha256
+   in versions/<your-active-version>/mods. Keep that inner ZIP compressed.
+4. Open the replaced ReZ-Launcher.exe. Mods > Install / update, then select
+   ReZ Menu and press Play.
+5. F2 should show 1.0.0-rez.3, Made by REZ and Spotify Car Radio.
+
+This package replaces the launcher only. It does not include the Iron Man mod,
+engine, game data or shaders. Existing launcher settings and menu settings
+are kept. The menu ZIP and radio plugin are in the earlier radio/menu update.
+
+Source: https://github.com/NeNoModz/ReZ/tree/fix/rez-menu-patch-install

@@ -423,7 +423,7 @@ fn valid_tag(tag: &str) -> bool {
 #[serde(default)]
 pub struct Config {
     game_dir: String,
-    /// CPU-Complete launcher choices, kept distinct from these audit modes.
+    /// Explicit default-off CPU experiments selected by the player.
     experimental: BTreeMap<String, bool>,
     /// Linux: the Proton folder to use (one with `proton` in it); empty: PROTONPATH, else the newest GE-Proton or Proton Experimental.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -1286,8 +1286,8 @@ fn get_state() -> State {
 #[tauri::command]
 fn save_config(config: Config) -> Result<State, String> {
     let mut c = config;
-    c.f10.remove("language");
     c.experimental.retain(|key, _| EXPERIMENTAL_SWITCHES.contains(&key.as_str()));
+    c.f10.remove("language");
     if !c.selected.is_empty() && !valid_tag(&c.selected) {
         return Err("invalid version".into());
     }
@@ -1843,7 +1843,7 @@ fn memory_advice() -> memory::Advice {
     let config = read_config();
     let adapters = gpu_adapters();
     let vendor = effective_vendor(&config.gpu_vendor, nvidia::detected_vendor(adapters));
-    let script = start_script(&config.selected).map(|(_, s)| s).unwrap_or_default();
+    let script = shown_tag(&config).and_then(|tag| start_script(&tag).ok()).map(|(_, s)| s).unwrap_or_default();
     memory::advice(card_vram_mb(adapters, vendor), memory::reach(&script))
 }
 
@@ -3183,6 +3183,7 @@ fn start_plan(tag: &str, prepared: Option<bool>, safe: bool) -> Result<StartPlan
     if own {
         cmd.envs(own_start_env(config.skip_intro, |k| std::env::var(k).ok()));
     }
+    // Explicit zeros override inherited environment settings for reproducible baseline play.
     cmd.envs(experimental_env(&config.experimental));
     // A console of its own, as the release's .cmd launchers have: what the start says stays readable.
     #[cfg(launcher_windows)]
