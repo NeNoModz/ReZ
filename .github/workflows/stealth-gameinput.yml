@@ -59,7 +59,6 @@ jobs:
           github-token: ${{ github.token }}
           path: verified-base
       - uses: ilammy/msvc-dev-cmd@v1
-        if: matrix.component == 'menu'
         with:
           arch: x64
       - name: Verify the GameInput filter on a fake Windows layer
@@ -85,9 +84,7 @@ jobs:
           git -C vicehook-source apply ../stealth-flight/vicehook-031-gameinput.patch ../stealth-flight/vicelua-031-block-pad.patch ../stealth-flight/vicelua-031-geometry.patch
           cmake -S vicehook-source -B vicehook-build -G "Visual Studio 17 2022" -A x64
           cmake --build vicehook-build --config Release --target ViceHook ViceLua --parallel 4
-          $dumpbin = Get-ChildItem "${env:ProgramFiles}\Microsoft Visual Studio2\*\VC\Tools\MSVC\*in\Hostx64d\dumpbin.exe" | Sort-Object FullName | Select-Object -Last 1
-          if (!$dumpbin) { throw 'dumpbin.exe unavailable' }
-          $exports = & $dumpbin.FullName /exports vicehook-build/Release/ViceHook.dll | Out-String
+          $exports = dumpbin /exports vicehook-build/Release/ViceHook.dll | Out-String
           if ($exports -notmatch '\bgetGamePadHoldMask\b') { throw 'Missing GameInput bridge export' }
       - name: Package the built component
         shell: pwsh
