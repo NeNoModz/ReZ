@@ -1,0 +1,62 @@
+--- a/menu/vh.lua
++++ b/menu/vh.lua
+@@ -2,6 +2,59 @@
+ -- pad) and vh.settings (a settings page from one table). ViceMenu runs this file for each mod. The Lua template's
+ -- stand-in game runs a copy (tools/vh.lua), so a mod's tests see the same. docs/lua-api.md, "Widgets" and "Settings".
+ return function(vh)
++  -- Shape-test and projection ABI from ViceHook src/raycast.cpp (MIT).
++  -- Lua buffers in 0.31 are aligned to 16 bytes.
++  local function vectorIsFinite(v)
++    if type(v) ~= "table" then return false end
++    for _, k in ipairs({"x", "y", "z"}) do
++      if type(v[k]) ~= "number" or not (math.abs(v[k]) < math.huge) then return false end
++    end
++    return true
++  end
++
++  local hitFlag, rayPoint, rayNormal, rayEntity, screenX, screenY
++  vh.raycast = function(from, to, opts)
++    if not vectorIsFinite(from) or not vectorIsFinite(to) then
++      return nil, "ray endpoints must be finite vectors"
++    end
++    if opts ~= nil and type(opts) ~= "table" then return nil, "ray options must be a table" end
++    opts = opts or {}
++    local ok, result, why = pcall(function()
++      if not hitFlag then
++        hitFlag, rayPoint, rayNormal, rayEntity = vh.buffer(16), vh.buffer(16), vh.buffer(16), vh.buffer(16)
++      end
++      local ignore = opts.ignore
++      if ignore == nil then ignore = vh.native("PLAYER::PLAYER_PED_ID") end
++      if ignore == false then ignore = nil end
++      rayEntity:set_entity(0, nil)
++      hitFlag:set_i64(0, 0)
++      local handle = vh.native("SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE",
++        from, to, opts.flags or -1, ignore, opts.options or 4)
++      if type(handle) ~= "number" or handle == 0 then return nil, "shape test did not start" end
++      if vh.native("SHAPETEST::GET_SHAPE_TEST_RESULT", handle, hitFlag, rayPoint, rayNormal, rayEntity, true) ~= 2 then
++        return nil, "shape test result unavailable"
++      end
++      if hitFlag:u32(0) == 0 then return nil end
++      local pos, normal = rayPoint:vector(0), rayNormal:vector(0)
++      if not vectorIsFinite(pos) or not vectorIsFinite(normal) then return nil, "invalid shape test result" end
++      return {pos = pos, normal = normal, entity = rayEntity:entity(0)}
++    end)
++    if not ok then return nil, tostring(result) end
++    return result, why
++  end
++
++  vh.world_to_screen = function(pos)
++    if not vectorIsFinite(pos) then return nil end
++    local ok, x, y = pcall(function()
++      if not screenX then screenX, screenY = vh.buffer(16), vh.buffer(16) end
++      local visible = vh.native(0x3374F13934AF2850, pos, screenX, screenY)
++      if visible ~= true and visible ~= 1 then return nil end
++      local sx, sy = screenX:f32(0), screenY:f32(0)
++      if sx >= 0 and sx <= 1 and sy >= 0 and sy <= 1 then return sx, sy end
++    end)
++    if ok then return x, y end
++  end
++
+   local ui = {}
+   local C = {bg = 0x101418E8, bar = 0x1E2530FF, hot = 0x3E9AFF55, accent = 0x3E9AFFFF, text = 0xF2F2F7FF,
+              dim = 0x9AA0AAFF, box = 0x303840FF}
