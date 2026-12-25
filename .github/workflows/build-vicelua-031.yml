@@ -15,10 +15,19 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@v4
+      - name: Read pinned REZ patches
+        shell: pwsh
+        env:
+          REZ_READ_TOKEN: ${{ github.token }}
+        run: |
+          $headers = @{ Authorization = "Bearer $env:REZ_READ_TOKEN"; Accept = 'application/vnd.github+json' }
+          New-Item -ItemType Directory -Path stealth-flight | Out-Null
+          foreach ($path in @('stealth-flight/vicelua-031-block-pad.patch','stealth-flight/vicelua-031-geometry.patch')) {
+            $response = Invoke-RestMethod -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/contents/${path}?ref=$env:GITHUB_SHA" -Headers $headers
+            if ($response.encoding -ne 'base64') { throw "Unexpected contents encoding for $path" }
+            [IO.File]::WriteAllBytes((Join-Path $PWD $path), [Convert]::FromBase64String($response.content))
+          }
+      - uses: actions/checkout@v5
         with:
           repository: 0x000NULL/vicehook
           ref: d6e64257c222e4eeddc9bcbf4688bb62fdeec48a
