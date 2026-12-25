@@ -14,9 +14,21 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
+      - name: Read pinned REZ build inputs
+        shell: pwsh
+        env:
+          SOURCE_TOKEN: ${{ github.token }}
+        run: |
+          $headers = @{ Authorization = "Bearer $env:SOURCE_TOKEN"; Accept = 'application/vnd.github.raw+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
+          $paths = @(
+            'scripts/BUILD_REZ_MENU.ps1', 'mod-menu/rez-menu.patch', 'mod-menu/rez-logo.png.b64',
+            'stealth-flight/rez-menu-gameinput.patch', 'stealth-flight/vicehook-031-gameinput.patch',
+            'stealth-flight/vicelua-031-block-pad.patch', 'stealth-flight/vicelua-031-geometry.patch'
+          )
+          foreach ($path in $paths) {
+            New-Item -ItemType Directory -Force (Split-Path -Parent $path) | Out-Null
+            Invoke-WebRequest -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/contents/${path}?ref=$env:GITHUB_SHA" -Headers $headers -OutFile $path
+          }
       - uses: actions/checkout@v5
         with:
           repository: 0x000NULL/vicehook
