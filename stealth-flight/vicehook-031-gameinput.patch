@@ -1,0 +1,14 @@
+diff --git a/src/input.cpp b/src/input.cpp
+index 56b54fc..5c7a081 100644
+--- a/src/input.cpp
++++ b/src/input.cpp
+@@ -1031,6 +1031,9 @@ VH_API BOOL holdGamePad(HMODULE module, const char* owner, uint32_t mask) {
+     return mask & kHoldAll ? TRUE : FALSE;
+ }
+ 
++// Lets a layer's GameInput filter honor the same frame-scoped holds as SDL and XInput.
++VH_API uint32_t getGamePadHoldMask() { return padHoldNow(); }
++
+ void padHoldsFree(bool on) { g_padHoldsOff = on; }
+ 
+ std::string padHoldsText() {

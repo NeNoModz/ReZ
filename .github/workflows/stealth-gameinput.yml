@@ -1,0 +1,75 @@
+name: Build Stealth Carrier GameInput support
+on:
+  push:
+    branches: [codex/stealth-gameinput]
+    paths:
+      - .github/workflows/stealth-gameinput.yml
+      - stealth-flight/**
+      - scripts/BUILD_REZ_MENU.ps1
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows-build:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: 0x000NULL/vicehook
+          ref: d6e64257c222e4eeddc9bcbf4688bb62fdeec48a
+          path: vicehook-source
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: ByBogdy/bogdy-menu
+          ref: c594346865102f2a3d2129fb1e003a022dfa3e76
+          path: menu-tests
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ReZ-Menu-1.0.0-rez.1
+          run-id: 50235856774
+          github-token: ${{ github.token }}
+          path: verified-base
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Verify the GameInput filter on a fake Windows layer
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          git -C menu-tests apply ../stealth-flight/rez-menu-gameinput.patch
+          cmd /d /c 'menu-tests\tests\pads\run-pads-test.cmd < nul'
+      - name: Build REZ Menu with GameInput support
+        shell: pwsh
+        env:
+          SOURCE_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          ./scripts/BUILD_REZ_MENU.ps1 -BaseMenuZip verified-base/ReZ-Menu-1.0.0-rez.1.zip -GameInputPatch (Resolve-Path stealth-flight/rez-menu-gameinput.patch)
+      - name: Build ViceHook and ViceLua 0.31
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          git -C vicehook-source apply ../stealth-flight/vicehook-031-gameinput.patch ../stealth-flight/vicelua-031-block-pad.patch ../stealth-flight/vicelua-031-geometry.patch
+          cmake -S vicehook-source -B vicehook-build -G "Visual Studio 17 2022" -A x64
+          cmake --build vicehook-build --config Release --target ViceHook ViceLua --parallel 4
+          $exports = dumpbin /exports vicehook-build/Release/ViceHook.dll | Out-String
+          if ($exports -notmatch '\bgetGamePadHoldMask\b') { throw 'Missing GameInput bridge export' }
+      - name: Package the built components
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory output | Out-Null
+          Copy-Item build/rez-menu/ReZ-Menu-1.0.0-rez.4.zip output/
+          Copy-Item vicehook-build/Release/ViceHook.dll, vicehook-build/Release/ViceLua.asi output/
+          Copy-Item vicehook-source/LICENSE output/NOTICE-ViceHook.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Stealth-Carrier-GameInput-Windows
+          path: output/
+          if-no-files-found: error
+          retention-days: 30

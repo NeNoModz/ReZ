@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$OutDirectory = (Join-Path $PSScriptRoot '..\build\rez-menu'), [string]$BaseMenuZip)
+param([string]$OutDirectory = (Join-Path $PSScriptRoot '..\build\rez-menu'), [string]$BaseMenuZip, [string]$GameInputPatch)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
