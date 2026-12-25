@@ -46,6 +46,16 @@ git -C $source apply --check (Join-Path $root 'mod-menu\rez-menu.patch')
 if ($LASTEXITCODE) { throw 'REZ menu patch does not match pinned source' }
 git -C $source apply (Join-Path $root 'mod-menu\rez-menu.patch')
 if ($LASTEXITCODE) { throw 'REZ menu patch failed' }
+if ($GameInputPatch) {
+    git -C $source apply --include=src/pads.cpp --check $GameInputPatch
+    if ($LASTEXITCODE) { throw 'GameInput patch does not match menu source' }
+    git -C $source apply --include=src/pads.cpp $GameInputPatch
+    if ($LASTEXITCODE) { throw 'GameInput patch failed' }
+    if (!(Select-String -LiteralPath (Join-Path $source 'src/pads.cpp') -SimpleMatch 'getGamePadHoldMask' -Quiet)) {
+        throw 'GameInput patch was not included in the release source'
+    }
+}
+
 # Embed the existing REZ launcher logo; no upstream logo is served from a stale toast cache.
 $logo=[Convert]::FromBase64String((Get-Content -LiteralPath (Join-Path $root 'mod-menu/rez-logo.png.b64') -Raw).Trim())
 if(([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($logo))).Replace('-','').ToLowerInvariant() -ne '8511f4663a3564cd778f1a27351dcaba748f8da3aed58483d0b34118e1f33b2b'){throw 'REZ logo checksum mismatch'}

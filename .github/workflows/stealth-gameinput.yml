@@ -76,6 +76,10 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           ./scripts/BUILD_REZ_MENU.ps1 -BaseMenuZip verified-base/ReZ-Menu-1.0.0-rez.1.zip -GameInputPatch (Resolve-Path stealth-flight/rez-menu-gameinput.patch)
+          $menu = [IO.File]::ReadAllBytes((Resolve-Path 'build/rez-menu/source/build/BogdyMenu.asi'))
+          if (![Text.Encoding]::ASCII.GetString($menu).Contains('GameInput left-stick hold %s')) {
+            throw 'Release binary is missing the GameInput filter'
+          }
       - name: Build ViceHook and ViceLua 0.31
         if: matrix.component == 'vicehook'
         shell: pwsh
