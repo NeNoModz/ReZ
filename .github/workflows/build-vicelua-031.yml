@@ -1,0 +1,53 @@
+name: Build ViceLua 0.31 flight APIs
+
+on:
+  push:
+    branches: [codex/vicelua-031-stick-capture]
+    paths:
+      - .github/workflows/build-vicelua-031.yml
+      - stealth-flight/vicelua-031-*.patch
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: 0x000NULL/vicehook
+          ref: d6e64257c222e4eeddc9bcbf4688bb62fdeec48a
+          path: upstream
+          persist-credentials: false
+      - name: Apply the backports
+        shell: pwsh
+        run: |
+          git -C upstream apply --check ../stealth-flight/vicelua-031-block-pad.patch ../stealth-flight/vicelua-031-geometry.patch
+          if ($LASTEXITCODE) { throw 'Patch verification failed' }
+          git -C upstream apply ../stealth-flight/vicelua-031-block-pad.patch ../stealth-flight/vicelua-031-geometry.patch
+          if ($LASTEXITCODE) { throw 'Patch application failed' }
+      - name: Compile standalone ViceLua
+        shell: pwsh
+        run: |
+          cmake -S upstream -B build -G "Visual Studio 17 2022" -A x64
+          if ($LASTEXITCODE) { throw 'Configure failed' }
+          cmake --build build --config Release --target ViceLua --parallel 4
+          if ($LASTEXITCODE) { throw 'ViceLua build failed' }
+      - name: Package the replacement plugin
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path package | Out-Null
+          Copy-Item build/Release/ViceLua.asi package/
+          Copy-Item upstream/LICENSE package/NOTICE-ViceHook.txt
+          $hash = (Get-FileHash package/ViceLua.asi -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  ViceLua.asi" | Set-Content package/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ViceLua-031-Flight-APIs
+          path: package/
+          if-no-files-found: error
