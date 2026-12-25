@@ -11,7 +11,15 @@ permissions:
   actions: read
 jobs:
   windows-build:
-    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - component: menu
+            runner: windows-2025
+          - component: vicehook
+            runner: windows-2022
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
       - name: Read pinned REZ build inputs
@@ -30,33 +38,39 @@ jobs:
             Invoke-WebRequest -Uri "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/contents/${path}?ref=$env:GITHUB_SHA" -Headers $headers -OutFile $path
           }
       - uses: actions/checkout@v5
+        if: matrix.component == 'vicehook'
         with:
           repository: 0x000NULL/vicehook
           ref: d6e64257c222e4eeddc9bcbf4688bb62fdeec48a
           path: vicehook-source
           persist-credentials: false
       - uses: actions/checkout@v5
+        if: matrix.component == 'menu'
         with:
           repository: ByBogdy/bogdy-menu
           ref: c594346865102f2a3d2129fb1e003a022dfa3e76
           path: menu-tests
           persist-credentials: false
       - uses: actions/download-artifact@v4
+        if: matrix.component == 'menu'
         with:
           name: ReZ-Menu-1.0.0-rez.1
           run-id: 50235856774
           github-token: ${{ github.token }}
           path: verified-base
       - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.component == 'menu'
         with:
           arch: x64
       - name: Verify the GameInput filter on a fake Windows layer
+        if: matrix.component == 'menu'
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           git -C menu-tests apply ../stealth-flight/rez-menu-gameinput.patch
           cmd /d /c 'menu-tests\tests\pads\run-pads-test.cmd < nul'
       - name: Build REZ Menu with GameInput support
+        if: matrix.component == 'menu'
         shell: pwsh
         env:
           SOURCE_TOKEN: ${{ github.token }}
@@ -64,24 +78,30 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           ./scripts/BUILD_REZ_MENU.ps1 -BaseMenuZip verified-base/ReZ-Menu-1.0.0-rez.1.zip -GameInputPatch (Resolve-Path stealth-flight/rez-menu-gameinput.patch)
       - name: Build ViceHook and ViceLua 0.31
+        if: matrix.component == 'vicehook'
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           git -C vicehook-source apply ../stealth-flight/vicehook-031-gameinput.patch ../stealth-flight/vicelua-031-block-pad.patch ../stealth-flight/vicelua-031-geometry.patch
           cmake -S vicehook-source -B vicehook-build -G "Visual Studio 17 2022" -A x64
           cmake --build vicehook-build --config Release --target ViceHook ViceLua --parallel 4
-          $exports = dumpbin /exports vicehook-build/Release/ViceHook.dll | Out-String
+          $dumpbin = Get-ChildItem "${env:ProgramFiles}\Microsoft Visual Studio2\*\VC\Tools\MSVC\*in\Hostx64d\dumpbin.exe" | Sort-Object FullName | Select-Object -Last 1
+          if (!$dumpbin) { throw 'dumpbin.exe unavailable' }
+          $exports = & $dumpbin.FullName /exports vicehook-build/Release/ViceHook.dll | Out-String
           if ($exports -notmatch '\bgetGamePadHoldMask\b') { throw 'Missing GameInput bridge export' }
-      - name: Package the built components
+      - name: Package the built component
         shell: pwsh
         run: |
           New-Item -ItemType Directory output | Out-Null
-          Copy-Item build/rez-menu/ReZ-Menu-1.0.0-rez.4.zip output/
-          Copy-Item vicehook-build/Release/ViceHook.dll, vicehook-build/Release/ViceLua.asi output/
-          Copy-Item vicehook-source/LICENSE output/NOTICE-ViceHook.txt
+          if ('${{ matrix.component }}' -eq 'menu') {
+            Copy-Item build/rez-menu/ReZ-Menu-1.0.0-rez.4.zip output/
+          } else {
+            Copy-Item vicehook-build/Release/ViceHook.dll, vicehook-build/Release/ViceLua.asi output/
+            Copy-Item vicehook-source/LICENSE output/NOTICE-ViceHook.txt
+          }
       - uses: actions/upload-artifact@v4
         with:
-          name: Stealth-Carrier-GameInput-Windows
+          name: Stealth-Carrier-GameInput-${{ matrix.component }}
           path: output/
           if-no-files-found: error
           retention-days: 30
