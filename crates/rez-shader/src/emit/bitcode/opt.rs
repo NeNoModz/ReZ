@@ -764,12 +764,20 @@ impl Module {
             crate::emit::by_hash::current_hash(),
         );
         self.optimise_with_branches(passes, branches);
-        #[cfg(feature = "genesis-v")]
-        if crate::emit::host_is_amd()
-            && crate::emit::active_genesis_v_trial(crate::emit::PROBE_BIT)
-        {
+        if crate::emit::gi_probe_reuse(crate::emit::by_hash::current_hash()) {
             for _ in 0..3 {
-                if !self.share_probe_products() { break; }
+                if !self.share_probe_products(true) {
+                    break;
+                }
+            }
+        } else {
+            #[cfg(feature = "genesis-v")]
+            if crate::emit::host_is_amd()
+                && crate::emit::active_genesis_v_trial(crate::emit::PROBE_BIT)
+            {
+                for _ in 0..3 {
+                    if !self.share_probe_products(false) { break; }
+                }
             }
         }
     }
@@ -778,8 +786,7 @@ impl Module {
     // products across branches. Only share pure integer multiplies. Both
     // SSA operands dominate all occurrences and therefore their common
     // dominator. Append after its definitions, before the terminator.
-    #[cfg(feature = "genesis-v")]
-    fn share_probe_products(&mut self) -> bool {
+    fn share_probe_products(&mut self, preserve_definition_order: bool) -> bool {
         if self.blocks.is_empty() { return false; }
         let tree = self.dominator_tree();
         let int = self.int(32);
@@ -795,8 +802,16 @@ impl Module {
         let mut repl = vec![None; self.insts.len()];
         let mut moved = vec![false; self.insts.len()];
         let mut place = Vec::new();
-        for (_, uses) in groups {
-            if uses.len() < 3 { continue; }
+        // Independent hoists can be appended in any order. A product whose
+        // operand might move is reconsidered on the next optimization round.
+        let movable: BTreeSet<V> = if preserve_definition_order {
+            groups.values().filter(|uses| uses.len() >= 3)
+                .flat_map(|uses| uses.iter().map(|&(_, id)| V::Inst(id))).collect()
+        } else {
+            BTreeSet::new()
+        };
+        for ((a, b), uses) in groups {
+            if uses.len() < 3 || movable.contains(&a) || movable.contains(&b) { continue; }
             let (first, keep) = uses[0];
             let dest = uses.iter().fold(first, |at,&(b,_)| tree.common(at,b));
             if uses.iter().any(|&(b,_)| b == dest) { continue; }
@@ -8626,7 +8641,6 @@ mod tests {
     use super::*;
     use crate::emit::shader::Shader;
 
-    #[cfg(feature = "genesis-v")]
     #[test]
     fn screen_probe_shares_only_equal_integer_products() {
         let mut m = Module::default();
@@ -8653,8 +8667,8 @@ mod tests {
         }
         let cases = [0, 1, 7, 65535, 65536, 0x80000000, u32::MAX];
         let before = sums.iter().map(|&s| cases.map(|v| eval_integer(&m, s, v))).collect::<Vec<_>>();
-        assert!(m.share_probe_products());
-        assert!(!m.share_probe_products());
+        assert!(m.share_probe_products(true));
+        assert!(!m.share_probe_products(true));
         assert_eq!(m.blocks[entry].body.iter().filter(|&&i| matches!(m.insts[i as usize].op, Op::Bin(Bin::Mul, ..))).count(), 1);
         for (i, b) in paths.into_iter().enumerate() {
             assert_eq!(m.blocks[b].body.len(), 2);

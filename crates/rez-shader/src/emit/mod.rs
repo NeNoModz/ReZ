@@ -405,6 +405,34 @@ pub fn global_shader_cache_mask(mask: u32) -> u32 {
     mask & !(PROBE_BIT | MATRIX_BIT)
 }
 
+const GI_PROBE_ACTIVATE: u64 = 0x39f0_e9ae_b156_a61c;
+
+fn gi_probe_reuse_requested(hash: u64, mask: u32, requested: bool) -> bool {
+    requested && hash == GI_PROBE_ACTIVATE && mask & bitcode::opt::REUSE != 0
+}
+
+/// Keep this experiment to AMD's standard screen-probe activation translation.
+fn gi_probe_reuse(hash: u64) -> bool {
+    if hash != GI_PROBE_ACTIVATE || !host_is_amd() || host_is_rdna2()
+        || RX_9000.load(std::sync::atomic::Ordering::Relaxed)
+    {
+        return false;
+    }
+    static ASKED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let requested = *ASKED.get_or_init(|| std::env::var("REZ_GI_PROBE_REUSE").as_deref() == Ok("1"));
+    gi_probe_reuse_requested(hash, shader_opt(), requested)
+}
+
+#[cfg(test)]
+#[test]
+fn gi_probe_reuse_is_scoped_to_activation_and_the_reuse_pass() {
+    let reuse = bitcode::opt::REUSE;
+    assert!(gi_probe_reuse_requested(GI_PROBE_ACTIVATE, reuse, true));
+    assert!(!gi_probe_reuse_requested(GI_PROBE_ACTIVATE, reuse, false));
+    assert!(!gi_probe_reuse_requested(GI_PROBE_ACTIVATE, 0, true));
+    assert!(!gi_probe_reuse_requested(GI_PROBE_ACTIVATE ^ 1, reuse, true));
+}
+
 // Both lowering and the per-container key use the same hash and predicate.
 #[cfg(feature = "genesis-v")]
 fn genesis_v_trials(hash: u64, mask: u32) -> u32 {

@@ -772,6 +772,10 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
         f.u32(trial);
         any = true;
     }
+    if super::gi_probe_reuse(h) {
+        f.u64(13);
+        any = true;
+    }
     if any { *f.0.finalize().as_bytes() } else { NO_RULES }
 }
 
