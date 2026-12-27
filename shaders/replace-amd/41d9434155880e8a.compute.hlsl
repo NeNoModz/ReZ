@@ -8563,9 +8563,9 @@ void comp_main()
             bool _15790 = _15788 == _15778;
             if (!(_15789 ? (!_15790) : true))
             {
-                bool _15793 = _15789 && _15790;
-                uint _15795 = WaveActiveSum(uint(_15793));
-                if (firstbitlow(WaveActiveBallot(_15793).x) == countbits((WaveGetLaneIndex() >= 32u) ? 4294967295u : ((1u << (WaveGetLaneIndex() & 31u)) - 1u)))
+                // This branch contains exactly the active lanes voting for this bin.
+                uint _15795 = WaveActiveCountBits(true);
+                if (WaveIsFirstLane())
                 {
                     uint _15807 = _15788 * 4u;
                     uint tl_169_352 = table_lists.Load<uint>(((((_169 + 352u) >> 5u) << 2u) >> 2u) * 4 + 0);
@@ -8609,9 +8609,9 @@ void comp_main()
             bool _15851 = _15849 == _15777;
             if (!(_15850 ? (!_15851) : true))
             {
-                bool _15854 = _15850 && _15851;
-                uint _15856 = WaveActiveSum(uint(_15854));
-                if (firstbitlow(WaveActiveBallot(_15854).x) == countbits((WaveGetLaneIndex() >= 32u) ? 4294967295u : ((1u << (WaveGetLaneIndex() & 31u)) - 1u)))
+                // This branch contains exactly the active lanes voting for this bin.
+                uint _15856 = WaveActiveCountBits(true);
+                if (WaveIsFirstLane())
                 {
                     uint _15868 = _15849 * 4u;
                     uint tl_169_480 = table_lists.Load<uint>(((((_169 + 480u) >> 5u) << 2u) >> 2u) * 4 + 0);

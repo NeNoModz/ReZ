@@ -1466,7 +1466,7 @@ mod tests {
         let mut s = open_menu();
         // Redraw an in-memory settings row without loading live bindings.
         s.opts = crate::settings::options(&s.path, &s.file);
-        // (Page 1 is upscaling here; reflection quality is under Untested.)
+        // Page 1 is upscaling.
         s.opts.retain(|o| o.def.key == "upscaler");
         s.menu.page = 1;
         s.menu.edit = Some(0);
@@ -1687,12 +1687,13 @@ mod tests {
                 let mut guard = state();
                 let s = guard.as_mut().unwrap();
                 s.live = true;
-                s.menu.page = UNTESTED_PAGE;
-                let rows = on_page(s, UNTESTED_PAGE);
+                let page = category(rez_game::settings::SETTINGS.iter().find(|def| def.key == "reflection_quality").unwrap());
+                s.menu.page = page;
+                let rows = on_page(s, page);
                 let row = rows.iter()
                     .position(|&i| s.opts[i].def.key == "reflection_quality")
                     .unwrap();
-                s.menu.cursor[UNTESTED_PAGE] = row;
+                s.menu.cursor[page] = row;
                 act_on(s, CONFIRM);
                 for &action in actions {
                     act_on(s, action);

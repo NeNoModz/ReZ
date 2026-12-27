@@ -505,8 +505,8 @@ fn read(dir: &Path) -> Result<Replacements, String> {
         }
     }
     for folder in wanted_variants(
-        std::env::var("REZ_RT_CAND_CAP").ok().as_deref(),
-        std::env::var("REZ_SHADOW_TILE_MERGE").ok().as_deref(),
+        rez_core::switches::var("REZ_RT_CAND_CAP").as_deref(),
+        rez_core::switches::var("REZ_SHADOW_TILE_MERGE").as_deref(),
     ) {
         let (swapped, refused_here) = swap_in_variant(dir, folder, &mut files);
         refused += refused_here;
@@ -539,10 +539,10 @@ fn read(dir: &Path) -> Result<Replacements, String> {
 /// A folder the set does not have (another card's set, an older package) changes nothing.
 fn wanted_variants(cap: Option<&str>, merge: Option<&str>) -> Vec<&'static str> {
     let mut folders = Vec::new();
-    if cap.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off")) {
+    if cap.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "uncapped")) {
         folders.push("rt-uncapped");
     }
-    if merge.is_some_and(|v| v.trim() == "1") {
+    if merge.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on")) {
         folders.push("shadow-merge");
     }
     folders
@@ -1332,6 +1332,8 @@ mod tests {
         assert_eq!(super::wanted_variants(Some(" OFF "), None), ["rt-uncapped"]);
         assert_eq!(super::wanted_variants(None, Some("1")), ["shadow-merge"]);
         assert_eq!(super::wanted_variants(Some("0"), Some("1")), ["rt-uncapped", "shadow-merge"]);
+        assert_eq!(super::wanted_variants(Some("uncapped"), Some("on")), ["rt-uncapped", "shadow-merge"]);
+        assert!(super::wanted_variants(Some("capped"), Some("off")).is_empty());
     }
 
     #[test]

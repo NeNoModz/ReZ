@@ -431,7 +431,7 @@ pub fn prepare_shaders(paths: Vec<PathBuf>, mode: PrepareMode, jobs: Option<usiz
     let pipelines = mode != PrepareMode::Fast;
     let paths = crate::default_paths(paths)?;
     let cfg = rez_core::Config::load()?;
-    rez_hle::settings::prepare_screen_effects(&settings_path(&cfg, &paths));
+    rez_hle::settings::prepare_shader_settings(&settings_path(&cfg, &paths));
     let cache_dir = cfg.cache_subdir("shaders")?;
     d3d12x::use_shader_cache(cache_dir.clone());
     d3d12x::shader_replace::open().map_err(anyhow::Error::msg)?;

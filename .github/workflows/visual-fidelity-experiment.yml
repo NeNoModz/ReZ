@@ -1,0 +1,38 @@
+name: ReZ visual fidelity experiment
+on:
+  push:
+    branches: [experiment/visual-fidelity]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Test rendering and settings
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo test --locked -p rez-game -p rez-shader -p rez-gpu -p rez-hle --lib
+      - name: Build Windows experiment
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:REZ_BUILD_ID = 'rez-visual-fidelity-experiment'
+          ./scripts/BUILD_AMD.ps1 -CpuTarget x86-64-v3
+          $built = Get-ChildItem build/artifacts -Directory | Select-Object -First 1
+          if (!$built) { throw 'Missing experiment build' }
+          New-Item -ItemType Directory output | Out-Null
+          foreach ($name in 'rez-engine.exe', 'build-info.json', 'shader-replace', 'shader-replace-amd') {
+            Copy-Item -Recurse -LiteralPath (Join-Path $built.FullName $name) -Destination output
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReZ-Windows-Visual-Fidelity-Experiment
+          path: output/
+          if-no-files-found: error
+          retention-days: 30

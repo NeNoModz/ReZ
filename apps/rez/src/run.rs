@@ -46,8 +46,6 @@ pub fn run(
     }
     let images = cfg.cache_subdir("images")?;
     rez_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
-    // Our replacement shaders, before the title starts.
-    rez_hle::modules::d3d12x::shader_replace::open().map_err(anyhow::Error::msg)?;
     // DirectStorage's decoded results, beside the translations.
     rez_hle::modules::dstorage::use_cache(cfg.cache_subdir("dstorage")?);
     let image = rez_loader::load(&prepared, &images)?;
@@ -93,6 +91,10 @@ pub fn run(
     let temp = cfg.data_subdir(&format!("{:08X}/temp", title.id))?;
     rez_hle::modules::files::mount_at('T', &temp);
     rez_hle::runtime::set_title(rez_hle::runtime::Title { storage, ..title });
+    // Replacement selection is cached on first open, so read the saved
+    // shader options before loading the replacement folder.
+    rez_hle::settings::prepare_shader_settings(&rez_hle::runtime::title().settings_file());
+    rez_hle::modules::d3d12x::shader_replace::open().map_err(anyhow::Error::msg)?;
     rez_hle::console::set(match console {
         Console::SeriesX => rez_hle::console::Console::SeriesX,
         Console::SeriesS => rez_hle::console::Console::SeriesS,

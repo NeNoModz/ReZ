@@ -148,7 +148,7 @@ pub fn set_lite(on: bool) {
 pub fn refit_every() -> u64 {
     static ASKED: OnceLock<Option<u64>> = OnceLock::new();
     let asked = *ASKED.get_or_init(|| {
-        std::env::var("REZ_RT_REFIT_EVERY").ok().and_then(|v| v.trim().parse::<u64>().ok()).map(|n| n.clamp(1, 8))
+        rez_core::switches::var("REZ_RT_REFIT_EVERY").and_then(|v| v.trim().parse::<u64>().ok()).map(|n| n.clamp(1, 8))
     });
     asked.unwrap_or(if LITE.load(Ordering::Relaxed) { 2 } else { 1 })
 }

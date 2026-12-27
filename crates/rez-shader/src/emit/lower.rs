@@ -14712,19 +14712,21 @@ impl<'a> Lower<'a> {
                 .s
                 .op(c, "getDimensions", Attr::ReadOnly, dims, 72, &[h, mip]);
             let one = self.s.m.i32(1);
-            let present = match kind {
-                1 => [true, false, false, true],
-                2 | 5 | 6 => [true, true, false, true],
-                _ => [true, true, true, true],
+            // DXIL packs a 1D array's layer count into slot 1. The console
+            // keeps height at one and returns the array count in slot 2.
+            let components = match kind {
+                1 => [Some(0), None, None, Some(3)],
+                2 | 5 => [Some(0), Some(1), None, Some(3)],
+                6 => [Some(0), None, Some(1), Some(3)],
+                _ => [Some(0), Some(1), Some(2), Some(3)],
             };
             let Operand::Vector { reg, .. } = *data else {
                 return Err("an image result");
             };
             for (k, ch) in (0..4u32).filter(|ch| dmask >> ch & 1 != 0).enumerate() {
-                let x = if ch == 3 && uav || !present[ch as usize] {
-                    one
-                } else {
-                    self.s.m.extract(c, d, ch)
+                let x = match components[ch as usize] {
+                    Some(slot) if ch != 3 || !uav => self.s.m.extract(c, d, slot),
+                    _ => one,
                 };
                 self.write(inst, Reg::V(reg + k as u8), x, guard);
             }

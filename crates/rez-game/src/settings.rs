@@ -121,6 +121,9 @@ pub enum Switch {
     Vsync,
     /// Host ray tracing on the hardware or off (`rez_gpu::rt`, `REZ_RT`).
     HostRt,
+    RtRefitEvery,
+    RtCandidateLimit,
+    ShadowTileMerge,
     /// The FSR upscaler version the runtime makes (`rez_gpu::fsr`).
     FsrVersion,
     /// FSR frame generation without the HUD in its input (`rez_gpu::hudless`).
@@ -217,6 +220,9 @@ impl Switch {
             Switch::AntiLag2MaxFps => "REZ_ANTILAG2_MAX_FPS",
             Switch::Vsync => "REZ_VSYNC",
             Switch::HostRt => "REZ_RT",
+            Switch::RtRefitEvery => "REZ_RT_REFIT_EVERY",
+            Switch::RtCandidateLimit => "REZ_RT_CAND_CAP",
+            Switch::ShadowTileMerge => "REZ_SHADOW_TILE_MERGE",
             Switch::FsrVersion => "REZ_FSR_VERSION",
             Switch::FsrHudless => "REZ_FSR_HUDLESS",
             Switch::Anisotropy => "REZ_ANISOTROPY",
@@ -297,6 +303,9 @@ impl Target {
             Target::Switch(Switch::Ultrawide) => Some("auto"),
             Target::Switch(Switch::AntiLag2 | Switch::FsrHudless | Switch::AntiLag2MaxFps | Switch::Vsync) => Some("off"),
             Target::Switch(Switch::HostRt) => Some("hardware"),
+            Target::Switch(Switch::RtRefitEvery) => Some("preset"),
+            Target::Switch(Switch::RtCandidateLimit) => Some("capped"),
+            Target::Switch(Switch::ShadowTileMerge) => Some("off"),
             Target::Switch(Switch::FsrVersion) => Some("newest"),
             Target::Switch(Switch::Anisotropy) => Some("game"),
             Target::Switch(Switch::DlssPreset) => Some("K"),
@@ -578,6 +587,7 @@ impl Setting {
             | Target::NeuralRenderingScale
             | Target::Reflex
             | Target::FrameWarp => Vendor::Nvidia,
+            Target::Switch(Switch::RtCandidateLimit | Switch::ShadowTileMerge) => Vendor::Amd,
             _ => Vendor::Any,
         }
     }
@@ -1382,6 +1392,36 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("REZ_RT"),
     },
     Setting {
+        key: "rt_refit_every",
+        page: Page::RayTracing,
+        label: "Moving geometry updates",
+        about: "Frames between RT geometry updates. Use 1 for moving shadows and reflections. Preset follows the selected RT preset.",
+        target: Target::Switch(Switch::RtRefitEvery),
+        choices: &[c("preset", 0.0), c("1", 1.0), c("2", 2.0), c("4", 4.0)],
+        when: When::Start("ray tracing reads the interval once"),
+        env: Some("REZ_RT_REFIT_EVERY"),
+    },
+    Setting {
+        key: "rt_candidate_limit",
+        page: Page::RayTracing,
+        label: "Ray traversal limit (AMD)",
+        about: "Experimental. Uncapped restores the original traversal limit in supported AMD shaders and can raise GPU time.",
+        target: Target::Switch(Switch::RtCandidateLimit),
+        choices: &[c("capped", 1.0), c("uncapped", 0.0)],
+        when: When::Start("shader replacements are loaded once"),
+        env: Some("REZ_RT_CAND_CAP"),
+    },
+    Setting {
+        key: "shadow_tile_merge",
+        page: Page::RayTracing,
+        label: "Full shadow tiles (AMD)",
+        about: "Experimental. Uses both halves of an 8x8 tile to classify local ray-traced shadows.",
+        target: Target::Switch(Switch::ShadowTileMerge),
+        choices: SWITCH,
+        when: When::Start("shader replacements are loaded once"),
+        env: Some("REZ_SHADOW_TILE_MERGE"),
+    },
+    Setting {
         key: "ds_triggers",
         page: Page::Controller,
         label: "DualSense triggers",
@@ -1447,12 +1487,12 @@ pub const SETTINGS: &[Setting] = &[
     pad("pad_left", "Gamepad d-pad left", 12),
     pad("pad_right", "Gamepad d-pad right", 13),
     untested("directional_shadow_quality", "Sun shadow quality", "Quality of the sun's shadows.", 0x4a0, Kind::I32, QUALITY, When::Reset),
-    untested("global_illumination_quality", "Global illumination quality", "Quality of the global illumination.", 0x4a8, Kind::I32, QUALITY, When::Reset),
+    on_page(Page::RayTracing, "global_illumination_quality", "Global illumination quality", "Ultra requests full-resolution reflections and can raise GPU time and VRAM use.", 0x4a8, Kind::I32, QUALITY, When::Start("the title allocates lighting and reflection targets")),
     untested("lighting_quality", "Lighting quality", "Quality of the lighting.", 0x4b4, Kind::I32, QUALITY, When::Now),
     untested("local_shadow_quality", "Local shadow quality", "Quality of the shadows of local lights.", 0x4b8, Kind::I32, QUALITY, When::Reset),
-    untested("mirror_quality", "Mirror quality", "Quality of mirror reflections.", 0x4bc, Kind::I32, QUALITY, When::Reset),
+    on_page(Page::RayTracing, "mirror_quality", "Mirror quality", "Quality of mirror reflections.", 0x4bc, Kind::I32, QUALITY, When::Reset),
     untested("particle_quality", "Particle quality", "Quality of particles.", 0x4c0, Kind::I32, QUALITY, When::Now),
-    untested("reflection_quality", "Reflection quality", "Quality of reflections.", 0x4c4, Kind::I32, QUALITY, When::Start("a crash was reported after changing reflections during play")),
+    on_page(Page::RayTracing, "reflection_quality", "Reflection quality", "Quality of reflections.", 0x4c4, Kind::I32, QUALITY, When::Start("a crash was reported after changing reflections during play")),
     untested("subsurface_scatter_quality", "Subsurface scattering", "Quality of subsurface scattering (skin and the like).", 0x4c8, Kind::I32, QUALITY, When::Reset),
     untested("tessellation", "Tessellation", "Tessellation level.", 0x4d0, Kind::I32, QUALITY, When::Now),
     untested("volumetrics_quality", "Volumetrics quality", "Quality of volumetric effects (fog, light shafts).", 0x4d8, Kind::I32, QUALITY, When::Now),
@@ -1511,9 +1551,9 @@ pub const SETTINGS: &[Setting] = &[
     untested("volumetrics_lighting_quality", "Volumetric lighting quality", "Quality of the lighting of volumetric effects.", 0x5e0, Kind::I32, QUALITY, When::Reset),
     untested("volumetrics_raymarch_resolution_unclamped", "Volumetric full resolution", "Ray marching of volumetric effects at an unclamped resolution.", 0x5e8, Kind::Bool, SWITCH, When::Reset),
     untested("water_lighting_quality", "Water lighting quality", "Quality of the lighting of water.", 0x5ec, Kind::I32, QUALITY, When::Reset),
-    untested("water_reflection_res_x", "Water reflection width", "Width of the water reflection.", 0x5f0, Kind::I32, &[c("256", 256.0), c("512", 512.0), c("1024", 1024.0), c("2048", 2048.0)], When::Now),
-    untested("water_reflection_res_y", "Water reflection height", "Height of the water reflection.", 0x5f4, Kind::I32, &[c("128", 128.0), c("256", 256.0), c("512", 512.0), c("1024", 1024.0)], When::Now),
-    untested("water_reflection_ssr", "Water screen-space reflection", "Screen-space reflections on water.", 0x5f8, Kind::Bool, SWITCH, When::Now),
+    on_page(Page::RayTracing, "water_reflection_res_x", "Water reflection width", "Width of the water reflection.", 0x5f0, Kind::I32, &[c("256", 256.0), c("512", 512.0), c("1024", 1024.0), c("2048", 2048.0)], When::Start("the title can allocate reflection targets at startup")),
+    on_page(Page::RayTracing, "water_reflection_res_y", "Water reflection height", "Height of the water reflection.", 0x5f4, Kind::I32, &[c("128", 128.0), c("256", 256.0), c("512", 512.0), c("1024", 1024.0)], When::Start("the title can allocate reflection targets at startup")),
+    on_page(Page::RayTracing, "water_reflection_ssr", "Water screen-space reflection", "Screen-space reflections on water.", 0x5f8, Kind::Bool, SWITCH, When::Now),
     untested("water_simulation_quality", "Water simulation quality", "Quality of the water simulation.", 0x604, Kind::I32, QUALITY, When::Reset),
     untested("water_surface_wave_sim_quality", "Water wave simulation", "Quality of the water surface wave simulation.", 0x608, Kind::I32, QUALITY, When::Now),
     untested("water_tessellation_quality", "Water tessellation", "Tessellation of water.", 0x60c, Kind::I32, QUALITY, When::Now),
@@ -1625,7 +1665,7 @@ mod tests {
         let expected_nvidia: Vec<_> = any
             .iter()
             .copied()
-            .filter(|k| !["antilag2", "antilag2_max_fps", "fsr_version", "fsr_hudless"].contains(k))
+            .filter(|k| !["antilag2", "antilag2_max_fps", "fsr_version", "fsr_hudless", "rt_candidate_limit", "shadow_tile_merge"].contains(k))
             .collect();
         assert_eq!(nvidia, expected_nvidia);
         for k in ["reflex", "dlss_preset", "ray_reconstruction", "upscaler_sharpener", "neural_rendering", "neural_rendering_scale"] {
@@ -1635,7 +1675,7 @@ mod tests {
         for k in ["ray_tracing", "host_ray_tracing", "rt_directional_shadows", "frame_rate", "vsync"] {
             assert!(amd.contains(&k) && nvidia.contains(&k), "{k}");
         }
-        for k in ["antilag2", "antilag2_max_fps", "fsr_version", "fsr_hudless"] {
+        for k in ["antilag2", "antilag2_max_fps", "fsr_version", "fsr_hudless", "rt_candidate_limit", "shadow_tile_merge"] {
             assert!(amd.contains(&k) && !nvidia.contains(&k), "{k}");
         }
         for k in MENU_HIDDEN {

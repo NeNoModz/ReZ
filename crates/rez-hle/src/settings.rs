@@ -804,17 +804,20 @@ fn save_line(
     Ok(())
 }
 
-/// Offline translation needs the same screen effects as gameplay before
-/// the first cache lookup. Do not create settings, initialize the F10 menu,
-/// or apply unrelated options when preparing shaders.
-pub fn prepare_screen_effects(path: &Path) {
+/// Read the shader options before opening replacements or looking up cached
+/// translations. This also runs in offline preparation, without creating a
+/// settings file or initializing the overlay.
+pub fn prepare_shader_settings(path: &Path) {
     let text = read_settings(path).unwrap_or_else(|e| {
-        tracing::warn!(error = ?e.kind(), "settings: could not read the screen effects for shader preparation, using defaults");
+        tracing::warn!(error = ?e.kind(), "settings: could not read options for shader preparation, using defaults");
         None
     });
     let file = file::File::parse(text.as_deref().unwrap_or_default());
     for o in options(path, &file) {
-        if matches!(o.def.target, Target::ScreenEffect(_)) {
+        if matches!(
+            o.def.target,
+            Target::ScreenEffect(_) | Target::Switch(Switch::RtCandidateLimit | Switch::ShadowTileMerge)
+        ) {
             ours(o.def.target, o.written());
         }
     }
