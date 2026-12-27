@@ -14899,8 +14899,8 @@ impl<'a> Lower<'a> {
                 // The offset word is always 32-bit (6-bit signed X/Y/Z in bits
                 // 0..5, 8..13, 16..21), even under `a16`. DXIL `sample*` ops
                 // require immediate constant offsets in -8..=7; fold constant
-                // words in range directly. Gathers can read packed offsets
-                // dynamically. The SM 6.6 sample instructions cannot.
+                // words in range directly. Preserve the existing lowering
+                // of offsets for the other instructions, including gathers.
                 let w = addr_u32(self, 0)?;
                 let folded = self.s.m.int_value(w).and_then(|w| {
                     let w = w as u32;
@@ -14916,8 +14916,8 @@ impl<'a> Lower<'a> {
                     for (o, f) in os.iter_mut().zip(fields) {
                         *o = self.s.m.i32(f as u32);
                     }
-                } else if op != 73 {
-                    return Err("a sample with an offset outside SM 6.6's constant range");
+                } else if matches!(name, "image_sample_l_o" | "image_sample_c_lz_o") {
+                    return Err("an explicit sample offset outside SM 6.6's constant range");
                 } else {
                     for (k, at) in [(0, 26), (1, 18), (2, 10)].into_iter().take(offsets) {
                         // Bits at..at+5 sign-extended: shift up, then down.

@@ -908,15 +908,20 @@ fn with_views(host: &HostShader, views: &[View]) -> Result<HostShader, String> {
 /// declares added to the interface. The file's path when it did.
 pub fn apply(hash: &str, stage: &str, host: &mut HostShader) -> Option<&'static Path> {
     let file = file(hash, stage)?;
-    if stage == "compute"
-        && ReplacementHash::parse(hash).is_some_and(|h| FINAL_GATHER.contains(&(h, "compute")))
-        && !host.user_data.iter().any(|word| {
+    if stage == "compute" && ReplacementHash::parse(hash).is_some_and(|h| FINAL_GATHER.contains(&(h, "compute"))) {
+        // The shared shaders encode their bindless null and constant-view
+        // indices, as well as the root word advanced by the dispatch splitter.
+        let matching_heap = rez_shader::emit::view_heap_limit() == 999_999
+            && rez_shader::emit::heap_view_slot() == 606_783;
+        let matching_group_base = host.user_data.iter().any(|word| {
             word.index == 6 && word.root == RootType::Other(rez_shader::emit::USER_GROUP_BASE)
-        })
-    {
-        REFUSED.fetch_add(1, Relaxed);
-        tracing::warn!(hash, file = %file.path.display(), "Final Gather replacement expects the group base at user-data dword 6; using the translation");
-        return None;
+        });
+        if !matching_heap || !matching_group_base {
+            REFUSED.fetch_add(1, Relaxed);
+            tracing::warn!(hash, file = %file.path.display(), matching_heap, matching_group_base,
+                "Final Gather replacement layout does not match the host; using the translation");
+            return None;
+        }
     }
     let with = match with_views(host, &file.views) {
         Ok(with) => with,

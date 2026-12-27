@@ -398,12 +398,9 @@ fn make() -> windows::core::Result<Clamp> {
     make_for(device)
 }
 
+/// Compile the same clamp for the live device and the regression fixtures.
 fn make_for(device: &ID3D12Device) -> windows::core::Result<Clamp> {
-    make_from(device, &clamp_source())
-}
-
-/// The clamp compiled from `source`.
-fn make_from(device: &ID3D12Device, source: &str) -> windows::core::Result<Clamp> {
+    let source = clamp_source();
     let mut code: Option<ID3DBlob> = None;
     let mut errors: Option<ID3DBlob> = None;
     // SAFETY: the source and names live through the call; out pointers ours.
@@ -1240,6 +1237,12 @@ mod tests {
         let (wide, words) = amd_readback::<8>(&device, groups, 0)?;
         assert_eq!(wide, [PART, PART, PART, PART, PART, PART, PART, 63_495].map(|x| [x, 1, 1]));
         assert_eq!(words[0], groups * 64);
+
+        // 3840x2400 is a listed output mode. Only five records carry work
+        // at native render size, so the three remaining records must be empty.
+        let (wide_16_10, _) = amd_readback::<8>(&device, 240 * 150 * 8, 0)?;
+        assert_eq!(wide_16_10, [PART, PART, PART, PART, 25_860, 0, 0, 0].map(|x| [x, 1, 1]));
+
         let (overflow, _) = amd_readback::<8>(&device, WIDE_GATHER_SPLIT * PART + 1, 0)?;
         assert_eq!(overflow, [PART, 0, 0, 0, 0, 0, 0, 0].map(|x| [x, 1, 1]));
         let (over_budget, _) = amd_readback::<8>(&device, groups, BUDGET - groups * 64 + 1)?;
