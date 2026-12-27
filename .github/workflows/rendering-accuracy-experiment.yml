@@ -19,7 +19,7 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      - name: Test rendering and settings
+      - name: Test launcher switch forwarding
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -30,7 +30,10 @@ jobs:
           $env:REZ_GI_WIDE_GATHER = '1'
           Set-BogdyEngineEnvironment -Root $root -Cache (Join-Path $root 'cache') -Data (Join-Path $root 'data') | Out-Null
           if ($env:REZ_AMD_GI_PROBES -ne '1' -or $env:REZ_GI_WIDE_GATHER -ne '1') { throw 'A GI switch was lost' }
-          Remove-Item env:REZ_AMD_GI_PROBES, env:REZ_GI_WIDE_GATHER
+      - name: Test rendering and settings
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           python tools/check_amd_rt.py
           cargo test --locked -p rez-game -p rez-shader -p rez-gpu -p rez-hle --lib
       - name: Build Windows experiment
