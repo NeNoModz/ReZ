@@ -467,6 +467,27 @@ fn close_on(list: &ID3D12GraphicsCommandList, zones: &OnList) {
     (m.closed, m.probed) = (count as usize + 1, probed);
 }
 
+/// Record work on the presenter's private lists. Their owner reads the
+/// timestamp only after that list's own completion fence.
+pub(crate) fn begin_presentation(list: &ID3D12GraphicsCommandList, zones: &OnList, name: &'static str) {
+    if lightweight() {
+        marked(list, zones, 1, None, Cow::Borrowed(name));
+    }
+}
+
+pub(crate) fn end_presentation(list: &ID3D12GraphicsCommandList, zones: &OnList) {
+    if lightweight() {
+        close_on(list, zones);
+    }
+}
+
+pub(crate) fn retire_presentation(zones: &OnList) {
+    if lightweight() {
+        landed_on(crate::queues::GRAPHICS, zones, Sending::default());
+        zones.reset();
+    }
+}
+
 /// A list's read-back of its timestamps is on the card behind its last
 /// timestamp, in the time before the next list ([`between`]). One close in
 /// this many measures it, on lists as they come.
