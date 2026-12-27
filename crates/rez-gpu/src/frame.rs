@@ -387,10 +387,10 @@ mod tests {
         );
 
         let t0 = Instant::now();
-        sleep_then_spin(Duration::ZERO);
+        sleep_then_spin(Instant::now(), Duration::ZERO);
         assert!(t0.elapsed() < Duration::from_millis(5));
 
-        sleep_then_spin(Duration::MAX);
+        sleep_then_spin(Instant::now(), Duration::MAX);
     }
 
     #[test]
