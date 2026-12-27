@@ -1577,12 +1577,23 @@ fn promote_pending(
             return (first, remaining.min(ready.idle));
         }
     }
-    for rec in pending {
-        if !rec.done()
-            && let Some(pos) = ready.queue.iter().position(|r| Arc::ptr_eq(r, rec))
-            && let Some(r) = ready.queue.remove(pos)
-        {
-            promoted.push(r);
+    if pending.len() >= 8
+        && submission::ordered_prefix(&mut ready.queue, pending, Arc::ptr_eq, |r| r.done())
+    {
+        return (ready.queue.pop_front(), (pending.len() - 1).min(ready.idle));
+    }
+    if let Some(recordings) = submission::take_large_batch(
+        &mut ready.queue, pending, |r| Arc::as_ptr(r) as usize, |r| r.done(),
+    ) {
+        promoted.extend(recordings);
+    } else {
+        for rec in pending {
+            if !rec.done()
+                && let Some(pos) = ready.queue.iter().position(|r| Arc::ptr_eq(r, rec))
+                && let Some(r) = ready.queue.remove(pos)
+            {
+                promoted.push(r);
+            }
         }
     }
     let mut ordered = promoted.into_iter();

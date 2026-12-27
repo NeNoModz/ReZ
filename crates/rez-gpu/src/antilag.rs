@@ -119,9 +119,7 @@ const MODE_ON: u32 = 1;
 const MODE_OFF: u32 = 2;
 
 /// `APIData_v2::Flags`' bits: `unused0`, `unused1`, then these.
-#[allow(dead_code)] // ReZ: ported from V2.1, not wired on the upstream base yet
 const SIGNAL_FRAME_TYPE: u32 = 1 << 2;
-#[allow(dead_code)] // ReZ: ported from V2.1, not wired on the upstream base yet
 const INTERPOLATED: u32 = 1 << 3;
 const SIGNAL_END_OF_FRAME: u32 = 1 << 5;
 
@@ -363,6 +361,10 @@ fn load() -> Result<Api, String> {
     Ok(api)
 }
 
+pub(crate) fn pacing_active() -> bool {
+    ACTIVE.load(Relaxed)
+}
+
 /// The interface while the driver has the mode on.
 fn active() -> Option<&'static Api> {
     if ACTIVE.load(Relaxed) {
@@ -455,7 +457,6 @@ pub(crate) fn frame_rendered() {
 
 /// Frame generation presents a picture: the SDK's `SetFrameGenFrameType`,
 /// `interpolated` for a generated one.
-#[allow(dead_code)] // ReZ: ported from V2.1, not wired on the upstream base yet
 pub(crate) fn frame_type(interpolated: bool) {
     let Some(api) = active() else { return };
     let flags = SIGNAL_FRAME_TYPE | if interpolated { INTERPOLATED } else { 0 };

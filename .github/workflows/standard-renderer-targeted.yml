@@ -41,3 +41,47 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           cargo check --locked -p rez -p rez-gpu -p rez-shader --tests --bins
           cargo test --locked -p rez -p rez-gpu -p rez-shader --lib --bins
+
+  package:
+    if: contains(github.event.head_commit.message, '[package]')
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - name: Check out the tested revision
+        shell: bash
+        run: |
+          git init --object-format=sha256
+          git config core.autocrlf false
+          git fetch --depth=1 https://github.com/NeNoModz/ReZ "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build the Windows engine drop-in
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:REZ_BUILD_ID = 'twilight-standard-renderer'
+          ./scripts/BUILD_AMD.ps1 -CpuTarget x86-64-v3
+          $built = Get-ChildItem build/artifacts -Directory | Select-Object -First 1
+          if (!$built) { throw 'The renderer build produced no package directory' }
+          New-Item -ItemType Directory output | Out-Null
+          foreach ($name in 'rez-engine.exe', 'build-info.json', 'shader-replace', 'shader-replace-amd') {
+            Copy-Item -Recurse -LiteralPath (Join-Path $built.FullName $name) -Destination output -ErrorAction Stop
+          }
+          New-Item -ItemType Directory output/scripts | Out-Null
+          Copy-Item -LiteralPath scripts/engine-switches.txt -Destination output/scripts -ErrorAction Stop
+          foreach ($pack in 'shader-replace', 'shader-replace-amd') {
+            $count = @(Get-ChildItem (Join-Path output $pack) -Recurse -File -Filter '*.dxil').Count
+            if ($count -eq 0) { throw "Empty shader pack $pack" }
+            Write-Output "$pack contains $count shaders"
+          }
+          $binary = Get-Item -LiteralPath output/rez-engine.exe
+          if ($binary.Length -eq 0) { throw 'Empty renderer executable' }
+          Write-Output "Engine executable bytes $($binary.Length)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReZ-Twilight-Standard-Renderer
+          path: output/
+          if-no-files-found: error
+          retention-days: 30

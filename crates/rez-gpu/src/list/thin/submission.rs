@@ -1,6 +1,35 @@
-//! Genesis IV scheduling helpers. Call with READY held. Only the
-//! translation order changes, never the submission slots.
-use std::collections::VecDeque;
+//! Scheduling helpers. Call with READY held. Only the translation
+//! order changes, never the submission slots.
+use std::collections::{HashMap, VecDeque};
+
+/// Extract a large batch in priority order while walking the ready queue
+/// once. Repeated submission slots keep the original ordered scan.
+pub(super) fn take_large_batch<T: Clone>(
+    queue: &mut VecDeque<T>,
+    pending: &[T],
+    identity: impl Fn(&T) -> usize,
+    done: impl Fn(&T) -> bool,
+) -> Option<Vec<T>> {
+    if pending.len() < 8 || queue.len() < 32 {
+        return None;
+    }
+    let mut positions = HashMap::with_capacity(pending.len());
+    for (priority, recording) in pending.iter().enumerate() {
+        if positions.insert(identity(recording), priority).is_some() {
+            return None;
+        }
+    }
+    let mut found = vec![None; pending.len()];
+    queue.retain(|recording| {
+        let Some(&priority) = positions.get(&identity(recording)) else { return true };
+        if done(&pending[priority]) || found[priority].is_some() {
+            return true;
+        }
+        found[priority] = Some(recording.clone());
+        false
+    });
+    Some(found.into_iter().flatten().collect())
+}
 
 /// Recognize a ready prefix with up to four independent adjacent pairs in
 /// the wrong order. Delay mutation until every identity and completion check
@@ -74,6 +103,32 @@ pub(super) fn claim_next<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn large_batch_matches_the_original_priority_scan() {
+        for seed in 0..512 {
+            let mut pending: Vec<usize> = (0..40).collect();
+            pending.rotate_left(seed % 40);
+            let done = |n: &usize| (n * 5 + seed) % 17 == 0;
+            let mut ready = (0..64).filter(|i| (i + seed) % 4 != 0).collect::<VecDeque<_>>();
+            let roll = seed % ready.len();
+            ready.rotate_left(roll);
+            let mut original = ready.clone();
+            let expected = pending.iter().filter_map(|item| {
+                if done(item) {
+                    return None;
+                }
+                let i = original.iter().position(|r| r == item)?;
+                original.remove(i)
+            }).collect::<Vec<_>>();
+            assert_eq!(take_large_batch(&mut ready, &pending, |x| *x, done), Some(expected));
+            assert_eq!(ready, original);
+        }
+        let mut ready = (0..64).collect::<VecDeque<_>>();
+        let original = ready.clone();
+        assert_eq!(take_large_batch(&mut ready, &[0, 1, 2, 3, 4, 5, 6, 5], |x| *x, |_| false), None);
+        assert_eq!(ready, original);
+    }
 
     #[test]
     fn prefix_commit_or_unchanged_fallback() {

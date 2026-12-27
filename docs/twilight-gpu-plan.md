@@ -1,6 +1,6 @@
 # ReZ Twilight · standard DX12 renderer audit and implementation order
 
-**Baseline** [3ee6ba5c](https://github.com/NeNoModz/ReZ/commit/3ee6ba5c241b71e3f43004eda49f069473b2a665a07a1cc961b731c500511c83). Standard renderer only. The source patch adds opt-in instrumentation and offline analysis. It leaves resolution, dispatch counts, pipeline selection, shading rates, queue policy and game settings untouched.
+**Baseline** [3ee6ba5c](https://github.com/NeNoModz/ReZ/commit/3ee6ba5c241b71e3f43004eda49f069473b2a665a07a1cc961b731c500511c83). The standard renderer branch adds opt-in GPU diagnostics, an AMD screen-probe shader trial and native presentation pacing. The GI trial keeps the original dispatch grid, probe selection and temporal history.
 
 The reported **30–38 FPS at 2560×1440** corresponds to **26.3–33.3 ms** between frames if it describes rendered frames. Reaching 60 rendered FPS would require saving about 9.65–16.67 ms on the critical path. If the reported rate includes generated frames, measure rendered FPS separately first. GPU utilization alone cannot identify the limiting pass, queue overlap, register pressure or memory traffic.
 
@@ -13,7 +13,7 @@ The reported **30–38 FPS at 2560×1440** corresponds to **26.3–33.3 ms** bet
 
 ## 1 · First build and measurement
 
-The original Twilight ZIP predates these changes. Use a fresh standard Windows build from this source in an isolated working install. If starting at the unmodified baseline, run `git apply --check ReZ-GPU-timing.patch`, then `git apply ReZ-GPU-timing.patch`. Skip both in the edited tree. From the repository root in an x64 MSVC developer PowerShell with DXC and the project's normal prerequisites, run
+Use the standard renderer artifact from the branch's Windows Actions run or build the same revision. From the repository root in an x64 MSVC developer PowerShell with DXC and the project's normal prerequisites, run
 
 ```powershell
 cargo test --locked -p rez-gpu --lib
@@ -35,16 +35,23 @@ Use the **same** entry point for A/B. The AMD script also enables the optional g
 
 | Changed file | Implementation |
 |---|---|
-| `apps/rez/src/hooks.rs` | Reuse the existing matching-build phase callback when explicitly enabled. Serial and parallel recording use thread-local scopes. Missing build table or failed hook falls back to program/target and host labels. Phase numbers describe identity, not order. |
+| `apps/rez/src/hooks.rs`, `crates/rez-gpu/src/list/thin.rs` | The matching-build callback scopes serial and parallel title recording. Deferred chunks carry numeric phase IDs across recording threads. A missing phase falls back to program, target or host work labels. |
 | `crates/rez-gpu/src/draw.rs`, `cardzones.rs` | Reuse timestamp heaps, READBACK mappings and flight completion. Coalesce consecutive bindings of the same phase or known compute family. Give a known shader precedence over its enclosing phase. Unscoped draws/dispatches fall back to existing target or program labels. Preserve existing detailed binding boundaries in Tracy or card times mode. |
 | `crates/rez-gpu/src/fsr.rs`, `xess.rs`, `dlss.rs`, `sharpen.rs` | Add the missing FSR boundary and delimit SDK work, DLSS Ray Reconstruction and sharpening from subsequent work. These measure recorded GPU commands. They cannot split a vendor runtime's internal passes or track independent queues. |
-| `crates/rez-gpu/src/host.rs`, `cardzones/pass_times.rs` | Per-list `EndQuery(TIMESTAMP)`, one final mark and batched `ResolveQueryData` via the existing path. No added CPU waits, fences or flushes. Aggregate after flight completion. Convert using the corresponding queue's frequency. Roll over on the renderer's one-second cadence. |
-| `crates/rez-gpu/src/overlay/perf.rs`, `locales/{en,es}.json` | Top five logical queue/pass rows in F9 Full, empty and partial states. The log reports the retained ranking, frame count, frequencies and latest SDK sizes when available. |
+| `crates/rez-gpu/src/cardzones/frame_queries.rs`, `host.rs`, `dlssfg.rs` | Share a 4,096-slot query heap and readback buffer across each lightweight recording epoch. Reserve a final stamp for each measured list and read after the relevant fence. Reclaim a bank after every referencing list releases it. |
+| `crates/rez-gpu/src/cardzones/pass_times.rs`, `overlay/perf.rs`, `locales/{en,es}.json` | F9 Full shows the top GPU passes, the presentation copy when sampled, CPU Present average and maximum, and dropped sample counts. The runtime log includes the full retained ranking and separate counters for query overflow, label overflow and unavailable banks. |
 | `scripts/engine-switches.txt`, `crates/rez-gpu/src/pipeline/manifest.rs` | Forward the new switch and two existing command-trace switches. Exclude these diagnostics from warm pipeline identity. No new title PSOs. |
 
 G is the graphics route. C is the logical compute route, normally another DIRECT queue on AMD. Each value is completed ticks × 1000 / queue Hz / title frames in the reporting window. The windows can straddle frames in flight. **Never sum the two queues** or subtract that total from frame time. Use the queue timeline to identify the critical path. Ignore warm-up and mode transitions. The latest SDK size cannot prove any particular pass's extent.
 
-A label covers a stretch of commands, possibly including clears, barriers, indirect setup or copies before the next mark. Consecutive variants can share a family. These are exclusive labels per interval, not inclusive parent totals. Light mode omits standalone uploads, dedicated copy queue, inter-list gaps, synchronously waited submissions, standalone frame generation and presentation work. Inspect those separately in PIX/RGP. A title list allows 255 marks in light mode, then drops the ambiguous tail from the new report. Each queue retains up to 512 names per interval. Allocation failures, overflow, backwards counters and unusable clock rates with data mark a window partial. Empty windows clear the prior ranking. Missing work has unknown cost. Measure observer overhead before trusting small differences.
+A label covers a stretch of commands and can include clears, barriers, indirect setup or copies. Consecutive variants can share a family. The lightweight profiler includes completed synchronous title submissions and the layer's presentation copies and frame-generation lists. It still needs PIX or RGP for standalone copy-queue operations, gaps between lists and work submitted inside vendor runtimes. CPU time inside Present is reported separately from GPU intervals. The budget includes close stamps, and each logical queue can retain up to 4,096 names in its one-second reporting window. Overflow, allocation failures, inverted stamps and missing clock rates mark a window partial. A clipped tail is omitted because it includes work with unknown attribution. Measure observer overhead before trusting small differences.
+
+### Targeted opt-in checks
+
+- Set `REZ_GI_PROBE_REUSE=1` to test repeated integer-product reuse in the AMD translation of screen-probe activation `39f0e9aeb156a61c`. The translation uses a separate shader cache identity. Compare the corresponding GPU pass and current-frame probe outputs over identical views.
+- Set `REZ_WAITABLE_SWAP_CHAIN=1` to test the native flip-model chain with a latency limit of one, or two when native FSR frame generation is requested. Intel XeSS, Streamline and FidelityFX proxy chains retain their SDK pacing. Keep the launch switch constant during a shader A/B.
+- A probe update policy needs GPU evidence that identifies all activation outputs, the ray-count and indirect-argument producers, all readers, and invalidation on disocclusion, camera cuts and resize. Measure equivalent resource outputs before changing queue ownership. The standard branch retains the existing GI schedule.
+
 
 ## 2 · Decide what can actually scale
 
@@ -99,7 +106,7 @@ Compute the bound as `ceil(w/16) × ceil(h/16) × 8` on the **render** rectangle
 - Use three or more alternating matched run pairs after warm-up. Include dense traffic, foliage and sunset shadows, wet streets, water and fog. Record rendered median, p95/p99, critical-path GPU duration, VRAM budget/local residency and discontinuities. Compare against baseline-to-baseline variance. Reject unrepeatable wins, hitch or memory regressions, GPU errors and visual defects.
 - Run the command replay gates in the scheduling audit on every step. Require exact CPU planning parity on identical inputs. Verify host dependencies separately. For instrumentation and exact shader changes require identical deterministic images and resource outputs. For reduced sampling compare paired static and motion sequences including disocclusion, foliage, thin edges, specular stability and HUD. Preserve an off switch per experiment. Roll back if any gate fails.
 
-### Verification here
+### Original audit build verification
 
 Five standalone timing tests passed. Seven command replay tests passed, with the writer child intentionally ignored at top level and run by its parent. Synthetic and stress replays completed. The synthetic trace verified 14,400 events, 2,048 barrier batches, 4,096 layout lookups and 64 queue requests, **zero dispatches**. No matching real gameplay trace was available. No claim of real-frame parity.
 

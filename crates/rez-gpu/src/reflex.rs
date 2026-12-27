@@ -148,6 +148,10 @@ pub fn set(mode: Mode) {
     WANTED.store(mode as u8, Relaxed);
 }
 
+pub(crate) fn pacing_active() -> bool {
+    ACTIVE.load(Relaxed)
+}
+
 /// For the settings menu: how the mode stands now.
 pub fn status() -> String {
     let wanted = WANTED.load(Relaxed);

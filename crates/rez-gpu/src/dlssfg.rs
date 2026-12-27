@@ -80,7 +80,7 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::Direct3D12::{
     D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_FENCE_FLAG_NONE, D3D12_HEAP_FLAG_NONE, D3D12_HEAP_PROPERTIES,
-    D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_DESC, D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+    D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_BARRIER, D3D12_RESOURCE_DESC, D3D12_RESOURCE_DIMENSION_TEXTURE2D,
     D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_NONE,
     D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
     D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET,
@@ -401,6 +401,12 @@ fn wanted() -> (Generator, u32) {
         Some(Ok(most)) if can(generator) => (generator, asked().min(most_now(generator, *most))),
         _ => (generator, 0),
     }
+}
+
+/// Native manual frame generation uses two slots in the presentation queue.
+pub(crate) fn manual_fsr_requested() -> bool {
+    let (generator, count) = wanted();
+    generator == Generator::Fsr && count != 0 && !crate::fsrfg::proxy()
 }
 
 /// Whether DLSS Frame Generation through Streamline is currently requested.
@@ -1415,7 +1421,7 @@ impl Presenting {
             crate::fsrfg::set_interface(proxy_ui);
         }
         if ran {
-            self.present();
+            self.present(shown);
             if !amd_ui && !(shown == Shown::Generated(0) && self.pace_anchor.is_some()) {
                 // The first generated picture is counted when the card has
                 // made it (`ShownMeter::anchored`), where the pacer waits.
@@ -1433,9 +1439,12 @@ impl Presenting {
         }
     }
 
-    fn present(&self) {
+    fn present(&self, shown: Shown) {
         let _zone = rez_tracy::zone!("frame generation: swap chain Present");
         let (sync_interval, flags) = crate::host::present_params();
+        if !crate::fsrfg::proxy() && running() == Some(Generator::Fsr) {
+            crate::antilag::frame_type(matches!(shown, Shown::Generated(_)));
+        }
         crate::host::present_swap_chain(&self.swap_chain, sync_interval, flags);
         PRESENTED.fetch_add(1, Relaxed);
     }
@@ -1837,12 +1846,22 @@ pub(crate) fn present(
                 unread.extend(from);
             }
             crate::barriers::record_textures(list, &read);
-            list.ResourceBarrier(&[transition(&pictures.kept, PICTURE_REST, D3D12_RESOURCE_STATE_COPY_DEST)]);
+            // The retained scene and each plane have distinct private destinations.
+            let copied = pictures.over.iter().zip(over);
+            let mut prepare = smallvec::SmallVec::<[D3D12_RESOURCE_BARRIER; 4]>::new();
+            let mut restore = smallvec::SmallVec::<[D3D12_RESOURCE_BARRIER; 4]>::new();
+            prepare.push(transition(&pictures.kept, PICTURE_REST, D3D12_RESOURCE_STATE_COPY_DEST));
+            for ((ours, _), _) in copied.clone() {
+                prepare.push(transition(ours, OVER_REST, D3D12_RESOURCE_STATE_COPY_DEST));
+                restore.push(transition(ours, D3D12_RESOURCE_STATE_COPY_DEST, OVER_REST));
+            }
+            list.ResourceBarrier(&prepare);
             list.CopyResource(&pictures.kept, &shown.texture);
-            for ((ours, _), plane) in pictures.over.iter().zip(over) {
-                list.ResourceBarrier(&[transition(ours, OVER_REST, D3D12_RESOURCE_STATE_COPY_DEST)]);
+            for ((ours, _), plane) in copied {
                 list.CopyResource(ours, &plane.0.texture);
-                list.ResourceBarrier(&[transition(ours, D3D12_RESOURCE_STATE_COPY_DEST, OVER_REST)]);
+            }
+            if !restore.is_empty() {
+                list.ResourceBarrier(&restore);
             }
             crate::barriers::record_textures(list, &unread);
             list.ResourceBarrier(&[transition(

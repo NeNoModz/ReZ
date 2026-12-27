@@ -32,6 +32,7 @@ mod genesis_queue;
 mod flight_window;
 mod sweepfree;
 mod owner_index;
+mod present_latency;
 mod refresh_cache;
 pub(crate) mod sendprep;
 
@@ -12346,10 +12347,16 @@ impl Host {
                     if profile {
                         profile_fence = Some(value);
                     }
-                    self.fences[crate::queues::GRAPHICS].SetEventOnCompletion(value, self.event)
+                    let fence = &self.fences[crate::queues::GRAPHICS];
+                    let done = fence.GetCompletedValue();
+                    if done != u64::MAX && done >= value {
+                        return Ok(false);
+                    }
+                    fence.SetEventOnCompletion(value, self.event).map(|()| true)
                 });
                 match waited {
-                    Ok(()) => {
+                    Ok(false) => stood(started),
+                    Ok(true) => {
                         working(false);
                         let _waiting = crate::submitzones::within(crate::submitzones::Kind::Landings);
                         let _noted = crate::stall::doing(crate::stall::Doing::CardWait, this_submission);
@@ -15762,6 +15769,8 @@ pub(crate) fn present_params() -> (u32, DXGI_PRESENT) {
 
 struct Presenter {
     swap_chain: IDXGISwapChain3,
+    swap_flags: DXGI_SWAP_CHAIN_FLAG,
+    latency: Option<present_latency::Latency>,
     width: u32,
     height: u32,
     format: DXGI_FORMAT,
@@ -15772,6 +15781,24 @@ struct Presenter {
     ahead: Vec<(HostList, u64)>,
     hwnd: HWND,
     meter: Meter,
+}
+
+/// Use the waitable object only if there is a native chain and no SDK is
+/// already pacing this frame. Clone the handle before releasing the lock.
+pub(crate) fn wait_for_present_capacity(remaining: std::time::Duration) {
+    if !present_latency::requested() || remaining < std::time::Duration::from_millis(2)
+        || crate::antilag::pacing_active() || crate::reflex::pacing_active()
+        || crate::dlssfg::generated_each() != 0
+    {
+        return;
+    }
+    let event = host().and_then(|host| {
+        let presenter = host.presenter.try_lock().ok()?;
+        Some(presenter.as_ref()?.latency.as_ref()?.event())
+    });
+    if let Some(event) = event {
+        present_latency::wait(&event, remaining);
+    }
 }
 
 /// The profiler's plots (`rez_tracy`), at each present: the frame's
@@ -16554,7 +16581,7 @@ impl Host {
             // SAFETY: no back buffer is held; every submission was waited for.
             let resized = unsafe {
                 p.swap_chain
-                    .ResizeBuffers(buffers(), width, height, format, swap_chain_flags())
+                    .ResizeBuffers(buffers(), width, height, format, p.swap_flags)
             };
             match resized {
                 Ok(()) => {
@@ -16599,6 +16626,9 @@ impl Host {
         let read_now = crate::capture::wanted(frame) || crate::capture::listed(frame);
         let laid: Vec<crate::dlssfg::Over> = over.iter().map(|plane| (plane.0, plane.1)).collect();
         let xefg = crate::xefg::presents();
+        if let Some(latency) = &mut p.latency {
+            latency.refresh(&p.swap_chain, crate::dlssfg::manual_fsr_requested());
+        }
         let dlssfg_t0 = std::time::Instant::now();
         let dlssfg_presented = !xefg && crate::dlssfg::present(self, &p.swap_chain, shown, &laid, picture, size, format, read_now);
         note_hitch_us(HITCH_DLSSFG, dlssfg_t0.elapsed().as_micros() as u64);
@@ -16809,10 +16839,12 @@ impl Host {
         // SAFETY: plain object creation for our window.
         unsafe {
             let mut factory: IDXGIFactory2 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))?;
+            let mut native_factory = true;
             // Intel's XeSS frame generation swap chain when requested (`REZ_XESS_FG=2..4`);
             // otherwise Streamline's factory proxy, else our plain swap chain.
             if !crate::xefg::on() {
                 if let Some(proxy) = crate::streamline::upgrade_factory(&factory) {
+                    native_factory = false;
                     factory = proxy;
                 }
             }
@@ -16865,24 +16897,42 @@ impl Host {
                 Flags: swap_chain_flags().0 as u32,
                 ..Default::default()
             };
-            let swap_chain = if let Some(intel) =
-                crate::xefg::swap_chain(&factory, &self.device, &self.queues[crate::queues::GRAPHICS], hwnd, &desc)
+            let queue = &self.queues[crate::queues::GRAPHICS];
+            let native_waitable = if present_latency::requested() && native_factory
+                && !crate::xefg::on() && !crate::fsrfg_proxy::proxy_asked()
             {
-                intel
-            } else {
-                let ours = factory
-                    .CreateSwapChainForHwnd(&self.queues[crate::queues::GRAPHICS], hwnd, &desc, None, None)?
-                    .cast::<IDXGISwapChain3>()?;
-                // AMD's frame generation swap chain in its place when asked
-                // for (`crate::fsrfg::wrap`, `REZ_FSR_FG_PROXY`); where AMD's
-                // runtime took ours and failed, ours is made again.
-                match crate::fsrfg::wrap(ours, &self.queues[crate::queues::GRAPHICS]) {
-                    Ok(amd) => amd,
-                    Err(Some(ours)) => ours,
-                    Err(None) => factory
-                        .CreateSwapChainForHwnd(&self.queues[crate::queues::GRAPHICS], hwnd, &desc, None, None)?
-                        .cast::<IDXGISwapChain3>()?,
+                match present_latency::Latency::make(&factory, queue, hwnd, desc) {
+                    Ok(chain) => {
+                        tracing::info!(max_latency = 1, "swap chain: native waitable object enabled");
+                        Some(chain)
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "swap chain: waitable object unavailable, using the regular native chain");
+                        None
+                    }
                 }
+            } else {
+                None
+            };
+            let (swap_chain, latency, flags) = if let Some((chain, latency, flags)) = native_waitable {
+                (chain, Some(latency), flags)
+            } else {
+                let chain = if let Some(intel) =
+                    crate::xefg::swap_chain(&factory, &self.device, queue, hwnd, &desc)
+                {
+                    intel
+                } else {
+                    let make_native = || factory.CreateSwapChainForHwnd(queue, hwnd, &desc, None, None)?
+                        .cast::<IDXGISwapChain3>();
+                    let ours = make_native()?;
+                    // AMD's proxy can release this chain before reporting failure.
+                    match crate::fsrfg::wrap(ours, queue) {
+                        Ok(amd) => amd,
+                        Err(Some(ours)) => ours,
+                        Err(None) => make_native()?,
+                    }
+                };
+                (chain, None, desc.Flags)
             };
             crate::hdr::apply_swap_chain(&swap_chain, format);
             // DXGI's own Alt+Enter puts the swap chain into its full-screen
@@ -16933,6 +16983,8 @@ impl Host {
             self.log_video_memory("right after the swap chain is made");
             Ok(Presenter {
                 swap_chain,
+                swap_flags: DXGI_SWAP_CHAIN_FLAG(flags as i32),
+                latency,
                 width,
                 height,
                 format,
@@ -17192,9 +17244,7 @@ pub(crate) fn shown_dpi() -> Option<(u32, u32)> {
     }
 }
 
-/// The result of a swap chain's Present: one other than plain success is
-/// said once for each result, since a swap chain that shows nothing says
-/// why only there.
+/// Time the native call separately from the layer and vendor queue work.
 pub(crate) fn present_swap_chain(swap_chain: &IDXGISwapChain3, interval: u32, flags: DXGI_PRESENT) {
     let at = std::time::Instant::now();
     // SAFETY: a live swap chain whose back buffer the caller submitted for presenting.
@@ -17205,6 +17255,7 @@ pub(crate) fn present_swap_chain(swap_chain: &IDXGISwapChain3, interval: u32, fl
     presented(result);
 }
 
+/// Log each distinct unsuccessful or nonstandard Present result once.
 pub(crate) fn presented(result: windows::core::HRESULT) {
     crate::prof::role(crate::prof::ROLE_PRESENT);
     crate::overlay::perf::presented();

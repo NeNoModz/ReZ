@@ -288,6 +288,9 @@ pub(crate) extern "system" fn wait(
         sleep_then_spin(sampled, limit);
         TIMEOUT
     } else {
+        if origin && !poll {
+            crate::host::wait_for_present_capacity(wait.saturating_sub(sampled.elapsed()));
+        }
         // Charge time already spent in this call to the same tick. Polls
         // and the immediate catch-up path never arm the high-resolution timer.
         if !wait.is_zero()
