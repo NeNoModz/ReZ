@@ -16101,7 +16101,7 @@ impl Meter {
             let [largest, over] = GATHER_ASKED.each_ref().map(|c| c.swap(0, Ordering::Relaxed));
             tracing::debug!(
                 "FinalGather 1D requests sampled on list reuse before clamping: largest {largest} groups, {over} above the {} group limit",
-                crate::indirect::SPLIT * crate::indirect::PART,
+                crate::indirect::final_gather_limit(),
             );
         }
         {

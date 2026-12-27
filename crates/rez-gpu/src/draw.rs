@@ -9125,6 +9125,7 @@ impl State {
             .filter(|_| !water.is_some_and(|r| r.needs_split));
         let parts = based
             .filter(|_| exempt.is_none() && has_host_signature(DISPATCH, crate::indirect::PART_BYTES as u32));
+        let mut split_count = 0;
         let (clamped, at, exec_kind, exec_stride) = {
             args.refresh(list, arguments, len, Ask::sized(Who::Indirect, len));
             if let Some((s, at)) = &counter {
@@ -9179,7 +9180,10 @@ impl State {
             } else if parts.is_some() {
                 ran_compute = true;
                 crate::indirect::bound_split(list, (&args.buffer, offset), hash.unwrap_or_default())
-                    .map(|(b, o)| (Some(b), o, kind, stride))
+                    .map(|(b, o, count)| {
+                        split_count = count;
+                        (Some(b), o, kind, stride)
+                    })
             } else if kind == DISPATCH
                 && max != 0
                 && crate::indirect::guard_enabled()
@@ -9296,7 +9300,7 @@ impl State {
         let signature = &self.last_sig.2.as_ref().unwrap().0;
         if let Some((param, dword)) = parts {
             unsafe {
-                for part in 0..crate::indirect::SPLIT {
+                for part in 0..split_count {
                     list.list.SetComputeRoot32BitConstant(param, part * crate::indirect::PART, dword);
                     let at = at + u64::from(part) * crate::indirect::PART_BYTES;
                     list.list.ExecuteIndirect(signature, 1, bounded, at, None, 0);
@@ -9400,9 +9404,8 @@ fn split_report(frames: f64) {
         "  indirect dispatches of programs that take their first group's number, per frame: {:.1} executed as the \
          title made them ({cpu:.1} bounded by the CPU's caps, {writer:.1} by their writer's groups, {screen:.1} by \
          the screen's tiles, {unread:.1} with no bound read and nothing read that passes the limit); {split:.1} \
-         executed in {} parts through our clamp pass ({} programs), by program, most first: {}",
+         split through our clamp pass ({} programs), by program, most first: {}",
         cpu + writer + screen + unread,
-        crate::indirect::SPLIT,
         by.len(),
         most.join(", "),
     );

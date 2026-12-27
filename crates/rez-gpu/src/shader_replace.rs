@@ -153,6 +153,11 @@ impl std::fmt::Display for ReplacementHash {
 
 type ReplacementKey = (ReplacementHash, &'static str);
 
+const FINAL_GATHER: [ReplacementKey; 2] = [
+    (ReplacementHash(0x2dc3_64df_5d32_78b8), "compute"),
+    (ReplacementHash(0x940c_2635_dc13_12f4), "compute"),
+];
+
 /// A usable file of the folder.
 struct File {
     path: PathBuf,
@@ -269,7 +274,22 @@ fn file(hash: &str, stage: &str) -> Option<&'static File> {
 /// `translate`, before any program is translated; each stops on the error,
 /// which names the folders looked for.
 pub fn open() -> Result<(), String> {
-    FOLDER.get_or_init(|| folder().and_then(|dir| read(&dir))).as_ref().map(|_| ()).map_err(Clone::clone)
+    FOLDER.get_or_init(|| {
+        let dir = folder()?;
+        let mut replacements = read(&dir)?;
+        if dir.ends_with("shader-replace-amd")
+            && std::env::var_os("REZ_SHADER_REPLACE").is_none()
+            && rez_core::switches::var("REZ_AMD_GI_PROBES")
+                .is_some_and(|v| v.trim() == "1" || v.trim().eq_ignore_ascii_case("on"))
+        {
+            let shared = dir.with_file_name("shader-replace");
+            match add_final_gather(&shared, &mut replacements.files) {
+                Ok(()) => tracing::info!("AMD guarded GI probe replacements loaded; shader bindings checked on use"),
+                Err(why) => tracing::warn!(%why, "AMD guarded GI probe replacements unavailable; keeping the usual paths"),
+            }
+        }
+        Ok(replacements)
+    }).as_ref().map(|_| ()).map_err(Clone::clone)
 }
 
 /// The usable files, read by [`open`] at the start.
@@ -526,6 +546,21 @@ fn read(dir: &Path) -> Result<Replacements, String> {
         "shader replacements: folder read"
     );
     Ok(Replacements { files, shadow_od: OnceLock::new() })
+}
+
+/// Use the two shipped shared Final Gather files as a pair. Keep any
+/// replacement the AMD pack has supplied and don't install just one stage.
+fn add_final_gather(dir: &Path, files: &mut HashMap<ReplacementKey, File>) -> Result<(), String> {
+    if FINAL_GATHER.iter().any(|key| files.contains_key(key)) {
+        return Err("the AMD folder already supplies a Final Gather replacement".to_owned());
+    }
+    let load_pass = |(hash, stage): ReplacementKey| {
+        let path = dir.join(format!("{:016x}.{stage}.dxil", hash.0));
+        load(&path).map_err(|why| format!("{}: {why}", path.display()))
+    };
+    let passes = [load_pass(FINAL_GATHER[0])?, load_pass(FINAL_GATHER[1])?];
+    files.extend(passes);
+    Ok(())
 }
 
 /// ReZ, AMD set only (`apps/bogdy/build.rs` `AMD_VARIANTS` compiles the folders): the folders of
@@ -873,6 +908,16 @@ fn with_views(host: &HostShader, views: &[View]) -> Result<HostShader, String> {
 /// declares added to the interface. The file's path when it did.
 pub fn apply(hash: &str, stage: &str, host: &mut HostShader) -> Option<&'static Path> {
     let file = file(hash, stage)?;
+    if stage == "compute"
+        && ReplacementHash::parse(hash).is_some_and(|h| FINAL_GATHER.contains(&(h, "compute")))
+        && !host.user_data.iter().any(|word| {
+            word.index == 6 && word.root == RootType::Other(rez_shader::emit::USER_GROUP_BASE)
+        })
+    {
+        REFUSED.fetch_add(1, Relaxed);
+        tracing::warn!(hash, file = %file.path.display(), "Final Gather replacement expects the group base at user-data dword 6; using the translation");
+        return None;
+    }
     let with = match with_views(host, &file.views) {
         Ok(with) => with,
         Err(why) => {
@@ -1177,6 +1222,22 @@ mod tests {
             ]
         );
         assert!(file.views.is_empty() && !file.heap && file.interface.is_none());
+    }
+
+    #[test]
+    #[ignore = "requires the compiled replacement packs from rez's build"]
+    fn packaged_final_gather_pair_loads_for_amd() {
+        let target = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+        let mut amd = super::read(&target.join("shader-replace-amd")).expect("read packaged AMD replacements");
+        let original = amd.identity(false);
+        assert!(super::add_final_gather(&target.join("no-such-pack"), &mut amd.files).is_err());
+        assert_eq!(amd.identity(false), original);
+        super::add_final_gather(&target.join("shader-replace"), &mut amd.files).expect("load the two probe passes");
+        assert!(super::FINAL_GATHER.iter().all(|key| amd.files.contains_key(key)));
+        let guarded = amd.identity(false);
+        assert_ne!(guarded, original);
+        assert!(super::add_final_gather(&target.join("shader-replace"), &mut amd.files).is_err());
+        assert_eq!(amd.identity(false), guarded);
     }
 
     // The AMD set's switched forms (apps/bogdy/build.rs AMD_VARIANTS): each folder's programs parse, take the

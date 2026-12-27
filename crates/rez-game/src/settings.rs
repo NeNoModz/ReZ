@@ -124,6 +124,8 @@ pub enum Switch {
     RtRefitEvery,
     RtCandidateLimit,
     ShadowTileMerge,
+    AmdGiProbes,
+    GiWideGather,
     /// The FSR upscaler version the runtime makes (`rez_gpu::fsr`).
     FsrVersion,
     /// FSR frame generation without the HUD in its input (`rez_gpu::hudless`).
@@ -223,6 +225,8 @@ impl Switch {
             Switch::RtRefitEvery => "REZ_RT_REFIT_EVERY",
             Switch::RtCandidateLimit => "REZ_RT_CAND_CAP",
             Switch::ShadowTileMerge => "REZ_SHADOW_TILE_MERGE",
+            Switch::AmdGiProbes => "REZ_AMD_GI_PROBES",
+            Switch::GiWideGather => "REZ_GI_WIDE_GATHER",
             Switch::FsrVersion => "REZ_FSR_VERSION",
             Switch::FsrHudless => "REZ_FSR_HUDLESS",
             Switch::Anisotropy => "REZ_ANISOTROPY",
@@ -305,7 +309,7 @@ impl Target {
             Target::Switch(Switch::HostRt) => Some("hardware"),
             Target::Switch(Switch::RtRefitEvery) => Some("preset"),
             Target::Switch(Switch::RtCandidateLimit) => Some("capped"),
-            Target::Switch(Switch::ShadowTileMerge) => Some("off"),
+            Target::Switch(Switch::ShadowTileMerge | Switch::AmdGiProbes | Switch::GiWideGather) => Some("off"),
             Target::Switch(Switch::FsrVersion) => Some("newest"),
             Target::Switch(Switch::Anisotropy) => Some("game"),
             Target::Switch(Switch::DlssPreset) => Some("K"),
@@ -587,7 +591,7 @@ impl Setting {
             | Target::NeuralRenderingScale
             | Target::Reflex
             | Target::FrameWarp => Vendor::Nvidia,
-            Target::Switch(Switch::RtCandidateLimit | Switch::ShadowTileMerge) => Vendor::Amd,
+            Target::Switch(Switch::RtCandidateLimit | Switch::ShadowTileMerge | Switch::AmdGiProbes) => Vendor::Amd,
             _ => Vendor::Any,
         }
     }
@@ -1423,6 +1427,26 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("REZ_SHADOW_TILE_MERGE"),
     },
     Setting {
+        key: "amd_gi_probes",
+        page: Page::RayTracing,
+        label: "Guarded GI probe resolve",
+        about: "Experimental on AMD. Uses the shared Final Gather shaders with guards for missing probes and invalid edge taps.",
+        target: Target::Switch(Switch::AmdGiProbes),
+        choices: SWITCH,
+        when: When::Start("shader replacements are loaded once"),
+        env: Some("REZ_AMD_GI_PROBES"),
+    },
+    Setting {
+        key: "gi_wide_gather",
+        page: Page::RayTracing,
+        label: "Wide GI dispatches",
+        about: "Preserves full-rate GI tiles at render sizes above the standard four-dispatch limit. Extra dispatches carry a CPU cost.",
+        target: Target::Switch(Switch::GiWideGather),
+        choices: SWITCH,
+        when: When::Start("indirect dispatches use one scratch layout for the run"),
+        env: Some("REZ_GI_WIDE_GATHER"),
+    },
+    Setting {
         key: "ds_triggers",
         page: Page::Controller,
         label: "DualSense triggers",
@@ -1536,12 +1560,12 @@ pub const SETTINGS: &[Setting] = &[
     on_page(Page::RayTracing, "rt_lod_light_shadows", "Ray-traced distant lights", "Ray-traced shadows of distant lights.", 0x590, Kind::Bool, SWITCH, When::Now),
     on_page(Page::RayTracing, "rt_dynamic_shadows", "Ray-traced moving shadows", "Ray-traced shadows of moving objects.", 0x591, Kind::Bool, SWITCH, When::Now),
     untested("shadow_alpha_shadow_quality", "See-through shadow quality", "Quality of shadows of see-through surfaces.", 0x59c, Kind::I32, QUALITY, When::Now),
-    untested("shadow_alpha_tinted_shadows", "Tinted see-through shadows", "Tinted shadows of see-through surfaces.", 0x5a0, Kind::Bool, SWITCH, When::Now),
+    on_page(Page::RayTracing, "shadow_alpha_tinted_shadows", "Tinted see-through shadows", "Tinted shadows of see-through surfaces.", 0x5a0, Kind::Bool, SWITCH, When::Now),
     untested("shadow_grass_shadows", "Grass shadows", "Quality of grass shadows.", 0x5a4, Kind::I32, QUALITY, When::Now),
     untested("shadow_long_shadows", "Long shadows", "Long shadows.", 0x5a8, Kind::Bool, SWITCH, When::Now),
     untested("shadow_particle_shadows", "Particle shadows", "Shadows of particles.", 0x5a9, Kind::Bool, SWITCH, When::Now),
     untested("shadow_soft_shadows", "Soft shadows", "Soft shadows.", 0x5ac, Kind::I32, QUALITY, When::Reset),
-    untested("ssro_sample_count", "Screen-space samples", "Samples of the screen-space reflection and occlusion.", 0x5b8, Kind::I32, &[c("1", 1.0), c("2", 2.0), c("4", 4.0), c("8", 8.0)], When::Now),
+    on_page(Page::RayTracing, "ssro_sample_count", "Screen-space samples", "Samples of the screen-space reflection and occlusion.", 0x5b8, Kind::I32, &[c("1", 1.0), c("2", 2.0), c("4", 4.0), c("8", 8.0)], When::Now),
     untested("transfer_queues_enabled", "Transfer queues", "Lets the title use its transfer queues.", 0x5c4, Kind::Bool, SWITCH, When::Now),
     untested("tree_quality", "Tree quality", "Quality of trees.", 0x5c8, Kind::I32, QUALITY, When::Now),
     untested("tree_tessellation_enabled", "Tree tessellation", "Tessellation of trees.", 0x5cc, Kind::Bool, SWITCH, When::Now),
@@ -1551,7 +1575,7 @@ pub const SETTINGS: &[Setting] = &[
     untested("vehicle_hd_count", "High-detail vehicles", "Vehicles in high detail at once.", 0x5dc, Kind::I32, &[c("0", 0.0), c("1", 1.0), c("2", 2.0), c("3", 3.0), c("4", 4.0), c("6", 6.0), c("8", 8.0)], When::Now),
     untested("volumetrics_lighting_quality", "Volumetric lighting quality", "Quality of the lighting of volumetric effects.", 0x5e0, Kind::I32, QUALITY, When::Reset),
     untested("volumetrics_raymarch_resolution_unclamped", "Volumetric full resolution", "Ray marching of volumetric effects at an unclamped resolution.", 0x5e8, Kind::Bool, SWITCH, When::Reset),
-    untested("water_lighting_quality", "Water lighting quality", "Quality of the lighting of water.", 0x5ec, Kind::I32, QUALITY, When::Reset),
+    on_page(Page::RayTracing, "water_lighting_quality", "Water lighting quality", "Quality of the lighting of water.", 0x5ec, Kind::I32, QUALITY, When::Reset),
     on_page(Page::RayTracing, "water_reflection_res_x", "Water reflection width", "Width of the water reflection.", 0x5f0, Kind::I32, &[c("256", 256.0), c("512", 512.0), c("1024", 1024.0), c("2048", 2048.0)], When::Start("the title can allocate reflection targets at startup")),
     on_page(Page::RayTracing, "water_reflection_res_y", "Water reflection height", "Height of the water reflection.", 0x5f4, Kind::I32, &[c("128", 128.0), c("256", 256.0), c("512", 512.0), c("1024", 1024.0)], When::Start("the title can allocate reflection targets at startup")),
     on_page(Page::RayTracing, "water_reflection_ssr", "Water screen-space reflection", "Screen-space reflections on water.", 0x5f8, Kind::Bool, SWITCH, When::Now),
@@ -1666,7 +1690,7 @@ mod tests {
         let expected_nvidia: Vec<_> = any
             .iter()
             .copied()
-            .filter(|k| !["antilag2", "antilag2_max_fps", "fsr_version", "fsr_hudless", "rt_candidate_limit", "shadow_tile_merge"].contains(k))
+            .filter(|k| !["antilag2", "antilag2_max_fps", "fsr_version", "fsr_hudless", "rt_candidate_limit", "shadow_tile_merge", "amd_gi_probes"].contains(k))
             .collect();
         assert_eq!(nvidia, expected_nvidia);
         for k in ["reflex", "dlss_preset", "ray_reconstruction", "upscaler_sharpener", "neural_rendering", "neural_rendering_scale"] {
@@ -1676,7 +1700,7 @@ mod tests {
         for k in ["ray_tracing", "host_ray_tracing", "rt_directional_shadows", "frame_rate", "vsync"] {
             assert!(amd.contains(&k) && nvidia.contains(&k), "{k}");
         }
-        for k in ["antilag2", "antilag2_max_fps", "fsr_version", "fsr_hudless", "rt_candidate_limit", "shadow_tile_merge"] {
+        for k in ["antilag2", "antilag2_max_fps", "fsr_version", "fsr_hudless", "rt_candidate_limit", "shadow_tile_merge", "amd_gi_probes"] {
             assert!(amd.contains(&k) && !nvidia.contains(&k), "{k}");
         }
         for k in MENU_HIDDEN {

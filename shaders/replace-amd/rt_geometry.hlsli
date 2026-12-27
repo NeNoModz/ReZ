@@ -1,10 +1,10 @@
 #ifndef REZ_RT_GEOMETRY_INCLUDED
 #define REZ_RT_GEOMETRY_INCLUDED
 
-// Match rez-shader/src/emit/rayquery.rs. rez-gpu/src/rt.rs builds triangle
-// BLASes only. Preserve the original static flags by default for A/B captures.
+// Match the translated ray queries. The host rejects procedural geometry
+// when building its BLASes. Define REZ_RT_TRIANGLE_ONLY=0 for comparison.
 #ifndef REZ_RT_TRIANGLE_ONLY
-#define REZ_RT_TRIANGLE_ONLY 0
+#define REZ_RT_TRIANGLE_ONLY 1
 #endif
 #if REZ_RT_TRIANGLE_ONLY
 #define REZ_RT_FLAGS(flags) ((flags) | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES)

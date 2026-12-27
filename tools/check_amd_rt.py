@@ -26,7 +26,7 @@ def check_sources():
     emitter = (ROOT / "crates/rez-shader/src/emit/rayquery.rs").read_text(encoding="utf-8")
     assert emitter.count("site.flags | " + SKIP) >= 2
     header = (AMD / "rt_geometry.hlsli").read_text(encoding="utf-8")
-    assert "#define REZ_RT_TRIANGLE_ONLY 0" in header
+    assert "#define REZ_RT_TRIANGLE_ONLY 1" in header
     assert "#define REZ_RT_FLAGS(flags) flags\n" in header
     assert f"#define REZ_RT_FLAGS(flags) ((flags) | {SKIP})" in header
     programs = []
@@ -115,7 +115,7 @@ def compile_shader(dxc, source, out, mode, relative, defines):
         path.parent.mkdir(exist_ok=True, parents=True)
     command = [dxc, "-nologo", "-T", "cs_6_6", "-E", "main", "-HV", "2021", "-O3", "-Qstrip_reflect"]
     for define in defines:
-        command.extend(["-D", define + "=1"])
+        command.extend(["-D", define if "=" in define else define + "=1"])
     subprocess.run([*command, str(source), "-Fo", str(blob), "-Fc", str(assembly)], check=True)
     return inspect_dxil(blob, assembly)
 
@@ -146,11 +146,11 @@ def compile_modes(dxc, programs, out, diagnostics):
             counters = "void rt_count(" in source
             modes = {
                 "original": (original / path.name, []),
-                "baseline": (path, []),
-                "candidate": (path, ["REZ_RT_TRIANGLE_ONLY"]),
+                "baseline": (path, ["REZ_RT_TRIANGLE_ONLY=0"]),
+                "candidate": (path, []),
             }
             if diagnostics and counters:
-                modes["diagnostics"] = (path, ["REZ_RT_COUNTS"])
+                modes["diagnostics"] = (path, ["REZ_RT_COUNTS", "REZ_RT_TRIANGLE_ONLY=0"])
             variants = {"": []}
             variants.update({folder: [define] for folder, define in VARIANTS.items() if define in source})
             for folder, variant in variants.items():

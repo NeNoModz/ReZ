@@ -234,15 +234,12 @@ fn modifiers_follow_sdwa_and_dpp_and_keep_output_clamp() {
 
 // hodenbaer's cube-gradient regression from #1498 (8ebc2323).
 #[test]
-fn cube_gradient_sampling_clamps_the_level_only_for_image_sample_d_cl() {
-    // Track the explicit LOD operand of SampleLevel through the generated DXIL.
-    // A maximum of the two gradients already exists in both variants.
+fn cube_gradient_sampling_preserves_gradients_and_optional_mip_clamp() {
+    // Track the minimum LOD operand of SampleGrad through the generated DXIL.
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Value {
         Other,
         Bits(u64),
-        Log,
-        Clamped,
     }
     let mut validator = Validator::default_path().map(|path| Validator::load(Some(&path)).unwrap());
     for (a16, clamp) in [(false, false), (true, false), (false, true), (true, true)] {
@@ -266,9 +263,9 @@ fn cube_gradient_sampling_clamps_the_level_only_for_image_sample_d_cl() {
         let p = ir::build(&native.code, false, native.vgprs).unwrap();
         let mut dxil = emit_program(&native, &p);
         let mut values = Vec::new();
-        let mut level = None;
+        let mut minimum_lod = None;
         dxil_records(&dxil, |block, code, ops| {
-            if level.is_some() {
+            if minimum_lod.is_some() {
                 return;
             }
             let read = |i: usize| values[values.len() - ops[i] as usize];
@@ -289,16 +286,11 @@ fn cube_gradient_sampling_clamps_the_level_only_for_image_sample_d_cl() {
                 },
                 (12, 3) if ops[2] == super::Cast::Bitcast as u64 => read(0),
                 (12, 34) => match read(4) {
-                    Value::Bits(23) => Value::Log,
                     Value::Bits(131) if read(5) == Value::Bits(0x4100) => {
                         Value::Bits(minimum.into())
                     }
-                    Value::Bits(35) if read(5) == Value::Log => {
-                        assert_eq!(read(6), Value::Bits(minimum.into()), "a16={a16}");
-                        Value::Clamped
-                    }
-                    Value::Bits(62) => {
-                        level = Some(read(ops.len() - 1));
+                    Value::Bits(63) => {
+                        minimum_lod = Some(read(ops.len() - 1));
                         return;
                     }
                     _ => Value::Other,
@@ -308,10 +300,33 @@ fn cube_gradient_sampling_clamps_the_level_only_for_image_sample_d_cl() {
             };
             values.push(value);
         });
-        let expected = if clamp { Value::Clamped } else { Value::Log };
-        assert_eq!(level, Some(expected), "a16={a16}, clamp={clamp}");
+        let expected = if clamp { Value::Bits(minimum.into()) } else { Value::Other };
+        assert_eq!(minimum_lod, Some(expected), "a16={a16}, clamp={clamp}");
         if let Some(v) = &mut validator {
             v.validate(&mut dxil).expect("cube gradient DXIL");
+        }
+    }
+}
+
+#[test]
+fn explicit_mip_and_shadow_comparison_accept_constant_texel_offsets() {
+    let mut validator = Validator::default_path().map(|path| Validator::load(Some(&path)).unwrap());
+    for (op, intrinsic) in [(0x34, "dx.op.sampleLevel.f32"), (0x3f, "dx.op.sampleCmpLevelZero.f32")] {
+        // Packed offset (-2, +3), followed by two coordinates and LOD
+        // for _l_o, or the comparison reference and two coordinates for _c_lz_o.
+        let mut body: Vec<_> = (12..16).map(|s| s_mov_b32(s, 128)).collect();
+        body.extend([
+            vop1(1, 1, 255),
+            0x33e,
+            0x3c << 26 | op << 18 | 1 << 8 | 1 << 3,
+            3 << 21 | 4 << 16 | 1,
+        ]);
+        let native = image_program(&body);
+        let ir = ir::build(&native.code, native.wave64, native.vgprs).unwrap();
+        let mut dxil = emit_program(&native, &ir);
+        assert!(dxil_names(&dxil).iter().any(|n| n == intrinsic));
+        if let Some(v) = &mut validator {
+            v.validate(&mut dxil).expect(intrinsic);
         }
     }
 }

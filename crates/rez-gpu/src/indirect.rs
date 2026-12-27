@@ -43,9 +43,10 @@ use crate::host::{HostList, host};
 
 // Build once when compiling the clamp. The shader writes exactly the records
 // draw.rs executes, with the same group bases and scratch stride.
-fn clamp_source(parts: u32) -> String {
+fn clamp_source() -> String {
     format!(
-        "static const uint SPLIT = {parts}u;\n\
+        "static const uint SPLIT = {SPLIT}u;\n\
+         static const uint WIDE_GATHER_SPLIT = {WIDE_GATHER_SPLIT}u;\n\
          static const uint BUDGET = {BUDGET}u;\n\
          static const uint FINAL_GATHER = {FINAL_GATHER}u;\n\
          static const uint PART = {PART}u;\n\
@@ -69,6 +70,7 @@ cbuffer Record : register(b0) {
     // the check below. Bit 4: zero-GS TOPO(19) DRAW expansion (3 -> 6
     // vertices/rect). Bit 5: zero-GS TOPO(19) DRAW_INDEXED -> packed
     // 16-byte DRAW expansion. Bit 6: FinalGather diagnostics.
+    // Bit 7: the wider split requested for FinalGather.
     uint has_count;
     // (In the check: the program's tag.)
     uint count_offset;
@@ -149,6 +151,7 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
         return;
     }
     bool split = (has_count & 4u) != 0;
+    uint split_parts = (has_count & 128u) != 0 ? WIDE_GATHER_SPLIT : SPLIT;
     if ((has_count & 1u) != 0) {
         eff_count = min(eff_count, count_buf[count_offset / 4u]);
     }
@@ -193,14 +196,14 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
         if ((has_count & FINAL_GATHER) != 0 && given.y == 1u && given.z == 1u) {
             uint was;
             InterlockedMax(budget[3], given.x, was);
-            if (given.x > SPLIT * PART) {
+            if (given.x > split_parts * PART) {
                 InterlockedAdd(budget[4], 1u, was);
             }
         }
         uint3 g = min(given, uint3(PART, PART, PART));
         // In parts: one dimension, and not the garbage of an argument
         // nothing wrote.
-        if (split && g.y <= 1u && g.z <= 1u && given.x <= SPLIT * PART) {
+        if (split && g.y <= 1u && g.z <= 1u && given.x <= split_parts * PART) {
             g.x = given.x;
         }
         // x * y fits 32 bits; the whole count may not.
@@ -340,7 +343,7 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
             groups = uint3(0, 0, 0);
         }
         if (split) {
-            for (uint part = 0; part < SPLIT; part++) {
+            for (uint part = 0; part < split_parts; part++) {
                 uint before = part * PART;
                 uint x = groups.x > before ? min(groups.x - before, PART) : 0u;
                 uint at = dst_at + part * PART_WORDS;
@@ -396,7 +399,7 @@ fn make() -> windows::core::Result<Clamp> {
 }
 
 fn make_for(device: &ID3D12Device) -> windows::core::Result<Clamp> {
-    make_from(device, &clamp_source(SPLIT))
+    make_from(device, &clamp_source())
 }
 
 /// The clamp compiled from `source`.
@@ -558,13 +561,15 @@ pub(crate) fn records(
 pub(crate) const BUDGET: u32 = 1 << 27;
 
 /// FinalGather needs up to eight groups per 16x16 tile (four in checkerboard
-/// mode). Four parts cover 32,767 full-rate tiles. Larger requests fall back
-/// to one part. The GPU can write the count after recording. Neither the
-/// output size nor a previous upscale dispatch establishes this grid.
-/// Each extra part costs an ExecuteIndirect and scratch even when empty.
+/// mode). The default four parts cover 32,767 full-rate tiles. The optional
+/// eight-part FinalGather layout covers 65,535. The GPU writes the request,
+/// so output size cannot decide how many records to allocate. Each extra
+/// record costs an ExecuteIndirect even when it contains no work.
 pub(crate) const SPLIT: u32 = 4;
+const WIDE_GATHER_SPLIT: u32 = 8;
 pub(crate) const PART: u32 = D3D12_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION;
 pub(crate) const PART_BYTES: u64 = size_of::<D3D12_DISPATCH_ARGUMENTS>() as u64;
+#[cfg(test)]
 const SPLIT_BYTES: u64 = SPLIT as u64 * PART_BYTES;
 
 /// Records, in `list`, the non-destructive clamp of the record at `src` of
@@ -573,29 +578,48 @@ const SPLIT_BYTES: u64 = SPLIT as u64 * PART_BYTES;
 /// redirected full-resolution water resolve, into a
 /// device-local scratch buffer ([`record_clamp_at`]). Each of the [`SPLIT`]
 /// consecutive records covers up to [`PART`] groups in x, with unused
-/// records set to zero groups. Returns the buffer and its starting offset.
+/// records set to zero groups. Returns the buffer, offset and record count.
 pub(crate) fn bound_split(
     list: &HostList,
     src: (&ID3D12Resource, u64),
     hash: &str,
-) -> Option<(ID3D12Resource, u64)> {
+) -> Option<(ID3D12Resource, u64, u32)> {
     let spec = (2, PART_BYTES as u32, 1);
     validate_layout(spec, src.1, None)?;
     let (c, budget) = (clamp()?, list.budget()?);
-    let (dst, at) = list.indirect_slot(SPLIT_BYTES)?;
-    clamp_into_at(list, c, (&dst, at), budget, src, None, spec, split_flags(hash)).then_some((dst, at))
+    let (parts, how) = split_layout(hash, wide_gather_enabled());
+    let (dst, at) = list.indirect_slot(u64::from(parts) * PART_BYTES)?;
+    clamp_into_at(list, c, (&dst, at), budget, src, None, spec, how).then_some((dst, at, parts))
 }
 
 /// Bits of the clamp's `has_count`.
 const IN_PARTS: u32 = 4;
 /// Bit 6 in diagnostics builds. A zero mask compiles the probe out of HLSL.
 const FINAL_GATHER: u32 = if cfg!(feature = "diagnostics") { 64 } else { 0 };
+const WIDE_GATHER: u32 = 128;
 
-fn split_flags(hash: &str) -> u32 {
-    if FINAL_GATHER != 0 && matches!(hash, "2dc364df5d3278b8" | "940c2635dc1312f4") {
-        IN_PARTS | FINAL_GATHER
-    } else {
-        IN_PARTS
+fn wide_gather_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = rez_core::switches::var("REZ_GI_WIDE_GATHER")
+            .is_some_and(|v| v.trim() == "1" || v.trim().eq_ignore_ascii_case("on"));
+        if on {
+            tracing::info!(parts = WIDE_GATHER_SPLIT, max_groups = WIDE_GATHER_SPLIT * PART, "wide GI FinalGather dispatch enabled");
+        }
+        on
+    })
+}
+
+#[cfg(feature = "diagnostics")]
+pub(crate) fn final_gather_limit() -> u32 {
+    split_layout("2dc364df5d3278b8", wide_gather_enabled()).0 * PART
+}
+
+fn split_layout(hash: &str, wide: bool) -> (u32, u32) {
+    match hash {
+        "2dc364df5d3278b8" | "940c2635dc1312f4" if wide => (WIDE_GATHER_SPLIT, IN_PARTS | FINAL_GATHER | WIDE_GATHER),
+        "2dc364df5d3278b8" | "940c2635dc1312f4" => (SPLIT, IN_PARTS | FINAL_GATHER),
+        _ => (SPLIT, IN_PARTS),
     }
 }
 
@@ -1101,11 +1125,12 @@ mod tests {
         assert!(OVER.windows(2).all(|pair| pair[0] < pair[1]));
         for hash in ["2dc364df5d3278b8", "940c2635dc1312f4"] {
             assert_eq!(bounded(hash), None, "{hash}");
-            assert_eq!(split_flags(hash), IN_PARTS | FINAL_GATHER);
+            assert_eq!(split_layout(hash, false), (4, IN_PARTS | FINAL_GATHER));
+            assert_eq!(split_layout(hash, true), (8, IN_PARTS | FINAL_GATHER | WIDE_GATHER));
         }
         for hash in OVER {
             if !matches!(*hash, "2dc364df5d3278b8" | "940c2635dc1312f4") {
-                assert_eq!(split_flags(hash), IN_PARTS);
+                assert_eq!(split_layout(hash, true), (4, IN_PARTS));
             }
         }
         for (width, height, parts) in [
@@ -1152,7 +1177,7 @@ mod tests {
         assert_eq!(PART, 65_535);
         assert_eq!(SPLIT_BYTES, 48);
         assert_eq!(BUDGET, 1 << 27);
-        let source = clamp_source(SPLIT);
+        let source = clamp_source();
         assert!(source.contains("static const uint GROUPS = 1u << 20;"));
         assert!(source.contains(&format!("static const uint BUDGET = {BUDGET}u;")));
         assert_eq!(SPLIT * PART / 8, 32_767);
@@ -1196,6 +1221,32 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn wide_final_gather_preserves_large_dispatches_on_warp() -> windows::core::Result<()> {
+        use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
+        use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory4};
+
+        // SAFETY: isolated D3D12 device. The test only runs the argument clamp.
+        let device = unsafe {
+            let factory: IDXGIFactory4 = CreateDXGIFactory1()?;
+            let adapter: IDXGIAdapter = factory.EnumWarpAdapter()?;
+            let mut device = None;
+            D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device)?;
+            device.ok_or_else(windows::core::Error::empty)?
+        };
+        let groups = 480 * 136 * 8; // padded 7680x2176, full rate
+        let (baseline, _) = amd_readback::<4>(&device, groups, 0)?;
+        assert_eq!(baseline, [PART, 0, 0, 0].map(|x| [x, 1, 1]));
+        let (wide, words) = amd_readback::<8>(&device, groups, 0)?;
+        assert_eq!(wide, [PART, PART, PART, PART, PART, PART, PART, 63_495].map(|x| [x, 1, 1]));
+        assert_eq!(words[0], groups * 64);
+        let (overflow, _) = amd_readback::<8>(&device, WIDE_GATHER_SPLIT * PART + 1, 0)?;
+        assert_eq!(overflow, [PART, 0, 0, 0, 0, 0, 0, 0].map(|x| [x, 1, 1]));
+        let (over_budget, _) = amd_readback::<8>(&device, groups, BUDGET - groups * 64 + 1)?;
+        assert_eq!(over_budget, [[0; 3]; 8]);
+        Ok(())
+    }
+
     #[cfg(windows)]
     fn amd_readback<const N: usize>(
         device: &ID3D12Device,
@@ -1206,11 +1257,9 @@ mod tests {
         use std::time::{Duration, Instant};
         use windows::core::Interface;
 
-        let clamp = if N == SPLIT as usize {
-            make_for(device)?
-        } else {
-            make_from(device, &clamp_source(N as u32))?
-        };
+        let (parts, how) = split_layout("2dc364df5d3278b8", N == WIDE_GATHER_SPLIT as usize);
+        assert_eq!(parts as usize, N);
+        let clamp = make_for(device)?;
         let split_bytes = N as u64 * PART_BYTES;
         // Only four tiny committed buffers. No global host, pools, or presentation.
         let buffer = |kind, bytes, state| -> windows::core::Result<ID3D12Resource> {
@@ -1289,7 +1338,7 @@ mod tests {
                 (&upload, 0),
                 None,
                 (2, PART_BYTES as u32, 1),
-                split_flags("2dc364df5d3278b8")
+                how
             ));
             list.ResourceBarrier(&[
                 transition(&dst, uav, D3D12_RESOURCE_STATE_COPY_SOURCE),
@@ -1304,7 +1353,7 @@ mod tests {
             while fence.GetCompletedValue() < 1 {
                 assert!(
                     start.elapsed() < Duration::from_secs(10),
-                    "AMD clamp fence timed out"
+                    "argument clamp fence timed out"
                 );
                 std::thread::sleep(Duration::from_millis(1));
             }
@@ -1319,7 +1368,7 @@ mod tests {
                 .cast::<[u32; 10]>()
                 .read_unaligned();
             back.Unmap(0, Some(&D3D12_RANGE::default()));
-            eprintln!("AMD clamp readback parts={N} groups={groups} spent={spent}: {records:?}, budget {words:?}");
+            eprintln!("argument clamp readback parts={N} groups={groups} spent={spent}: {records:?}, budget {words:?}");
             let probe = cfg!(feature = "diagnostics");
             assert_eq!(words[3], if probe { groups } else { 0 });
             assert_eq!(words[4], u32::from(probe && groups > N as u32 * PART));
@@ -1342,7 +1391,8 @@ mod tests {
         // SAFETY: the mapped upload buffer holds one dispatch record.
         unsafe { data.cast::<[u32; 3]>().write_unaligned(given) };
         let clamp = host.new_list().unwrap();
-        let (dst, at) = bound_split(&clamp, (&src, 0), hash).unwrap();
+        let (dst, at, parts) = bound_split(&clamp, (&src, 0), hash).unwrap();
+        assert_eq!(parts, SPLIT, "run this baseline test without the wide GI switch");
         clamp.close();
         host.execute(&[&clamp]);
 
@@ -1430,7 +1480,7 @@ mod tests {
 
     #[test]
     fn indirect_clamp_source_compiles_with_rect_expand() {
-        let source = clamp_source(SPLIT);
+        let source = clamp_source();
         let mut code: Option<ID3DBlob> = None;
         let mut errors: Option<ID3DBlob> = None;
         // SAFETY: the HLSL source and entry strings live through the call.

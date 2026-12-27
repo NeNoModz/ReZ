@@ -14683,9 +14683,9 @@ impl<'a> Lower<'a> {
         let has_cl = name.ends_with("_cl");
         let (op, sample) = match name {
             "image_sample" | "image_sample_o" | "image_sample_cl" => (60, true),
-            "image_sample_lz" | "image_sample_l" | "image_sample_lz_o" => (62, true),
+            "image_sample_lz" | "image_sample_l" | "image_sample_lz_o" | "image_sample_l_o" => (62, true),
             "image_sample_b" | "image_sample_b_cl" => (61, true),
-            "image_sample_c_lz" => (65, true),
+            "image_sample_c_lz" | "image_sample_c_lz_o" => (65, true),
             "image_sample_d" | "image_sample_d_cl" => (63, true),
             "image_get_lod" if self.s.pixel => (81, true),
             // Implicit derivatives: pixel shaders only.
@@ -14899,8 +14899,8 @@ impl<'a> Lower<'a> {
                 // The offset word is always 32-bit (6-bit signed X/Y/Z in bits
                 // 0..5, 8..13, 16..21), even under `a16`. DXIL `sample*` ops
                 // require immediate constant offsets in -8..=7; fold constant
-                // words in range directly, and keep dynamic extraction for
-                // programmable gathers / out-of-range offsets.
+                // words in range directly. Gathers can read packed offsets
+                // dynamically. The SM 6.6 sample instructions cannot.
                 let w = addr_u32(self, 0)?;
                 let folded = self.s.m.int_value(w).and_then(|w| {
                     let w = w as u32;
@@ -14916,6 +14916,8 @@ impl<'a> Lower<'a> {
                     for (o, f) in os.iter_mut().zip(fields) {
                         *o = self.s.m.i32(f as u32);
                     }
+                } else if op != 73 {
+                    return Err("a sample with an offset outside SM 6.6's constant range");
                 } else {
                     for (k, at) in [(0, 26), (1, 18), (2, 10)].into_iter().take(offsets) {
                         // Bits at..at+5 sign-extended: shift up, then down.
@@ -15012,51 +15014,33 @@ impl<'a> Lower<'a> {
                         Some(("sampleLevel.f32", 62))
                     }
                 }
-                63 if kind == 5 => {
-                    // A cube with explicit gradients: the host wants them
-                    // as changes of the direction, the console gives the
-                    // changes of the face coordinates (the face is one
-                    // unit wide). The level they select is taken from the
-                    // longer of the two, in texels, and sampled directly.
-                    // shortcut: no anisotropic filtering for these samples
-                    // (the longer axis alone decides the level).
-                    let mut len = [fu; 2];
-                    for (axis, slot) in len.iter_mut().enumerate() {
-                        let mut sum = self.s.m.f32(0);
-                        for k in 0..2 {
-                            let x = addr_packed(self, first + axis * deriv_regs, k)?;
-                            let x = to_float(self, x);
-                            let sq = self.s.m.bin(c, Bin::Mul, x, x);
-                            sum = self.s.m.bin(c, Bin::Add, sum, sq);
-                        }
-                        *slot = self.unary(24, sum); // square root
-                    }
-                    let longer = self.binary(35, len[0], len[1]); // maximum
-                    let i32t = self.s.t.i32;
-                    let dims = self.s.m.named_struct("dx.types.Dimensions", vec![i32t; 4]);
-                    let z = self.s.m.i32(0);
-                    let d = self
-                        .s
-                        .op(c, "getDimensions", Attr::ReadOnly, dims, 72, &[h, z]);
-                    let width = self.s.m.extract(c, d, 0);
-                    let width = self.s.m.cast(c, Cast::UiToFp, width, self.s.t.f32);
-                    let texels = self.s.m.bin(c, Bin::Mul, longer, width);
-                    // hodenbaer #1498 (8ebc2323). DXIL Log is base 2 and log2(0) is -infinity.
-                    let lod = self.unary(23, texels);
-                    // SampleLevel has no minimum-LOD argument. Apply the
-                    // image_sample_d_cl floor in mip levels, after log2.
-                    let lod = if has_cl { self.binary(35, lod, clamp) } else { lod };
-                    args.extend(&os);
-                    args.push(lod);
-                    Some(("sampleLevel.f32", 62))
-                }
                 63 => {
                     let mut g = vec![fu; 6];
-                    for k in 0..spatial {
-                        let x = addr_packed(self, first, k)?;
-                        g[k] = to_float(self, x);
-                        let y = addr_packed(self, first + deriv_regs, k)?;
-                        g[3 + k] = to_float(self, y);
+                    if kind == 5 {
+                        // The console supplies derivatives of its face UVs.
+                        // Lift each into the same signed face axes as the
+                        // direction, with zero change along its major axis.
+                        // SampleGrad then keeps both axes and sampler anisotropy.
+                        let face = addr_packed(self, coord_base, 2)?;
+                        let face = to_float(self, face);
+                        let two = self.s.m.f32(2.0f32.to_bits());
+                        for (axis, out) in g.chunks_exact_mut(3).enumerate() {
+                            let base = first + axis * deriv_regs;
+                            let ds = addr_packed(self, base, 0)?;
+                            let dt = addr_packed(self, base, 1)?;
+                            let ds = to_float(self, ds);
+                            let dt = to_float(self, dt);
+                            let u = self.s.m.bin(c, Bin::Mul, ds, two);
+                            let v = self.s.m.bin(c, Bin::Mul, dt, two);
+                            out.copy_from_slice(&self.cube_face_vector(u, v, face, 0.0));
+                        }
+                    } else {
+                        for k in 0..spatial {
+                            let x = addr_packed(self, first, k)?;
+                            g[k] = to_float(self, x);
+                            let y = addr_packed(self, first + deriv_regs, k)?;
+                            g[3 + k] = to_float(self, y);
+                        }
                     }
                     args.extend(&os);
                     args.extend(g);
@@ -15077,7 +15061,7 @@ impl<'a> Lower<'a> {
                     Some((name, op))
                 }
                 62 => {
-                    let lod = if name == "image_sample_l" {
+                    let lod = if matches!(name, "image_sample_l" | "image_sample_l_o") {
                         let x = addr_packed(self, coord_base, coords)?;
                         to_float(self, x)
                     } else {
@@ -15399,18 +15383,24 @@ impl<'a> Lower<'a> {
         let u = self.s.m.bin(c, Bin::Sub, u, three);
         let v = self.s.m.bin(c, Bin::Mul, t, two);
         let v = self.s.m.bin(c, Bin::Sub, v, three);
+        self.cube_face_vector(u, v, face, 1.0)
+    }
+
+    fn cube_face_vector(&mut self, u: V, v: V, face: V, major: f32) -> [V; 3] {
+        let c = self.cur;
         let z = self.s.m.f32(0x8000_0000);
         let (nu, nv) = (
             self.s.m.bin(c, Bin::Sub, z, u),
             self.s.m.bin(c, Bin::Sub, z, v),
         );
-        let (one, mone) = (k(self, 1.0), k(self, -1.0));
+        let pos = self.s.m.f32(major.to_bits());
+        let neg = self.s.m.f32((-major).to_bits());
         let f = self.s.m.cast(c, Cast::FpToUi, face, self.s.t.i32);
         // Per face +x, -x, +y, -y, +z, -z.
         let table = [
-            [one, mone, u, u, u, nu],
-            [nv, nv, one, mone, nv, nv],
-            [nu, u, v, nv, one, mone],
+            [pos, neg, u, u, u, nu],
+            [nv, nv, pos, neg, nv, nv],
+            [nu, u, v, nv, pos, neg],
         ];
         table.map(|row| {
             let mut r = row[0];

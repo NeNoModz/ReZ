@@ -816,7 +816,8 @@ pub fn prepare_shader_settings(path: &Path) {
     for o in options(path, &file) {
         if matches!(
             o.def.target,
-            Target::ScreenEffect(_) | Target::Switch(Switch::RtCandidateLimit | Switch::ShadowTileMerge)
+            Target::ScreenEffect(_)
+                | Target::Switch(Switch::RtCandidateLimit | Switch::ShadowTileMerge | Switch::AmdGiProbes)
         ) {
             ours(o.def.target, o.written());
         }
