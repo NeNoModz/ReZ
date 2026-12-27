@@ -89,6 +89,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "REZ_PAGER_WORDS",
     "REZ_RT_LOG_CACHE",
     "REZ_BOOKKEEPING_MATH",
+    "REZ_HIGH_RES_FRAME_PACING",
 
     // Profile storage is independent of pipeline descriptions. The actual
     // post-processing settings are hashed separately in identity_now.
