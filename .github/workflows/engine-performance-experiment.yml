@@ -1,0 +1,46 @@
+name: ReZ engine performance experiment
+on:
+  push:
+    branches: [experiment/engine-performance]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - name: Check out exact revision
+        shell: bash
+        run: |
+          git init --object-format=sha256
+          git config core.autocrlf false
+          git fetch --depth=1 https://github.com/NeNoModz/ReZ "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Test rendering and settings
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          ./scripts/CHECK_SWITCHES.ps1
+          cargo test --locked -p rez-gpu --lib
+      - name: Build Windows experiment
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:REZ_BUILD_ID = 'rez-engine-performance-experiment'
+          ./scripts/BUILD_AMD.ps1 -CpuTarget x86-64-v3
+          $built = Get-ChildItem build/artifacts -Directory | Select-Object -First 1
+          if (!$built) { throw 'Missing experiment build' }
+          New-Item -ItemType Directory output | Out-Null
+          Copy-Item -LiteralPath scripts/engine-switches.txt -Destination output
+          foreach ($name in 'rez-engine.exe', 'build-info.json', 'shader-replace', 'shader-replace-amd') {
+            Copy-Item -Recurse -LiteralPath (Join-Path $built.FullName $name) -Destination output
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReZ-Windows-Engine-Performance
+          path: output/
+          if-no-files-found: error
+          retention-days: 30

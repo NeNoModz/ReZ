@@ -7980,8 +7980,8 @@ fn prepend_batch<T>(prefix: &mut Vec<T>, target: &mut Vec<T>, ends: &mut [usize]
     if n == 0 {
         return;
     }
-    prefix.append(target);
-    std::mem::swap(prefix, target);
+    target.append(prefix);
+    target.rotate_right(n);
     for end in ends {
         *end += n;
     }
@@ -11802,9 +11802,8 @@ impl Host {
         }
         let mut lists = SUBMIT_LISTS.take();
         lists.clear();
-        if lists.capacity() < 2 * runs.len() {
-            lists.reserve(2 * runs.len() - lists.capacity());
-        }
+        // reserve takes an amount relative to length, which is now zero.
+        lists.reserve(2 * runs.len());
         // Where each run's lists start in `lists`.
         #[cfg(feature = "diagnostics")]
         let mut firsts = (!late && timing()).then(|| Vec::with_capacity(runs.len()));
@@ -19429,9 +19428,12 @@ mod prelude_sends_tests {
         let mut target = vec!["title0", "title1", "title2", "copyback"];
         let mut ends = vec![2, 4];
 
+        target.reserve(prefix.len());
+        let storage = target.as_ptr();
         prepend_batch(&mut prefix, &mut target, &mut ends);
 
         assert!(prefix.is_empty());
+        assert_eq!(target.as_ptr(), storage);
         assert_eq!(target, ["obj", "mip", "title0", "title1", "title2", "copyback"]);
         assert_eq!(ends, [4, 6]);
     }

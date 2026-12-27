@@ -44,14 +44,14 @@ fn sleep_spin_split(wait: Duration) -> (Duration, Duration) {
 
 /// Hybrid sleep + `SPIN_MARGIN` spin tail wait; returns immediately when
 /// `wait` is zero.
-fn sleep_then_spin(wait: Duration) {
+fn sleep_then_spin(sampled: Instant, wait: Duration) {
     if wait.is_zero() {
         return;
     }
-    let Some(deadline) = Instant::now().checked_add(wait) else {
+    let Some(deadline) = sampled.checked_add(wait) else {
         return;
     };
-    let (coarse, _) = sleep_spin_split(wait);
+    let (coarse, _) = sleep_spin_split(deadline.saturating_duration_since(Instant::now()));
     if !coarse.is_zero() {
         std::thread::sleep(coarse);
     }
@@ -214,7 +214,7 @@ fn last(kind: u32) -> &'static AtomicU64 {
 /// let the next one end on the same tick), and how long until it. Genesis
 /// samples the interval under the same lock so an F10 change cannot
 /// reclassify this wait as a poll between two reads of the clock.
-fn next_tick(kind: u32, limit: Duration) -> (u64, Duration, bool, Option<Instant>) {
+fn next_tick(kind: u32, limit: Duration) -> (u64, Duration, bool, Instant, bool) {
     let mut state = clock();
     let configured_fps = state.configured_fps;
     let c = state.timer.get_or_insert_with(|| Clock {
@@ -231,19 +231,19 @@ fn next_tick(kind: u32, limit: Duration) -> (u64, Duration, bool, Option<Instant
     let wait = Duration::from_nanos(at.saturating_sub(elapsed) as u64);
     let interval = c.interval;
     drop(state);
-    if !crate::genesis::enabled() {
-        let poll = limit < clock().timer.as_ref().map_or(SIXTIETH, |c| c.interval);
-        return (tick, wait, poll, None);
-    }
     let poll = limit < interval;
-    let deadline = if !poll
-        && crate::genesis::pacing::use_timer(configured_fps, interval, wait, SPIN_MARGIN)
-    {
-        sampled.checked_add(wait)
-    } else {
-        None
-    };
-    (tick, wait, poll, deadline)
+    let timer = !poll && high_resolution_pacing()
+        && crate::genesis::pacing::use_timer(configured_fps, interval, wait, SPIN_MARGIN);
+    (tick, wait, poll, sampled, timer)
+}
+
+fn high_resolution_pacing() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| match std::env::var("REZ_HIGH_RES_FRAME_PACING").as_deref() {
+        Ok("1") => true,
+        Ok("0") => false,
+        _ => crate::genesis::enabled(),
+    })
 }
 
 /// Device method: blocks until the next tick (or the time-out); an origin
@@ -262,7 +262,7 @@ pub(crate) extern "system" fn wait(
     let _zones = crate::submitzones::enter(crate::submitzones::Place::FrameWait);
     let origin = kind == ORIGIN;
     let limit = Duration::from_millis(u64::from(timeout_ms));
-    let (mut tick, mut wait, poll, deadline) = next_tick(kind, limit);
+    let (mut tick, mut wait, poll, sampled, timer) = next_tick(kind, limit);
     let _timed = crate::framewaits::call(if poll {
         crate::framewaits::Call::EventPoll
     } else {
@@ -285,17 +285,18 @@ pub(crate) extern "system" fn wait(
     crate::framewaits::slept(wait_us);
     crate::host::note_hitch_us(crate::host::HITCH_FRAME_WAIT, wait_us);
     let hr = if wait > limit {
-        sleep_then_spin(limit);
+        sleep_then_spin(sampled, limit);
         TIMEOUT
     } else {
         // Charge time already spent in this call to the same tick. Polls
-        // and the immediate catch-up path never arm a Genesis timer.
+        // and the immediate catch-up path never arm the high-resolution timer.
         if !wait.is_zero()
-            && let Some(deadline) = deadline
+            && timer
+            && let Some(deadline) = sampled.checked_add(wait)
         {
             crate::genesis::pacing::wait_until(deadline, SPIN_MARGIN);
         } else {
-            sleep_then_spin(wait);
+            sleep_then_spin(sampled, wait);
         }
         last(kind).fetch_max(tick, Ordering::Relaxed);
         S_OK
