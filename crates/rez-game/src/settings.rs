@@ -1368,6 +1368,17 @@ pub const SETTINGS: &[Setting] = &[
     readout("vram_target", "Card memory target", "Share of the card's budget the layer aims to stay under (launcher's texture room).", "REZ_VRAM_TARGET_PCT"),
     readout("kept_mips", "Kept texture levels", "MB of fine texture levels kept on the card (launcher's VRAM saving).", "REZ_KEPT_MIPS_MB"),
     readout("inflate_cache", "Inflate cache", "MB of decompressed data kept in RAM (launcher).", "REZ_INFLATE_CACHE_MB"),
+    // Apply before the RT preset, whose status logs the cached refit interval.
+    Setting {
+        key: "rt_refit_every",
+        page: Page::RayTracing,
+        label: "Moving geometry updates",
+        about: "Frames between RT geometry updates. Use 1 for moving shadows and reflections. Preset follows the selected RT preset.",
+        target: Target::Switch(Switch::RtRefitEvery),
+        choices: &[c("preset", 0.0), c("1", 1.0), c("2", 2.0), c("4", 4.0)],
+        when: When::Start("ray tracing reads the interval once"),
+        env: Some("REZ_RT_REFIT_EVERY"),
+    },
     Setting {
         key: "ray_tracing",
         // On the first page, as in V2.1's F1: the player sees it without
@@ -1390,16 +1401,6 @@ pub const SETTINGS: &[Setting] = &[
         choices: &[c("hardware", 1.0), c("off", 0.0)],
         when: When::Start("the host decides once, when ray tracing is first made"),
         env: Some("REZ_RT"),
-    },
-    Setting {
-        key: "rt_refit_every",
-        page: Page::RayTracing,
-        label: "Moving geometry updates",
-        about: "Frames between RT geometry updates. Use 1 for moving shadows and reflections. Preset follows the selected RT preset.",
-        target: Target::Switch(Switch::RtRefitEvery),
-        choices: &[c("preset", 0.0), c("1", 1.0), c("2", 2.0), c("4", 4.0)],
-        when: When::Start("ray tracing reads the interval once"),
-        env: Some("REZ_RT_REFIT_EVERY"),
     },
     Setting {
         key: "rt_candidate_limit",
