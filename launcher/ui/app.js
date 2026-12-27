@@ -195,12 +195,161 @@ const f10Value = (row, value) => f10Text(`f10.v.${row}.${value}`, f10Text(`f10.v
 
 // The rows the launcher's backend says work with this version and card; the first choice of each
 // sends nothing.
+Object.assign(STRINGS.en, { 'f10.search': 'Find a setting', 'f10.empty': 'No matching settings.' });
+
+const presetNames = { low: 'Max FPS', performance: 'Performance', medium: 'Balanced', high: 'Quality' };
+let graphicsPresets = [];
+let graphicsPreset = null;
+let graphicsRequest = 0;
+
+function graphicsContext() {
+  if (!state?.f10?.length) return '';
+  return JSON.stringify([state.config.selected, state.gpu?.vendor, state.f10]);
+}
+
+async function loadGraphicsPresets() {
+  const context = graphicsContext();
+  const request = ++graphicsRequest;
+  graphicsPreset = null;
+  graphicsPresets = [];
+  renderGraphicsSummary();
+  if (!context) return;
+  try {
+    const levels = await invoke('preset_levels');
+    if (request !== graphicsRequest || context !== graphicsContext()) return;
+    graphicsPresets = levels;
+    renderGraphicsSummary();
+    filterF10();
+  } catch { /* Existing overrides work independently of suggested presets. */ }
+}
+
+function renderGraphicsSummary() {
+  if (!state) return;
+  const strip = $('#graphics-presets');
+  strip.hidden = !graphicsPresets.length;
+  strip.replaceChildren();
+  for (const preset of graphicsPresets) {
+    const button = el('button', 'graphics-preset');
+    button.type = 'button';
+    button.setAttribute('aria-pressed', String(graphicsPreset === preset));
+    button.append(el('strong', '', presetNames[preset.level] || t(`lvl.${preset.level}`)));
+    if (preset.recommended) button.append(el('span', '', 'Recommended for this PC'));
+    button.onclick = () => { graphicsPreset = preset; renderGraphicsSummary(); filterF10(); };
+    strip.append(button);
+  }
+  if (graphicsPresets.length) {
+    const custom = el('button', 'graphics-preset');
+    custom.type = 'button';
+    custom.setAttribute('aria-pressed', String(!graphicsPreset));
+    custom.append(el('strong', '', 'Custom'));
+    custom.onclick = () => { graphicsPreset = null; renderGraphicsSummary(); };
+    strip.append(custom);
+  }
+
+  const chosen = state.config.f10 || {};
+  const groups = overrideRoutes[activeRoute];
+  const saved = (state.f10 || []).filter((row) => (!groups || groups.includes(row.group)) && row.values.includes(chosen[row.key]));
+  const values = graphicsPreset ? graphicsPreset.options : saved.map((row) => [row.key, chosen[row.key]]);
+  const facts = $('#graphics-summary-facts');
+  facts.replaceChildren();
+  const put = (label, value) => facts.append(el('dt', '', label), el('dd', '', value));
+  if (graphicsPreset) {
+    put(t('play.picture'), t(PICTURE_KEYS[graphicsPreset.picture] || graphicsPreset.picture));
+    put(t('s.rt'), t(graphicsPreset.ray_tracing ? 'f10.v.on' : 'f10.v.off'));
+  }
+  for (const [key, value] of values) put(t(`f10.k.${key}`), f10Value(key, value));
+  $('#graphics-summary-note').textContent = graphicsPreset
+    ? 'Preset preview. Apply it to save these choices for the next launch.'
+    : saved.length ? 'Saved launcher overrides.' : 'Graphics follow your in-game settings.';
+  $('#graphics-summary-title').textContent = graphicsPreset ? presetNames[graphicsPreset.level] : 'Next launch';
+  $('#f10-count').textContent = String(saved.length) + ' overrides';
+  $('#f10-changed-label').textContent = `Show changed (${saved.length})`;
+  $('#f10-changed').disabled = !saved.length;
+  if (!saved.length) $('#f10-changed').checked = false;
+  $('#f10-reset').disabled = !saved.length;
+  $('#apply-graphics-preset').hidden = !graphicsPreset;
+  renderVramTarget();
+}
+
+function renderVramTarget() {
+  if (!state) return;
+  const memory = session.running ? session.memory : null;
+  const size = analysis?.pc?.vram_mb || memAdvice?.vram_mb;
+  const capacity = $('#vram-capacity');
+  const tick = $('#vram-target-tick');
+  const note = $('#vram-note');
+  const segments = $('#vram-segments');
+  segments.replaceChildren();
+  if (memory?.budget_mb > 0) {
+    const amount = (mb) => (mb / 1024).toFixed(1);
+    capacity.textContent = `${amount(memory.used_mb)} of ${amount(memory.budget_mb)} GB`;
+    tick.hidden = false;
+    tick.style.left = `${Math.min(100, 100 * memory.target_mb / memory.budget_mb)}%`;
+    tick.parentElement.style.removeProperty('--memory-target');
+    let remaining = Math.min(memory.used_mb, memory.budget_mb);
+    for (const mb of [...memory.pools, remaining]) {
+      const portion = Math.min(mb, remaining);
+      if (portion <= 0) continue;
+      const segment = el('i', '');
+      segment.style.width = `${100 * portion / memory.budget_mb}%`;
+      segments.append(segment);
+      remaining -= portion;
+    }
+    note.textContent = `Last game sample · ${amount(memory.target_mb)} GB target`;
+    return;
+  }
+  capacity.textContent = size ? `${(size / 1024).toFixed(1)} GB dedicated` : '—';
+  const supported = memAdviceTag === memoryVersion() && (memAdvice?.reach?.card_target || memAdvice?.reach?.card_budget);
+  const manual = supported && state.config.vram_manual && size > 0;
+  tick.hidden = !manual;
+  if (manual) {
+    const share = Math.min(memAdvice.max_pct, Math.max(memAdvice.min_pct, state.config.texture_room));
+    tick.style.left = `${share}%`;
+    tick.parentElement.style.setProperty('--memory-target', `${share}%`);
+    note.textContent = `Configured target ${(size / 1024 * share / 100).toFixed(1)} GB · Live usage in F9/F10`;
+  } else {
+    tick.parentElement.style.removeProperty('--memory-target');
+    note.textContent = size ? 'Dedicated adapter capacity · Live usage in F9/F10' : 'Dedicated memory unavailable';
+  }
+}
+
+function filterF10() {
+  const query = $('#f10-search').value.trim().toLocaleLowerCase();
+  const changedOnly = $('#f10-changed').checked;
+  const groups = overrideRoutes[activeRoute];
+  $('#console-quality').hidden = !state?.picture_modes || (activeRoute !== 'graphics' && activeRoute !== 'display') || Boolean(query) || changedOnly;
+  $('#graphics-presets').hidden = activeRoute !== 'graphics' || !graphicsPresets.length;
+  let shown = 0;
+  for (const grid of $$('#f10-groups .f10-grid')) {
+    const heading = grid.previousElementSibling;
+    const inCategory = !groups || groups.includes(grid.dataset.group);
+    const groupMatches = heading.textContent.toLocaleLowerCase().includes(query);
+    let matches = 0;
+    for (const field of grid.children) {
+      field.hidden = !inCategory || (changedOnly && !field.classList.contains('is-override')) || !(groupMatches || field.querySelector('label').textContent.toLocaleLowerCase().includes(query) ||
+        field.querySelector('small')?.textContent.toLocaleLowerCase().includes(query));
+      if (!field.hidden) matches++;
+    }
+    grid.hidden = heading.hidden = matches === 0;
+    shown += matches;
+  }
+  const empty = $('#f10-empty');
+  empty.hidden = shown > 0 || activeRoute === 'upscaling' && !query;
+  empty.textContent = query || changedOnly ? t('f10.empty') : 'No compatible overrides in this section.';
+}
+
 function renderF10() {
   if (!state) return;
   const rows = state.f10 || [];
   const panel = $('#f10-panel');
   panel.hidden = !rows.length;
+  $('#f10-unavailable').hidden = rows.length > 0;
   const chosen = state.config.f10 || {};
+  const picture = state.config.own_picture || '';
+  $$('[data-console]').forEach((b) => {
+    const value = b.dataset.console;
+    b.setAttribute('aria-pressed', String(picture !== '' && (picture.startsWith('series-s') ? value === 'series-s' : value === 'series-x')));
+  });
   const rtOff = state.config.rt_chosen && !state.config.ray_tracing;
   const box = $('#f10-groups');
   const focused = document.activeElement?.id;
@@ -210,7 +359,7 @@ function renderF10() {
     if (row.group !== group) {
       group = row.group;
       const head = document.createElement('h3'); head.textContent = t(`f10.g.${group}`);
-      grid = document.createElement('div'); grid.className = 'f10-grid';
+      grid = document.createElement('div'); grid.className = 'f10-grid'; grid.dataset.group = group;
       box.append(head, grid);
     }
     const field = document.createElement('div'); field.className = 'field';
@@ -220,18 +369,49 @@ function renderF10() {
     for (const v of row.values) select.append(new Option(f10Value(row.key, v), v));
     select.value = row.values.includes(chosen[row.key]) ? chosen[row.key] : '';
     select.disabled = row.group === 'rt' && rtOff;
+    field.classList.toggle('is-override', Boolean(select.value));
     select.onchange = (e) => {
       const f10 = { ...state.config.f10 };
       if (e.target.value) f10[row.key] = e.target.value; else delete f10[row.key];
+      graphicsPreset = null;
       saveConfig({ f10 });
     };
-    field.append(label, select);
+    const control = el('div', 'setting-control');
+    const changeTo = (index) => {
+      if (index === select.selectedIndex) return;
+      select.selectedIndex = index;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    if (row.key === 'upscaler_sharpening') {
+      const slider = el('input', 'quality-range');
+      slider.type = 'range'; slider.min = '0'; slider.max = String(row.values.length); slider.value = String(select.selectedIndex);
+      slider.disabled = select.disabled;
+      slider.setAttribute('aria-label', label.textContent);
+      slider.setAttribute('aria-valuetext', select.selectedOptions[0]?.label || '');
+      slider.style.setProperty('--fill', `${100 * Number(slider.value) / row.values.length}%`);
+      slider.oninput = () => {
+        slider.style.setProperty('--fill', `${100 * Number(slider.value) / row.values.length}%`);
+        slider.setAttribute('aria-valuetext', select.options[Number(slider.value)].label);
+      };
+      slider.onchange = () => changeTo(Number(slider.value));
+      control.append(slider, select);
+    } else {
+      const step = (delta, caption) => {
+        const button = el('button', 'step-button', caption);
+        button.type = 'button'; button.disabled = select.disabled;
+        button.setAttribute('aria-label', `${delta < 0 ? 'Previous' : 'Next'} ${label.textContent}`);
+        button.onclick = () => changeTo((select.selectedIndex + delta + select.length) % select.length);
+        return button;
+      };
+      control.append(step(-1, '‹'), select, step(1, '›'));
+    }
+    field.append(label, control);
     const note = f10Text(`f10.n.${row.key}`, '');
     if (note) { const small = document.createElement('small'); small.textContent = note; field.append(small); }
     grid.append(field);
   }
-  const count = rows.filter((r) => r.values.includes(chosen[r.key])).length;
-  $('#f10-count').textContent = count ? t('f10.count').replace('{n}', count) : '';
+  renderGraphicsSummary();
+  filterF10();
   if (focused?.startsWith('f10-')) document.getElementById(focused)?.focus();
 }
 
@@ -261,18 +441,57 @@ function askText(label) {
   });
 }
 
-function show(view) {
-  $$('.nav[data-view]').forEach((b) => {
-    b.classList.toggle('active', b.dataset.view === view);
-    if (b.dataset.view === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+const navigation = {
+  play: [['play', 'Overview'], ['versions', 'Versions'], ['news', 'News']],
+  settings: [['graphics', 'Graphics'], ['display', 'Display'], ['upscaling', 'Upscaling & Frame Gen'],
+    ['controls', 'Controls'], ['game', 'Game'], ['settings', 'Launcher'], ['experimental', 'Advanced']],
+  saves: [['saves', 'Saved games'], ['storage', 'Storage']],
+  mods: [['mods', 'Mod Manager'], ['radio', 'Radio']],
+  system: [['pc', 'Diagnostics'], ['perf', 'Performance'], ['mobile', 'Phone']],
+};
+const overrideRoutes = {
+  display: ['picture'],
+  upscaling: ['upscaling', 'latency'],
+  controls: ['controller'],
+  game: ['game', 'other'],
+};
+let activeRoute = 'play';
+
+function show(route) {
+  const section = Object.keys(navigation).find((key) => navigation[key].some(([id]) => id === route));
+  if (!section) return;
+  activeRoute = route;
+  const view = overrideRoutes[route] ? 'graphics' : route;
+  $$('.primary-tabs button').forEach((button) => {
+    if (button.dataset.section === section) button.setAttribute('aria-current', 'true');
+    else button.removeAttribute('aria-current');
   });
+  const links = $('#subnav-links');
+  links.replaceChildren();
+  for (const [id, label] of navigation[section]) {
+    const button = el('button', '', label);
+    button.type = 'button';
+    if (id === route) button.setAttribute('aria-current', 'page');
+    button.onclick = () => show(id);
+    links.append(button);
+  }
+  $('#toolbar-search').hidden = view !== 'graphics';
+  $('#upscaling-extras').hidden = route !== 'upscaling';
+  $('#profile-field').hidden = state?.profiles_useful === false || !['play', 'settings'].includes(section);
   $('main').scrollTop = 0;
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
+  if (view === 'graphics') {
+    if (state?.installed?.length && !memAsked) loadMemoryAdvice();
+    $('#view-graphics h1').textContent = navigation.settings.find(([id]) => id === route)[1];
+    $('#f10-search').value = '';
+    filterF10();
+    loadGraphicsPresets();
+  }
   if (view === 'versions' && (releasesStatus === 'idle' || releasesStatus === 'error' || !releases.length)) loadReleases();
   if (view === 'news') loadNews();
   if (view === 'saves') loadSaves();
   if (view === 'storage') loadStorage();
-  if (view === 'pc' && !analysis) analyse();
+  if (view === 'pc') { if (analysis) renderAnalysis(); else analyse(); }
   if (view === 'perf') loadPerf();
   if (view === 'mobile') loadMobile();
   if (view === 'mods') loadMods();
@@ -305,42 +524,56 @@ function ensureShell() {
 }
 
 let starting = false;
-function renderChecks() {
+function renderReadiness() {
   if (!state) return;
   const box = $('#checks'); box.replaceChildren();
   // The table file is asked for only by versions before beta.23 (later ones carry it).
   const items = [
-    [state.game_ok, 'chk.game', 'settings'], ...(state.tables_needed ? [[state.tables_ok, 'chk.tables', 'settings']] : []),
+    [state.game_ok, 'chk.game', 'game'], ...(state.tables_needed ? [[state.tables_ok, 'chk.tables', 'tables']] : []),
     // Linux (experimental): bash and umu-run start the game, under a Proton the launcher can find.
     ...(state.platform === 'linux'
       ? [[state.pwsh_ok, 'chk.runner', null], [!!state.proton, 'chk.proton', null]]
       : [[state.pwsh_ok, state.pwsh_ok ? 'chk.pwsh' : shellTask ? 'pwsh.busy' : 'pwsh.retry', 'shell']]),
     [state.installed.length > 0, 'chk.version', 'versions'],
+    ...(preplay.some((c) => c.code === 'driver') ? [[preplay.find((c) => c.code === 'driver').level === 'ok', 'pp.driver', 'pc']] : []),
   ];
+  for (const [ok, key, go] of items) {
+    const card = el('div', 'diagnostic-card');
+    const name = el('span', '', t(key));
+    const status = el('span', `check-state ${ok ? 'ok' : 'bad'}`, ok ? 'Ready' : 'Check');
+    card.append(name, status);
+    if (!ok && go) {
+      const labels = { game: 'Choose folder', tables: 'Find', shell: 'Install', versions: 'Open versions', pc: 'Diagnose' };
+      const action = el('button', 'ghost', labels[go]);
+      action.type = 'button';
+      action.setAttribute('aria-label', `${labels[go]} · ${t(key)}`);
+      action.disabled = go === 'shell' && !!shellTask;
+      if (go === 'shell' && shellError) action.title = shellError;
+      action.onclick = { game: () => $('#pick-game').click(), tables: () => findTables(true),
+        shell: ensureShell, versions: () => show('versions'), pc: () => show('pc') }[go];
+      card.append(action);
+    }
+    box.append(card);
+  }
+}
+
+function renderChecks() {
+  if (!state) return;
+  renderReadiness();
   const note = $('#own-note');
   if (note) { note.hidden = !state.self_contained; note.textContent = t('own.note'); }
   const tf = $('#tables-field'); if (tf) tf.hidden = !state.tables_needed;
-  for (const [ok, key, go] of items) {
-    // A failed check that leads somewhere is a button, so the keyboard reaches it too.
-    const c = document.createElement(!ok && go ? 'button' : 'div');
-    c.className = `chip ${ok ? 'ok' : 'bad'}`;
-    c.append(document.createElement('i'), document.createTextNode(t(key)));
-    if (!ok && go === 'shell') {
-      c.disabled = !!shellTask;
-      c.onclick = ensureShell;
-      c.setAttribute('aria-busy', String(c.disabled));
-      if (shellError) c.title = shellError;
-    } else if (!ok && go) c.onclick = () => show(go);
-    box.append(c);
-  }
   const sel = $('#play-version'); const keep = state.config.selected; sel.replaceChildren();
   const tags = [...state.installed].reverse();
   if (!tags.length) { const o = new Option(t('noVersion'), ''); sel.append(o); }
   for (const tag of tags) sel.append(new Option(versionLabel(tag), tag));
   if (tags.includes(keep)) sel.value = keep;
   const runnerReady = state.platform === 'linux' ? state.pwsh_ok && state.proton : !shellTask;
-  $('#btn-play').disabled = preparing || starting || !(state.game_ok && runnerReady && tags.length);
+  launchReady = Boolean(state.game_ok && runnerReady && tags.length);
+  renderSession();
   renderRollback();
+  renderHeroHardware();
+  renderLaunchProfiles();
 }
 
 function renderSettings() {
@@ -402,6 +635,9 @@ function renderSettings() {
   renderF10();
   // Launcher 1.4.0: the AMD / NVIDIA choice and NVIDIA's panel (engine V2.0 on; else as 1.3.0).
   renderGpu();
+  const hasUpscaling = ['#play-fg-field', '#play-quality-field', '#nv-panel'].some((id) => !$(id).hidden);
+  $('#launch-upscaling').hidden = $('#play-fg-field').hidden && $('#play-quality-field').hidden;
+  $('#upscaling-unavailable').hidden = hasUpscaling;
   // From beta23 the engine takes its FPS cap from the game's own menu: the launcher's select would do nothing.
   $('#cap-field').hidden = !!state.self_contained;
   $('#cap-own').hidden = !state.self_contained;
@@ -411,7 +647,7 @@ function renderSettings() {
   $('#f1-own').dataset.i18n = switches ? 'f1.own.switches' : 'f1.own'; $('#f1-own').textContent = t($('#f1-own').dataset.i18n);
   // A profile changes nothing on V1.5-V1.7 (keys, texture room and ray tracing all unused there).
   const profiles = state.profiles_useful !== false;
-  for (const id of ['#profile-field', '#profile-apply', '#profile-save', '#profile-delete']) $(id).hidden = !profiles;
+  for (const id of ['#profile-apply', '#profile-save', '#profile-delete']) $(id).hidden = !profiles;
   $('#profile-own').hidden = profiles;
   $('#f1-own').hidden = !inGame; $('#input-panel').hidden = inGame; $('#settings-note').hidden = inGame;
   $('#texture-room-field').hidden = !!state.texture_room_unused;
@@ -420,7 +656,9 @@ function renderSettings() {
   $('#texture-room').value = state.config.texture_room; $('#texture-room-v').textContent = `${state.config.texture_room} %`;
   $('#texture-reserve').value = state.config.texture_reserve_mb; $('#texture-reserve-v').textContent = `${state.config.texture_reserve_mb} MiB`;
   renderMemory();
+  $('#profile-field').hidden = state.profiles_useful === false || !navigation.settings.some(([id]) => id === activeRoute) && !navigation.play.some(([id]) => id === activeRoute);
   $('#launcher-version').textContent = `Launcher v${state.launcher_version}`;
+  $('#top-version').textContent = `v${state.launcher_version}`;
 }
 
 // The chosen version's comparison sets (its PLAY_AMD.ps1); ray tracing needs its 'rt-lite'.
@@ -659,6 +897,7 @@ async function loadNews() {
 async function checkUpdate() {
   try {
     const v = await invoke('launcher_update');
+    $('#review-updates').textContent = v ? 'Update available' : 'Up to date';
     if (!v) return;
     const el = $('#launcher-update'); el.hidden = false; el.replaceChildren(document.createTextNode(t('updateAvail') + v + ' '));
     const now = document.createElement('button'); now.className = 'ghost'; now.textContent = t('updateNow');
@@ -673,14 +912,79 @@ async function checkUpdate() {
   } catch { /* offline: nothing to say */ }
 }
 
+function wireArtwork() {
+  const key = 'rez-launch-backdrop';
+  const fileInput = $('#artwork-file');
+  const reset = $('#artwork-reset');
+  const apply = (data) => {
+    // Only a supported raster data URI can become a CSS image.
+    const image = /^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(data || '') ? data : '';
+    $('.launch-hero').style.setProperty('--launcher-artwork', image ? `url("${image}")` : '');
+    reset.disabled = !image;
+  };
+  try { apply(localStorage.getItem(key)); } catch {}
+  $('#artwork-choose').onclick = () => fileInput.click();
+  reset.onclick = () => {
+    try { localStorage.removeItem(key); } catch {}
+    apply('');
+  };
+  fileInput.onchange = async () => {
+    const file = fileInput.files[0];
+    fileInput.value = '';
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 2_000_000) {
+      toast('Choose a PNG, JPEG, or WebP up to 2 MB.', 'err');
+      return;
+    }
+    try {
+      const data = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      const img = new Image();
+      img.src = data;
+      await img.decode();
+      localStorage.setItem(key, data);
+      apply(data);
+    } catch {
+      toast('Could not read or save that backdrop.', 'err');
+    }
+  };
+}
+
 function wire() {
   const win = T.window.getCurrentWindow();
   $('#btn-min').onclick = () => win.minimize();
   $('#btn-max').onclick = () => win.toggleMaximize();
   $('#btn-close').onclick = () => win.close();
-  $$('.nav[data-view]').forEach((b) => { b.onclick = () => show(b.dataset.view); });
+  $$('.primary-tabs button').forEach((b) => { b.onclick = () => show(navigation[b.dataset.section][0][0]); });
+  $$('[data-route]').forEach((b) => { b.onclick = () => show(b.dataset.route); });
+  wireArtwork();
+  $('#review-updates').onclick = () => { show('play'); checkUpdate(); };
+  $$('[data-console]').forEach((button) => {
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        state = await invoke('set_own_picture', { picture: button.dataset.console });
+        renderSettings(); renderChecks();
+      } catch (err) { toast(errText(err), 'err'); }
+      finally { button.disabled = false; }
+    };
+  });
+  $('#verify-readiness').onclick = async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await refreshState();
+      await loadPreplay();
+      analysis = await invoke('analyse_pc');
+      renderHeroHardware();
+    } catch (e) { toast(errText(e), 'err'); }
+    finally { button.disabled = false; }
+  };
   $('#btn-discord').onclick = () => invoke('open_link', { which: 'discord' });
-  $('#btn-gtahub').onclick = () => invoke('open_link', { which: 'gtahub' });
   $$('[data-link]').forEach((b) => { b.onclick = () => invoke('open_link', { which: b.dataset.link }); });
   $('#m-add').onclick = addToSunshine;
   $('#m-refresh').onclick = loadMobile;
@@ -706,7 +1010,13 @@ function wire() {
   $('#play-rt').onchange = (e) => saveConfig({ ray_tracing: e.target.checked, rt_chosen: true });
   $('#play-fg').onchange = (e) => saveConfig({ frame_generator: e.target.value });
   $('#play-hdr').onchange = (e) => saveConfig({ hdr_off: e.target.value === 'off', hdr_on: e.target.value === 'on' });
-  $('#f10-reset').onclick = () => saveConfig({ f10: {} });
+  $('#f10-reset').onclick = () => {
+    const groups = overrideRoutes[activeRoute];
+    const keys = new Set((state.f10 || []).filter((row) => !groups || groups.includes(row.group)).map((row) => row.key));
+    const f10 = Object.fromEntries(Object.entries(state.config.f10 || {}).filter(([key]) => !keys.has(key)));
+    graphicsPreset = null;
+    saveConfig({ f10 });
+  };
   $('#play-quality').onchange = (e) => saveConfig({ quality: e.target.value });
   $('#play-amd-profile').onchange = (e) => saveConfig({ amd_profile: e.target.value });
   $('#play-vehicle-camera').onchange = (e) => saveConfig({ vehicle_auto_center: e.target.value });
@@ -751,7 +1061,23 @@ function wire() {
       renderSettings(); toast(t('saved'), 'ok');
     } catch (e) { toast(String(e), 'err'); }
   };
-  $('#btn-play').onclick = () => startGame($('#play-version').value);
+  $('#btn-play').onclick = sessionAction;
+  $('#hero-play').onclick = sessionAction;
+  $('#f10-search').addEventListener('input', filterF10);
+  $('#f10-changed').addEventListener('change', filterF10);
+  $('#apply-graphics-preset').onclick = async ({ currentTarget: button }) => {
+    const selected = graphicsPreset;
+    if (!selected) return;
+    button.disabled = true;
+    try {
+      state = await invoke('apply_level', { level: selected.level });
+      graphicsPreset = null;
+      renderSettings();
+      renderChecks();
+      toast(t('saved'), 'ok');
+    } catch (e) { toast(errText(e), 'err'); }
+    finally { button.disabled = false; }
+  };
   $('#profile-apply').onclick = async () => {
     try { state = await invoke('apply_profile', { id: $('#profile').value }); renderSettings(); renderChecks(); toast(t('profile.applied'), 'ok'); }
     catch (e) { toast(errText(e), 'err'); }
@@ -795,6 +1121,138 @@ function renderProfiles(keep) {
   sel.replaceChildren(...BUILTIN_PROFILES.filter((id) => id !== 'rt-pretty' || !noRtSwitch()).map((id) => new Option(t(`prof.${id}`), id)),
     ...Object.keys(state.config.profiles || {}).map((n) => new Option(n, n)));
   if ([...sel.options].some((o) => o.value === was)) sel.value = was;
+  renderLaunchProfiles();
+}
+
+let quickLaunching = false;
+
+function renderLaunchProfiles() {
+  if (!state) return;
+  const section = $('#launch-profiles');
+  section.hidden = state.profiles_useful === false;
+  const list = $('#profile-cards');
+  list.replaceChildren();
+  if (section.hidden) return;
+  const tag = $('#play-version').value;
+  for (const option of [...$('#profile').options].slice(0, 6)) {
+    const button = el('button', 'quick-profile');
+    button.type = 'button';
+    button.disabled = !tag || !launchReady || session.running || starting || preparing || quickLaunching || busy.size > 0 || !!launchAt;
+    button.append(el('strong', '', option.label), el('span', '', 'Apply & play →'));
+    button.onclick = async () => {
+      if (quickLaunching || preparing || starting || busy.size || session.running || launchAt) return;
+      quickLaunching = true;
+      renderSession();
+      renderLaunchProfiles();
+      try {
+        state = await invoke('apply_profile', { id: option.value });
+        renderSettings();
+        renderChecks();
+        await startGame(tag);
+      } catch (e) { toast(errText(e), 'err'); }
+      finally { quickLaunching = false; renderChecks(); }
+    };
+    list.append(button);
+  }
+}
+
+let launchReady = false;
+let launchAt = null;
+let session = { running: false, can_stop: false };
+let sessionKnown = false;
+let sessionPolling = false;
+let stopping = false;
+let capabilities = null;
+
+function sessionTime(since) {
+  const seconds = Math.max(0, Math.floor((Date.now() - since) / 1000));
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map((part) => String(part).padStart(2, '0')).join(':');
+}
+
+function renderSession() {
+  const pending = preparing || starting || quickLaunching || busy.size > 0;
+  const status = session.running ? `Running${launchAt ? ' · ' + sessionTime(launchAt) : ''}`
+     : preparing ? 'Preparing shaders' : busy.size ? 'Managing versions…' : launchAt || pending ? 'Starting…'
+      : !state || !sessionKnown ? 'Checking session…' : launchReady ? 'Ready' : 'Setup needed';
+  if ($('#session-status').textContent !== status) $('#session-status').textContent = status;
+  const badge = session.running ? 'Live' : status === 'Ready' ? 'Ready' : '';
+  $('#top-status').hidden = !badge;
+  if ($('#top-status').textContent !== badge) $('#top-status').textContent = badge;
+  for (const button of [$('#btn-play'), $('#hero-play')]) {
+    button.textContent = session.running ? (stopping ? 'Closing…' : 'Stop game') : t('play.button');
+    button.disabled = session.running ? stopping || !session.can_stop : pending || !launchReady || !!launchAt;
+    button.title = session.running && !session.can_stop ? 'Close the game from its own menu' : '';
+  }
+}
+
+async function pollSession() {
+  if (sessionPolling) return;
+  sessionPolling = true;
+  try {
+    const next = await invoke('session_status');
+    if (!next) return;
+    const changed = session.running !== next.running;
+    if (!next.running && (session.running || launchAt && Date.now() - launchAt > 30000)) {
+      launchAt = null;
+      stopping = false;
+    }
+    if (next.running && next.started_ms) {
+      launchAt = next.started_ms;
+      if (!next.memory && session.started_ms === next.started_ms) next.memory = session.memory;
+    }
+    session = next;
+    renderVramTarget();
+    sessionKnown = true;
+    renderSession();
+    if (changed) renderLaunchProfiles();
+  } catch { /* Preflight remains the final authority when status is unavailable. */ }
+  finally { sessionPolling = false; }
+}
+
+async function sessionAction() {
+  if (!session.running) return startGame($('#play-version').value);
+  if (!session.can_stop || stopping || !await ask('Close the running ReZ game? Save your progress first.')) return;
+  stopping = true;
+  renderSession();
+  try { await invoke('stop_game'); await pollSession(); }
+  catch (err) { toast(errText(err), 'err'); }
+  finally { setTimeout(() => { stopping = false; pollSession(); }, 3000); }
+}
+
+function renderRecentSession() {
+  const box = $('#recent-session');
+  const summary = lastSession?.summary;
+  box.hidden = !summary?.windows;
+  if (box.hidden) return;
+  box.replaceChildren(el('strong', '', 'Last session'), el('span', 'mono', versionLabel(lastSession.tag)),
+    el('span', 'mono', `${fps(summary.all_fps)} median FPS`), el('span', 'mono', `${Math.round(summary.minutes)} min`));
+}
+
+function renderHeroHardware() {
+  if (!state) return;
+  const pills = $('#hero-hardware');
+  const driver = preplay.find((entry) => entry.code === 'driver');
+  const vendor = state.gpu?.vendor;
+  const hardware = analysis?.pc;
+  const adapters = state.gpu?.present || [];
+  const gpu = adapters.length === 1 && adapters[0] === vendor && hardware?.gpu ? hardware.gpu : vendor;
+  const version = $('#play-version').value;
+  pills.replaceChildren();
+  if (version) pills.append(el('span', 'hardware-pill mono', version));
+  if (gpu) pills.append(el('span', 'hardware-pill', gpu));
+  $('#graphics-hardware').hidden = !gpu;
+  $('#graphics-hardware').textContent = gpu || '';
+  if (capabilities?.avx2 != null) pills.append(el('span', `hardware-pill ${capabilities.avx2 ? 'ok' : 'warn'}`,
+    capabilities.avx2 ? 'AVX2' : 'AVX2 unavailable'));
+  if (capabilities?.dx12_sm66 != null) pills.append(el('span', `hardware-pill ${capabilities.dx12_sm66 ? 'ok' : 'warn'}`,
+    capabilities.dx12_sm66 ? 'DX12 · SM 6.6' : 'DX12 · check SM 6.6'));
+  if (driver) {
+    const version = adapters.length === 1 && adapters[0] === vendor ? hardware?.driver : '';
+    const label = driver.level === 'ok' ? (version ? `Driver ${version}` : 'Driver detected')
+      : driver.level === 'warn' ? 'Driver needs attention' : 'Driver status unknown';
+    pills.append(el('span', `hardware-pill driver-pill ${driver.level}`, label));
+  }
 }
 
 // One click back to the installed version before the chosen one.
@@ -883,11 +1341,11 @@ let skipPrep = false;
 // The unsupported-GPU question is asked once per launcher session; the answer lets the player go on.
 let gpuAccepted = false;
 async function startGame(tag, skip = false) {
-  if (!tag || preparing || starting) return;
+  if (!tag || preparing || starting || busy.size || session.running || launchAt) return;
   starting = true;
   if (isV22(tag)) skip = false;
   $('#prep-skip').hidden = isV22(tag);
-  const btn = $('#btn-play'); btn.disabled = true;
+  renderSession();
   try {
     // A preparation the launcher started after a download never holds a start.
     await invoke('stop_background_prepare').catch(() => {});
@@ -895,23 +1353,24 @@ async function startGame(tag, skip = false) {
     await refreshState();
     if (!(await ensureShell())) return;
     // The checks before a start: all warnings (shown above the button), except a game already running.
-    if ((await loadPreplay()).some((c) => c.level === 'block')) { toast(t('pp.running.block'), 'err'); return; }
-    if (preplay.some((c) => c.code === 'gpu' && c.level === 'warn') && !gpuAccepted) {
+    let checks = await loadPreplay();
+    if (checks.some((c) => c.level === 'block')) { toast(t('pp.running.block'), 'err'); return; }
+    if (checks.some((c) => c.code === 'gpu' && c.level === 'warn') && !gpuAccepted) {
       if (!(await ask(t('pp.gpu.ask')))) return;
       gpuAccepted = true;
     }
-    let dlls = preplay.find((c) => c.code === 'dlls' && c.level === 'warn');
+    let dlls = checks.find((c) => c.code === 'dlls' && c.level === 'warn');
     if (isV22(tag)) {
       if (!(await ensureRuntime(tag))) return;
-      await loadPreplay();
-      dlls = preplay.find((c) => c.code === 'dlls' && c.level === 'warn');
+      checks = await loadPreplay();
+      dlls = checks.find((c) => c.code === 'dlls' && c.level === 'warn');
     }
     if (dlls && tag === 'v2.0.0') {
       toast(t('pre.fetching'), 'ok');
       try { if (await invoke('repair_runtime', { tag })) toast(t('pre.fetched'), 'ok'); }
       catch (e) { toast(t('pre.rtfail') + errText(e), 'err'); }
-      await loadPreplay();
-      dlls = preplay.find((c) => c.code === 'dlls' && c.level === 'warn');
+      checks = await loadPreplay();
+      dlls = checks.find((c) => c.code === 'dlls' && c.level === 'warn');
     }
     if (dlls && !(await ask(fill(t('pp.dlls.ask'), { files: dlls.files.join(', ') })))) return;
     for (const why of await invoke('preflight', { tag })) {
@@ -944,6 +1403,9 @@ async function startGame(tag, skip = false) {
       if (!safe) { try { localStorage.setItem('safeDeclined', crashed); } catch {} }
     }
     const rtPrep = await invoke('play', { tag, prepared, safe });
+    launchAt = Date.now();
+    pollSession();
+    renderSession();
     toast(rtPrep ? t('rtPreparing') : t('started'), 'ok');
   } catch (e) { toast(errText(e), 'err'); }
   finally { renderRollback(); setTimeout(() => { starting = false; renderChecks(); }, 4000); }
@@ -1016,7 +1478,9 @@ $('#saves-over').onclick = () => changeSaves('start-over', '', 'saves.askOver');
 $('#saves-keep').onclick = () => { changeSaves('keep', $('#saves-name').value.trim() || t('saves.name')); $('#saves-name').value = ''; };
 
 T.event.listen('game-closed', ({ payload }) => {
+  launchAt = null; stopping = false; pollSession();
   lastSession = payload;
+  renderRecentSession();
   // The last run's screen, read from the runtime's own log (and the run before it, to compare).
   showLastRun(payload);
   loadPerf();
@@ -1027,6 +1491,7 @@ T.event.listen('game-closed', ({ payload }) => {
 // A start that ended with an error before the game was played: its console closed with it, so
 // the reason and the end of what it wrote are shown here.
 T.event.listen('game-failed', ({ payload }) => {
+  launchAt = null; stopping = false; pollSession();
   const f = payload;
   const body = $('#fps-body'); body.replaceChildren();
   const code = f.code == null ? '?' : `${f.code} (0x${(f.code >>> 0).toString(16).toUpperCase().padStart(8, '0')})`;
@@ -1055,7 +1520,7 @@ async function createReport() {
 
 async function analyse() {
   $('#pc-rec').replaceChildren(el('div', 'muted', t('pc.analysing')));
-  try { analysis = await invoke('analyse_pc'); renderAnalysis(); }
+  try { analysis = await invoke('analyse_pc'); renderAnalysis(); renderHeroHardware(); }
   catch (e) { toast(String(e), 'err'); }
 }
 
@@ -1241,7 +1706,22 @@ async function findTables(loud) {
   loadReleases();
   const gave = await invoke('give_default_picture').catch(() => false);
   wire();
-  state = await invoke('get_state');
+  try {
+    state = await invoke('get_state');
+  } catch (err) {
+    show('versions');
+    toast(errText(err), 'err');
+    return;
+  } finally {
+    $('#startup-splash').hidden = true;
+  }
+  show('play');
+  pollSession();
+  setInterval(() => { if (!document.hidden) pollSession(); }, 4500);
+  setInterval(renderSession, 1000);
+  invoke('launch_capabilities').then((value) => { capabilities = value; renderHeroHardware(); }).catch(() => {});
+  invoke('analyse_pc').then((value) => { analysis = value; renderHeroHardware(); renderVramTarget(); }).catch(() => {});
+  invoke('history').then((history) => { if (!lastSession) lastSession = history.at(-1) || null; renderRecentSession(); }).catch(() => {});
   if (state.tables_needed && !state.tables_ok) await findTables(false);
   renderSettings(); applyLang();
   if (gave) toast(t('defaults.given'), 'ok');
@@ -1414,10 +1894,19 @@ Object.assign(STRINGS.en, {
 
 // The checks before PLAY (read on this PC; only "block" stops a start).
 let preplay = [];
+let preplayRequest = 0;
 async function loadPreplay() {
-  try { preplay = await invoke('preplay_checks', { tag: $('#play-version').value || '' }); } catch { preplay = []; }
-  renderPreplay();
-  return preplay;
+  const tag = $('#play-version').value || '';
+  const request = ++preplayRequest;
+  let entries = [];
+  try { entries = await invoke('preplay_checks', { tag }); } catch {}
+  if (request === preplayRequest && tag === $('#play-version').value) {
+    preplay = entries;
+    renderPreplay();
+    renderHeroHardware();
+    renderReadiness();
+  }
+  return entries;
 }
 
 function renderPreplay() {
@@ -1431,6 +1920,13 @@ function renderPreplay() {
     const d = el('div', `item ${c.level === 'warn' || c.level === 'block' ? 'warn' : ''}`);
     if (c.level === 'unknown') d.append(el('b', '', `? ${fill(t(`pp.${c.code}`), vars)}`), el('p', '', t('pp.unknown')));
     else d.append(el('b', '', `${c.level === 'info' ? 'ℹ' : '⚠'} ${fill(t(`pp.${c.code}.${c.level}`), vars)}`));
+    const routes = { disk: 'storage', driver: 'pc', gpu: 'pc', ram: 'pc', commit: 'pc', dlls: 'versions' };
+    if (c.code === 'folder' || routes[c.code]) {
+      const action = el('button', 'ghost', c.code === 'folder' ? 'Choose folder' : 'Open diagnostics');
+      action.type = 'button';
+      action.onclick = () => c.code === 'folder' ? $('#pick-game').click() : show(routes[c.code]);
+      d.append(action);
+    }
     list.append(d);
   }
   const fine = preplay.filter((c) => c.level === 'ok').map((c) => `✓ ${fill(t(`pp.${c.code}`), { n: c.value ?? '?' })}`);
@@ -1941,6 +2437,7 @@ $('#nv-heap-off').onclick = (e) => nvProfile('remove', e.currentTarget);
 
 // V2.2 on: the card memory (VRAM) and RAM choices; the facts of the chosen card come from the launcher.
 let memAdvice = null;
+let memAdviceTag = null;
 let memAsked = false;
 let memTag = null;
 function memoryVersion() {
@@ -1954,7 +2451,9 @@ async function loadMemoryAdvice() {
   try { result = await invoke('memory_advice'); } catch { /* keep controls visible with status */ }
   if (memoryVersion() !== tag) return;
   memAdvice = result;
+  memAdviceTag = tag;
   renderMemory();
+  renderVramTarget();
 }
 function isV22(tag) {
   const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(tag || '');

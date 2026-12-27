@@ -47,6 +47,13 @@ fn cursor() -> Option<[f32; 2]> {
     Some([point.x as f32 / rect.right as f32, point.y as f32 / rect.bottom as f32])
 }
 
+pub(super) fn client_animations() -> bool {
+    let mut enabled = 0i32;
+    // SAFETY: this read-only system setting writes one Win32 BOOL.
+    let ok = unsafe { wm::SystemParametersInfoW(wm::SPI_GETCLIENTAREAANIMATION, 0, (&raw mut enabled).cast(), 0) };
+    ok != 0 && enabled != 0
+}
+
 /// This poll's mouse. `true` if the panel is to be drawn again.
 pub(super) fn poll(s: &mut State) -> bool {
     let output = RUN_OUTPUT.lock().unwrap_or_else(|e| e.into_inner()).size;
@@ -79,7 +86,12 @@ pub(super) fn step(s: &mut State, point: [f32; 2], down: [bool; 2], wheel: i32) 
         changed = true;
     }
     let (categories, rows) = s.menu.shown;
-    let at = view::hit(point, categories, rows);
+    let at = view::hit(point, categories, rows).map(|hit| match hit {
+        Hit::Row(slot, Spot::Body) if s.menu.quality_rows & (1 << slot) != 0 => {
+            Hit::Row(slot, view::quality_hit(slot, point).map_or(Spot::Body, Spot::Quality))
+        }
+        _ => hit,
+    });
     if moved
         && s.menu.edit.is_none()
         && let Some(Hit::Row(slot, _)) = at
@@ -112,6 +124,20 @@ pub(super) fn step(s: &mut State, point: [f32; 2], down: [bool; 2], wheel: i32) 
 fn click(s: &mut State, hit: Hit) {
     match hit {
         Hit::Close => close(s),
+        Hit::ResetSetting => {
+            let page = s.menu.page;
+            if page != super::CONTROLS_PAGE
+                && let Some(&o) = super::on_page(s, page).get(s.menu.cursor[page])
+                && !s.opts[o].def.read_only()
+                && s.opts[o].env.is_none()
+                && (s.opts[o].wanted.is_some() || s.menu.edit.is_some())
+            {
+                fov::cancel(s);
+                s.menu.edit = None;
+                s.menu.note = None;
+                super::change(s, o, None);
+            }
+        }
         Hit::Category(i) => {
             fov::cancel(s);
             s.menu.edit = None;
@@ -133,6 +159,15 @@ fn click(s: &mut State, hit: Hit) {
                 Spot::Body => act_on(s, CONFIRM),
                 Spot::Previous => step_row(s, false),
                 Spot::Next => step_row(s, true),
+                Spot::Quality(at) => {
+                    if let Some(o) = super::quality_row(s, slot) {
+                        if s.menu.edit.is_some() {
+                            s.menu.edit = Some(at);
+                        } else {
+                            super::change(s, o, super::pick(at));
+                        }
+                    }
+                }
             }
         }
     }

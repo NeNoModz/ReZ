@@ -1,0 +1,92 @@
+name: ReZ Twilight Windows
+on:
+  push:
+    branches: [experiment/ui-overhaul]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - name: Check out exact revision
+        shell: bash
+        run: |
+          git init --object-format=sha256
+          git config core.autocrlf false
+          git fetch --depth=1 https://github.com/NeNoModz/ReZ "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Test launcher switch forwarding
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          . ./scripts/ENV_AMD.ps1
+          $root = Join-Path ([IO.Path]::GetTempPath()) ('rez-render-' + [guid]::NewGuid())
+          $env:REZ_LAUNCHER_SWITCHES = 'GPU_VENDOR=AMD'
+          $env:REZ_AMD_GI_PROBES = '1'
+          $env:REZ_GI_WIDE_GATHER = '1'
+          Set-BogdyEngineEnvironment -Root $root -Cache (Join-Path $root 'cache') -Data (Join-Path $root 'data') | Out-Null
+          if ($env:REZ_AMD_GI_PROBES -ne '1' -or $env:REZ_GI_WIDE_GATHER -ne '1') { throw 'A GI switch was lost' }
+      - name: Test rendering and settings
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python tools/check_amd_rt.py
+          cargo test --locked -p rez-game -p rez-shader -p rez-gpu -p rez-hle --lib
+      - name: Build Windows experiment
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:REZ_BUILD_ID = 'rez-twilight'
+          ./scripts/BUILD_AMD.ps1 -CpuTarget x86-64-v3
+          $built = Get-ChildItem build/artifacts -Directory | Select-Object -First 1
+          if (!$built) { throw 'Missing experiment build' }
+          New-Item -ItemType Directory output | Out-Null
+          Copy-Item -LiteralPath scripts/engine-switches.txt -Destination output
+          foreach ($name in 'rez-engine.exe', 'build-info.json', 'shader-replace', 'shader-replace-amd') {
+            Copy-Item -Recurse -LiteralPath (Join-Path $built.FullName $name) -Destination output
+          }
+      - name: Verify the packaged AMD GI route
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo test --locked -p rez-gpu --lib packaged_final_gather_pair_loads_for_amd -- --ignored
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Twilight-engine
+          path: output/
+          if-no-files-found: error
+          retention-days: 30
+  launcher:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - name: Check out exact revision
+        shell: bash
+        run: |
+          git init --object-format=sha256
+          git config core.autocrlf false
+          git fetch --depth=1 https://github.com/NeNoModz/ReZ "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Test and build launcher
+        shell: pwsh
+        run: |
+          npm ci --prefix launcher
+          if ($LASTEXITCODE) { throw 'npm install failed' }
+          cargo test --locked --manifest-path launcher/src-tauri/Cargo.toml
+          if ($LASTEXITCODE) { throw 'Launcher tests failed' }
+          Push-Location launcher
+          npm run build
+          if ($LASTEXITCODE) { throw 'Launcher build failed' }
+          Pop-Location
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Twilight-launcher
+          path: launcher/src-tauri/target/release/rez-launcher.exe
+          if-no-files-found: error

@@ -3,49 +3,63 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BY REZ AMD PORT PC EDITION</title>
+  <title>ReZ Launcher</title>
+  <link rel="icon" type="image/svg+xml" href="rez-logo.svg">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="workspace.css">
 </head>
 <body>
-  <div class="backdrop" aria-hidden="true">
-    <svg class="arcs" viewBox="0 0 1000 760" preserveAspectRatio="xMaxYMax slice" fill="none"><circle cx="1000" cy="760" r="150"/><circle cx="1000" cy="760" r="206"/><circle cx="1000" cy="760" r="262"/><circle cx="1000" cy="760" r="318"/><circle cx="1000" cy="760" r="374"/><circle cx="1000" cy="760" r="430"/><circle cx="1000" cy="760" r="486"/><circle cx="1000" cy="760" r="542"/><circle cx="1000" cy="760" r="598"/><circle cx="1000" cy="760" r="654"/><circle cx="1000" cy="760" r="710"/></svg>
-  </div>
-
-  <header class="titlebar" data-tauri-drag-region>
-    <div class="brand" data-tauri-drag-region>
-      <img class="vi-mark" src="rez-icon.png" alt="" width="26" height="26">
-      <span class="brand-text" data-tauri-drag-region>BY REZ <em>AMD PORT PC EDITION</em></span>
+  <header class="desktop-header">
+    <div class="titlebar" data-tauri-drag-region>
+      <div class="brand" data-tauri-drag-region>
+        <img class="rez-mark" src="rez-logo.svg" alt="" width="36" height="36">
+        <span class="brand-text" data-tauri-drag-region>ReZ</span>
+      </div>
+      <nav class="primary-tabs" aria-label="Launcher">
+        <button type="button" data-section="play">Play</button>
+        <button type="button" data-section="settings">Settings</button>
+        <button type="button" data-section="saves">Saves</button>
+        <button type="button" data-section="mods">Mods</button>
+        <button type="button" data-section="system">System</button>
+      </nav>
+      <div class="window-actions">
+        <span class="top-version mono" id="top-version"></span>
+        <span class="top-status" id="top-status" aria-hidden="true"></span>
+        <button class="ghost" id="btn-discord">Discord</button>
+        <div class="win-buttons">
+          <button id="btn-min" aria-label="Minimize">−</button>
+          <button id="btn-max" aria-label="Maximize">□</button>
+          <button id="btn-close" class="close" aria-label="Close">×</button>
+        </div>
+      </div>
     </div>
-    <div class="win-buttons">
-      <button id="btn-min" title="Minimize" aria-label="Minimize">&#xE921;</button>
-      <button id="btn-max" title="Maximize" aria-label="Maximize">&#xE922;</button>
-      <button id="btn-close" class="close" title="Close" aria-label="Close">&#xE8BB;</button>
+    <div class="subnav">
+      <nav id="subnav-links" aria-label="Section"></nav>
+      <div class="subnav-tools">
+        <label class="f10-search" id="toolbar-search" hidden>
+          <span class="visually-hidden">Find a setting</span>
+          <input id="f10-search" type="search" placeholder="Find a setting" autocomplete="off" aria-controls="f10-groups">
+        </label>
+        <div id="profile-field">
+          <label class="visually-hidden" for="profile">Profile</label>
+          <select id="profile" aria-label="Profile"></select>
+          <button class="ghost" id="profile-apply" data-i18n="profile.apply">Apply</button>
+        </div>
+      </div>
     </div>
   </header>
-
   <div class="shell">
-    <nav class="sidebar">
-      <button class="nav active" data-view="play" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg><span data-i18n="nav.play">Play</span></button>
-      <button class="nav" data-view="saves"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12V21l-6-4.2L6 21z"/></svg><span data-i18n="nav.saves">Saved games</span></button>
-      <button class="nav" data-view="storage"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span data-i18n="nav.storage">Storage</span></button>
-      <button class="nav" data-view="versions"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l9 4.5-9 4.5L3 8z"/><path d="M3 12.5l9 4.5 9-4.5"/><path d="M3 16.5l9 4.5 9-4.5"/></svg><span data-i18n="nav.versions">Versions</span></button>
-      <button class="nav" data-view="pc"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12.5" rx="1.5"/><path d="M8.5 20.5h7M12 16.5v4"/></svg><span data-i18n="nav.pc">My PC</span></button>
-      <button class="nav" data-view="perf"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19a9 9 0 1 1 16 0"/><path d="M12 15l4.5-5"/></svg><span data-i18n="nav.perf">Performance</span></button>
-      <button class="nav" data-view="mods"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span data-i18n="nav.mods">Mods</span></button>
-      <button class="nav" data-view="mobile"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg><span data-i18n="nav.mobile">Phone</span></button>
-      <button class="nav" data-view="experimental"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6l-6 10a1.3 1.3 0 0 0 1.1 2h13.8a1.3 1.3 0 0 0 1.1-2L14 9V3M7.6 15h8.8"/><path d="M10 17.5h.01M14 19h.01"/></svg><span>Experimental</span></button>
-      <button class="nav" data-view="settings"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg><span data-i18n="nav.settings">Settings</span></button>
-      <button class="nav" data-view="news"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M7 9h10M7 12.5h10M7 16h6"/></svg><span data-i18n="nav.news">News</span></button>
-      <div class="spacer"></div>
-      <button class="nav social" id="btn-discord"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-5 4v-4H4z"/></svg>Upstream Discord</button>
-      <button class="nav social" id="btn-gtahub"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg>GTAHub</button>
-
-      <div class="ver" id="launcher-version"></div>
-    </nav>
-
     <main>
+        <div class="startup-splash" id="startup-splash" role="status">
+          <img src="rez-logo.svg" alt="" width="76" height="76">
+          <span class="rez-wordmark">ReZ</span>
+          <span class="muted">Loading launcher…</span>
+        </div>
         <div class="panel prep" id="prep" hidden>
-          <div class="prep-text" id="prep-text" role="status"></div>
+          <div class="prep-heading">
+            <img class="rez-mark" src="rez-logo.svg" alt="" width="32" height="32">
+            <div class="prep-text" id="prep-text" role="status"></div>
+          </div>
           <div class="bar" role="progressbar" aria-labelledby="prep-text" aria-valuemin="0" aria-valuemax="100"><div id="prep-bar"></div></div>
           <pre class="fail-tail" id="prep-tail" hidden></pre>
           <div class="row-buttons">
@@ -55,18 +69,36 @@
         </div>
       <!-- PLAY -->
       <section class="view active" id="view-play">
-        <div class="hero">
-          <img class="hero-logo" src="rez-icon.png" alt="" width="96" height="96">
-          <div class="hero-copy">
-            <p class="tag">BY REZ · <span data-i18n="hero.sub">Experimental AMD port</span></p>
-            <h1>BY REZ AMD PORT PC EDITION</h1>
+        <section class="launch-hero" aria-labelledby="session-heading">
+          <div class="hero-content">
+            <h1 id="session-heading">ReZ</h1>
+            <div class="hardware-pills" id="hero-hardware" aria-live="polite"></div>
+            <div class="hero-actions">
+              <button id="hero-play" class="play" data-i18n="play.button" disabled>PLAY</button>
+              <button class="ghost" data-route="graphics">Graphics settings</button>
+            </div>
+            <p id="gpu-warn" class="gpu-warn" role="status" hidden></p>
           </div>
-        </div>
-
+        </section>
         <div class="update" id="launcher-update" role="status" hidden></div>
         <div class="update" id="new-version" role="status" hidden></div>
 
-        <div class="panel console">
+        <section class="launch-profiles" id="launch-profiles" aria-labelledby="launch-profile-heading" hidden>
+          <h2 id="launch-profile-heading">Quick launch</h2>
+          <div id="profile-cards"></div>
+        </section>
+
+        <section id="recent-session" class="recent-session" aria-label="Recent session" hidden></section>
+        <div class="launch-dashboard">
+          <section class="panel session-card" aria-labelledby="readiness-heading">
+            <div class="card-heading">
+              <h2 id="readiness-heading">Readiness</h2>
+              <button class="ghost" id="verify-readiness">Verify</button>
+            </div>
+            <div id="checks" class="checks" aria-live="polite"></div>
+          </section>
+        <section class="panel console" aria-labelledby="launch-options">
+          <h2 id="launch-options">Launch options</h2>
           <div class="play-panel">
             <div class="field">
               <label for="play-version" data-i18n="play.version">Version</label>
@@ -82,24 +114,6 @@
                 <option value="1080p-fsr" data-i18n="pic.1080fsr">1440p (1080p scene) + AMD FSR (+FG)</option>
                 <option value="series-s" data-i18n="pic.s">Series S without FSR</option>
                 <option value="series-x" data-i18n="pic.x">Series X (game default)</option>
-              </select>
-            </div>
-            <div class="field" id="play-fg-field">
-              <label for="play-fg" data-i18n="play.fg">Frame generation</label>
-              <select id="play-fg">
-                <option value="" data-i18n="pic.game" hidden>As the in-game menu says (F10)</option>
-                <option value="fsr" data-i18n="fg.fsr">AMD FSR 2X</option>
-                <option value="xess" data-i18n="fg.xess">XeSS</option>
-                <option value="off" data-i18n="fg.off">Off</option>
-              </select>
-              <small class="warn-note" id="play-fg-note" role="status" data-i18n="fg.needsUpscaler" hidden>No frame generation without an upscaler: this picture turns it off. Choose AMD FSR or XeSS under “More game menu options”.</small>
-            </div>
-            <div class="field" id="play-quality-field">
-              <label for="play-quality" data-i18n="play.quality">Image quality</label>
-              <select id="play-quality">
-                <option value="" data-i18n="pic.game" hidden>As the in-game menu says (F10)</option>
-                <option value="performance" data-i18n="q.perf">Performance (AMD FSR)</option>
-                <option value="quality" data-i18n="q.native">Quality (native, fewer FPS)</option>
               </select>
             </div>
             <div class="field" id="play-hdr-field">
@@ -145,10 +159,8 @@
                 <button type="button" role="radio" data-gpu="NVIDIA" aria-checked="false">NVIDIA</button>
               </div>
             </div>
-            <button id="btn-play" class="play" data-i18n="play.button">PLAY</button>
           </div>
-          <p class="gpu-warn" id="gpu-warn" role="status" hidden></p>
-          <div class="checks" id="checks"></div>
+        </section>
         </div>
         <p class="muted small own-note" id="own-note" hidden></p>
         <div class="panel">
@@ -156,6 +168,82 @@
           <p class="muted small" id="owned-addons-note" data-i18n="ownedAddons.note">Compatibility for legitimately purchased content only. This is your declaration; it does not verify purchases or accounts.</p>
         </div>
 
+        <div class="profile-panel">
+          <p class="muted small" id="profile-own" data-i18n="profile.own" hidden>In this version profiles change nothing: everything is chosen in the game's own menu (F1).</p>
+          <button class="ghost" id="profile-save" data-i18n="profile.save">Save current…</button>
+          <button class="ghost" id="profile-delete" data-i18n="profile.delete">Delete</button>
+          <button class="ghost" id="btn-rollback" hidden></button>
+          <button class="ghost" id="btn-last-run" data-i18n="last.button">Last session: FPS</button>
+        </div>
+
+        <div class="status-grid">
+          <div class="panel preplay" id="preplay" hidden></div>
+          <div class="panel cache-panel" id="cache-state" hidden></div>
+        </div>
+      </section>
+
+      <section class="view" id="view-graphics">
+        <header class="graphics-heading">
+          <div><h1>Graphics</h1><p id="graphics-hardware" class="graphics-hardware mono" hidden></p><p class="muted">Launch overrides apply the next time you play. Use F10 to adjust the current session.</p></div>
+        </header>
+        <p class="muted" id="f10-unavailable" hidden>Graphics overrides are unavailable for the selected version.</p>
+        <div id="f10-panel" hidden>
+          <div id="graphics-presets" class="graphics-presets" role="group" aria-label="Preview graphics presets" hidden></div>
+          <div class="graphics-workspace">
+            <div class="graphics-controls">
+              <div class="console-segments" id="console-quality" hidden>
+                <strong id="console-quality-label">Console quality</strong>
+                <div role="group" aria-labelledby="console-quality-label">
+                  <button type="button" data-console="series-s">Series S</button>
+                  <button type="button" data-console="series-x">Series X</button>
+                  <button type="button" disabled title="This build exposes Xbox Series profiles">PS5 Pro</button>
+                </div>
+              </div>
+              <p id="f10-empty" class="muted" role="status" hidden>No matching settings.</p>
+              <div id="f10-groups"></div>
+            </div>
+            <div class="graphics-inspector">
+            <section class="vram-summary" aria-labelledby="vram-heading">
+              <div class="graphics-summary-heading"><h2 id="vram-heading">VRAM</h2><span class="mono" id="vram-capacity">—</span></div>
+              <div class="capacity-track"><span id="vram-segments"></span><i id="vram-target-tick" hidden></i></div>
+              <p class="muted small" id="vram-note">Detecting adapter memory…</p>
+            </section>
+            <aside class="graphics-summary" aria-labelledby="graphics-summary-title">
+              <div class="graphics-summary-heading">
+                <h2 id="graphics-summary-title">Next launch</h2><span class="mono muted" id="f10-count"></span>
+              </div>
+              <p class="muted small" id="graphics-summary-note"></p>
+              <dl class="facts" id="graphics-summary-facts"></dl>
+              <button class="play" id="apply-graphics-preset" type="button" hidden>Apply preset</button>
+              <label class="changed-filter"><input type="checkbox" id="f10-changed"> <span id="f10-changed-label">Show changed (0)</span></label>
+              <button class="ghost" id="f10-reset" type="button">Reset section</button>
+            </aside>
+            </div>
+          </div>
+        </div>
+      <div id="upscaling-extras" hidden>
+        <p class="muted">These launch overrides depend on the selected version and graphics card.</p>
+        <div class="panel" id="launch-upscaling"><div class="upscale-grid">
+            <div class="field" id="play-fg-field">
+              <label for="play-fg" data-i18n="play.fg">Frame generation</label>
+              <select id="play-fg">
+                <option value="" data-i18n="pic.game" hidden>As the in-game menu says (F10)</option>
+                <option value="fsr" data-i18n="fg.fsr">AMD FSR 2X</option>
+                <option value="xess" data-i18n="fg.xess">XeSS</option>
+                <option value="off" data-i18n="fg.off">Off</option>
+              </select>
+              <small class="warn-note" id="play-fg-note" role="status" data-i18n="fg.needsUpscaler" hidden>No frame generation without an upscaler: this picture turns it off. Choose AMD FSR or XeSS under “More game menu options”.</small>
+            </div>
+            <div class="field" id="play-quality-field">
+              <label for="play-quality" data-i18n="play.quality">Image quality</label>
+              <select id="play-quality">
+                <option value="" data-i18n="pic.game" hidden>As the in-game menu says (F10)</option>
+                <option value="performance" data-i18n="q.perf">Performance (AMD FSR)</option>
+                <option value="quality" data-i18n="q.native">Quality (native, fewer FPS)</option>
+              </select>
+            </div>
+        </div></div>
+        <p id="upscaling-unavailable" class="muted" hidden>Use the in-game menu to change upscaling or frame generation for this version.</p>
         <div class="panel nv-panel" id="nv-panel" hidden>
           <h3>NVIDIA <span class="nv-card" id="nv-card"></span></h3>
           <div class="nv-grid">
@@ -195,29 +283,16 @@
           </div>
         </div>
 
-        <details class="panel f10-panel" id="f10-panel" hidden>
-          <summary><span data-i18n="f10.title">More game menu options (F10)</span><span class="muted small" id="f10-count"></span></summary>
-          <p class="muted small" data-i18n="f10.note">What you leave “as in the game menu” is not touched. What you choose here is applied at every start; in the game F10 can change it for that session.</p>
-          <div id="f10-groups"></div>
-          <div class="row-buttons"><button class="ghost" id="f10-reset" data-i18n="f10.reset">Everything as in the game menu</button></div>
-        </details>
+      </div>
+      </section>
 
-        <div class="profile-panel">
-          <p class="muted small" id="profile-own" data-i18n="profile.own" hidden>In this version profiles change nothing: everything is chosen in the game's own menu (F1).</p>
-          <div class="field" id="profile-field">
-            <label for="profile" data-i18n="profile.label">Profile</label>
-            <select id="profile"></select>
-          </div>
-          <button class="ghost" id="profile-apply" data-i18n="profile.apply">Apply</button>
-          <button class="ghost" id="profile-save" data-i18n="profile.save">Save current…</button>
-          <button class="ghost" id="profile-delete" data-i18n="profile.delete">Delete</button>
-          <button class="ghost" id="btn-rollback" hidden></button>
-          <button class="ghost" id="btn-last-run" data-i18n="last.button">Last session: FPS</button>
-        </div>
-
-        <div class="status-grid">
-          <div class="panel preplay" id="preplay" hidden></div>
-          <div class="panel cache-panel" id="cache-state" hidden></div>
+      <section class="view" id="view-radio">
+        <div class="view-head dashboard-heading"><h1>Radio</h1></div>
+        <div class="panel radio-panel">
+          <h2>Spotify Car Radio</h2>
+          <p>In game, open <kbd>F2</kbd> → Spotify Car Radio to view plugin status or control tracks. Select the Spotify station on the radio wheel to listen.</p>
+          <p>Keep Spotify desktop running. The in-game radio panel supplies the Spotify Connect setup link.</p>
+          <button class="ghost" data-route="mods">Open Mod Manager</button>
         </div>
       </section>
 
@@ -338,6 +413,15 @@
       <section class="view" id="view-settings">
         <div class="view-head"><h2 data-i18n="settings.title">Settings</h2></div>
         <div class="settings-grid columns">
+          <div class="panel">
+            <h3>Launcher appearance</h3>
+            <p class="muted small">Choose a local PNG, JPEG, or WebP up to 2 MB for the Play backdrop.</p>
+            <input type="file" id="artwork-file" accept="image/png,image/jpeg,image/webp" hidden>
+            <div class="row-buttons">
+              <button class="ghost" id="artwork-choose">Choose backdrop</button>
+              <button class="ghost" id="artwork-reset" disabled>Restore default</button>
+            </div>
+          </div>
           <div class="panel">
             <h3 data-i18n="settings.folders">Folders</h3>
             <div class="field">
@@ -554,6 +638,14 @@
     </form>
   </dialog>
 
+  <footer class="session-footer">
+    <div class="release-status">
+      <span class="mono" id="launcher-version"></span>
+      <button class="text-action" id="review-updates" type="button">Check updates</button>
+    </div>
+    <div id="session-status" class="mono" role="status">Checking session…</div>
+    <button id="btn-play" class="play" type="button" disabled>PLAY</button>
+  </footer>
   <div class="toast" id="toast" role="status" hidden></div>
   <script src="app.js"></script>
 </body>

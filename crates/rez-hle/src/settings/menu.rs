@@ -49,6 +49,7 @@ const DIRECTIONS: u32 = UP | DOWN | LEFT | RIGHT;
 /// A direction held repeats after this, then this often.
 const REPEAT_AFTER: Duration = Duration::from_millis(350);
 const REPEAT_EVERY: Duration = Duration::from_millis(90);
+const SAMPLE_EVERY: Duration = Duration::from_secs(1);
 /// Bound the wait for neutral input after closing (#1078, @oVolkra's #1118).
 const SWALLOW_MAX: Duration = Duration::from_secs(2);
 
@@ -267,6 +268,14 @@ pub(super) struct Menu {
     mouse: mouse::Mouse,
     /// How many categories and rows the panel shows (the mouse's targets).
     shown: (usize, usize),
+    quality_rows: u16,
+    rendering: overlay::perf::RenderingSample,
+    sampled_at: Option<Instant>,
+    dxr_tier: Option<i32>,
+    drawn_page: Option<usize>,
+    page_enter: Option<Instant>,
+    animation_step: u8,
+    animations: bool,
 }
 
 /// The options of category `page`, by index into the state's, in the menu's
@@ -367,6 +376,10 @@ fn poll(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> bool {
             close_with(s, TOGGLE);
         } else {
             s.menu.open = true;
+            s.menu.dxr_tier = overlay::perf::ray_tracing_tier();
+            s.menu.drawn_page = None;
+            s.menu.animations = mouse::client_animations();
+            s.menu.sampled_at = None;
             s.menu.swallow = None;
             s.menu.mouse = mouse::Mouse::default();
             let _ = mnk::take_menu_wheel();
@@ -469,12 +482,13 @@ fn poll(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> bool {
         }
         _ => {}
     }
-    if act != 0 {
+    let redraw = if act != 0 {
         act_on(s, act);
-        if s.menu.open {
-            show(s);
-        }
-    } else if mouse::poll(s) && s.menu.open {
+        true
+    } else {
+        mouse::poll(s)
+    };
+    if s.menu.open && (redraw || advance_highlight(&mut s.menu, now) || sample_rendering(&mut s.menu, now)) {
         show(s);
     }
     true
@@ -1152,7 +1166,14 @@ fn frame(s: &State, page: usize, total: usize) -> View {
         pending: (waiting > 0).then(|| format!("{}: {waiting}", tr("menu.restart_needed", "Restart to apply"))),
         categories: shown_pages(s)
             .into_iter()
-            .map(|p| (tr(CATEGORIES[p].0, CATEGORIES[p].1), p == page))
+            .map(|p| {
+                let tab = match p {
+                    1 => tr("menu.tab.upscaling", "Upscaling"),
+                    CONTROLS_PAGE => tr("menu.tab.bindings", "Key bindings"),
+                    _ => tr(CATEGORIES[p].0, CATEGORIES[p].1),
+                };
+                (tab, p == page)
+            })
             .collect(),
         title: tr(name_key, name),
         about_title: tr(about_key, about_text),
@@ -1160,6 +1181,11 @@ fn frame(s: &State, page: usize, total: usize) -> View {
         selected: s.menu.cursor[page].min(total.saturating_sub(1)),
         first: s.menu.top[page],
         hints: hints(s),
+        gpu_busy: s.menu.rendering.gpu_busy,
+        rendered_fps: s.menu.rendering.rendered_fps,
+        vram: s.menu.rendering.vram,
+        pose_age_ms: s.menu.rendering.warp_pose_age_ms,
+        highlight: s.menu.animation_step as f32 / 4.0,
         ..View::default()
     }
 }
@@ -1212,6 +1238,9 @@ fn controls_view(s: &State) -> View {
             label: label.to_owned(),
             value,
             badge: Some(badge),
+            neighbors: None,
+            quality: None,
+            modified: false,
             arrows: control_choice_count(item) > 0,
             editing: editing.is_some() || listening,
             ..RowView::default()
@@ -1235,6 +1264,12 @@ fn controls_view(s: &State) -> View {
     });
     view.status = (status, neon::DIM);
     view
+}
+
+// Compact control labels omit derived resolution annotations. The center
+// segment and inspector retain the complete value.
+fn option_name(value: &str) -> String {
+    value.split_once("  ·  ").map_or(value, |(name, _)| name).to_owned()
 }
 
 fn settings_view(s: &State) -> View {
@@ -1262,6 +1297,15 @@ fn settings_view(s: &State) -> View {
             arrows: !locked && slider.is_none(),
             editing: edit.is_some(),
             slider,
+            quality: (!locked && is_quality(opt.def)).then(|| index(shown)),
+            modified: opt.wanted.is_some() || edit.is_some(),
+            neighbors: (!locked && slider.is_none() && opt.def.choices.len() <= 5).then(|| {
+                let n = opt.def.choices.len() + 1;
+                [n - 1, 1].map(|step| {
+                    let target = pick(step_choice(opt.def, index(shown), step, n));
+                    option_name(&shown_value(s, o, target).0)
+                })
+            }),
             quiet,
         });
     }
@@ -1270,6 +1314,40 @@ fn settings_view(s: &State) -> View {
     view.name = label(opt.def).to_owned();
     view.about = about(opt.def).to_owned();
     let to = s.menu.edit.map_or(opt.wanted, pick);
+    if !opt.def.read_only() && opt.env.is_none() {
+        view.can_reset = opt.wanted.is_some() || s.menu.edit.is_some();
+        let running = if opt.def.key == "picture_mode" {
+            match rez_gpu::console::current() {
+                rez_gpu::console::Console::SeriesS => "Series S".to_owned(),
+                _ => "Series X".to_owned(),
+            }
+        } else {
+            shown_value(s, o, opt.running).0
+        };
+        if matches!(opt.def.target, Target::OutputSize { .. }) {
+            let actual = RUN_OUTPUT.lock().unwrap_or_else(|e| e.into_inner()).size;
+            let selected = to.map(|i| rez_game::settings::size_of(opt.def.choices[i].value)).unwrap_or(actual);
+            if actual.0 > 0 && actual.1 > 0 {
+                view.pixel_areas = Some([actual, selected].map(|(w, h)| u64::from(w) * u64::from(h)));
+            }
+        } else if opt.def.target == Target::UpscalerScale
+            && let Some(upscaler) = upscaler_chosen(s)
+            && let Some([rw, rh, ow, oh]) = rez_gpu::dlss::dispatch_sizes()
+        {
+            let scale = to.map(|i| opt.def.choices[i].value).or_else(|| opt.suggested.as_ref().map(|s| s.1)).unwrap_or(0.5);
+            let code = match upscaler { "dlss" => rez_gpu::dlss::DLSS, "xess" => rez_gpu::dlss::XESS, _ => rez_gpu::dlss::FSR };
+            let (w, h) = rez_gpu::dlss::render_preview((ow, oh), scale as f32, code);
+            view.pixel_areas = Some([u64::from(rw) * u64::from(rh), u64::from(w) * u64::from(h)]);
+        }
+        view.comparison = Some([running, shown_value(s, o, to).0]);
+    }
+    if opt.def.key == "ray_tracing" || opt.def.key.starts_with("rt_") || opt.def.page == Page::RayTracing {
+        view.requirements = Some(match s.menu.dxr_tier {
+            Some(0) => "DXR unavailable on this adapter. Hardware ray tracing needs a DX12 ray tracing device.".into(),
+            Some(tier) => format!("DX12 · DXR {}.{} detected. Inline ray queries require DXR 1.1.", tier / 10, tier % 10),
+            None => "Hardware ray tracing needs DX12 DXR. Inline ray queries require DXR 1.1.".into(),
+        });
+    }
     view.effect = match (&opt.env, opt.def.env) {
         (Some((text, _)), Some(var)) => (rez_core::i18n::format("menu.fixed_by_launcher", &[&var, text]), neon::VIOLET),
         _ => effect_line(effective(s, o, to)),
@@ -1287,8 +1365,50 @@ fn settings_view(s: &State) -> View {
     view
 }
 
+fn is_quality(def: &Setting) -> bool {
+    def.choices.iter().map(|c| c.text).eq(["low", "medium", "high", "ultra"])
+}
+
+fn quality_row(s: &State, slot: usize) -> Option<usize> {
+    let page = s.menu.page;
+    let o = *on_page(s, page).get(s.menu.top[page] + slot)?;
+    let opt = &s.opts[o];
+    (is_quality(opt.def) && opt.env.is_none() && !opt.def.read_only()).then_some(o)
+}
+
+fn advance_highlight(menu: &mut Menu, now: Instant) -> bool {
+    let Some(start) = menu.page_enter else { return false };
+    let step = (now.saturating_duration_since(start).as_millis() / 38).min(4) as u8;
+    if step == 4 { menu.page_enter = None; }
+    std::mem::replace(&mut menu.animation_step, step) != step
+}
+
+fn sample_rendering(menu: &mut Menu, now: Instant) -> bool {
+    if menu.sampled_at.is_some_and(|at| now.saturating_duration_since(at) < SAMPLE_EVERY) {
+        return false;
+    }
+    menu.sampled_at = Some(now);
+    let next = overlay::perf::rendering_sample();
+    let changed = std::mem::replace(&mut menu.rendering, next);
+    // Compare at display precision, so incidental memory fluctuations do not redraw.
+    let rounded = |r: overlay::perf::RenderingSample| {
+        (r.gpu_busy.map(|n| n.round() as u32), r.vram.map(|v| v.map(|n| n / (1 << 26))),
+         r.warp_pose_age_ms.map(|n| (n * 10.0).round() as u32), r.rendered_fps.map(|n| n.round() as u32))
+    };
+    rounded(changed) != rounded(next)
+}
+
 /// The panel for the menu as it stands, shown from the next present.
 fn show(s: &mut State) {
+    let now = Instant::now();
+    if s.menu.drawn_page != Some(s.menu.page) {
+        s.menu.page_enter = (s.menu.animations && s.menu.drawn_page.is_some()).then_some(now);
+        s.menu.drawn_page = Some(s.menu.page);
+        s.menu.animation_step = if s.menu.page_enter.is_some() { 0 } else { 4 };
+    } else {
+        advance_highlight(&mut s.menu, now);
+    }
+    sample_rendering(&mut s.menu, now);
     overlay::show_scene(panel(s));
 }
 
@@ -1322,6 +1442,8 @@ fn panel(s: &mut State) -> Scene {
         settings_view(s)
     };
     s.menu.shown = (view.categories.len(), view.rows.len());
+    s.menu.quality_rows = view.rows.iter().enumerate().filter(|(_, row)| row.quality.is_some())
+        .fold(0, |mask, (i, _)| mask | (1 << i));
     view::draw(&view)
 }
 
@@ -1838,7 +1960,7 @@ mod tests {
             }
             let scene = panel(s);
             assert_eq!(s.menu.shown.1, VISIBLE.min(if page == CONTROLS_PAGE { control_rows().len() } else { on_page(s, page).len() }));
-            assert!(scene.texts().contains("BY REZ"), "{}", scene.texts());
+            assert!(scene.texts().contains("F10"), "{}", scene.texts());
             if let Ok(dir) = std::env::var("REZ_UI_SNAPSHOT") {
                 let file = std::path::Path::new(&dir).join(format!("f10-{name}-{language}.png"));
                 std::fs::write(file, overlay::scene::snapshot(&scene, 1.0)).unwrap();
@@ -1849,7 +1971,6 @@ mod tests {
 
     #[test]
     fn the_mouse_clicks_on_release_and_arrows_commit() {
-        use crate::settings::file;
         use rez_game::settings::SETTINGS;
         let def = SETTINGS.iter().find(|d| d.key == "panel_scale").unwrap();
         let path = std::env::temp_dir().join(format!("rez-mouse-menu-{}.ini", std::process::id()));
@@ -1872,7 +1993,7 @@ mod tests {
         };
         panel(&mut s);
         // The first row's "next" arrow.
-        let next = [1060.0, view::row_middle(0)];
+        let next = [view::ARROW_RIGHT + view::ARROW_W / 2.0, view::row_middle(0)];
         // A button already down when the menu opened clicks nothing.
         mouse::step(&mut s, next, [true, false], 0);
         mouse::step(&mut s, next, [false, false], 0);

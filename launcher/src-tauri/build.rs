@@ -3,32 +3,8 @@
 // pixels). The repository keeps only text, so the .ico file is stored as base64 in
 // `launcher\branding\logo-ico.json` (one JSON string); `icons\icon.ico` is its decoded copy for Tauri.
 
-fn decode_base64(text: &str) -> Vec<u8> {
-    fn value(c: u8) -> u32 {
-        match c {
-            b'A'..=b'Z' => u32::from(c - b'A'),
-            b'a'..=b'z' => u32::from(c - b'a') + 26,
-            b'0'..=b'9' => u32::from(c - b'0') + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => panic!("launcher/branding/logo-ico.json: not base64"),
-        }
-    }
-    let digits: Vec<u8> = text
-        .bytes()
-        .filter(|c| !c.is_ascii_whitespace() && *c != b'"' && *c != b'=')
-        .collect();
-    let mut out = Vec::with_capacity(digits.len() * 3 / 4);
-    for chunk in digits.chunks(4) {
-        let mut n = 0u32;
-        for (i, c) in chunk.iter().enumerate() {
-            n |= value(*c) << (18 - 6 * i);
-        }
-        let bytes = n.to_be_bytes();
-        out.extend_from_slice(&bytes[1..chunk.len()]);
-    }
-    out
-}
+#[path = "../branding/icon.rs"]
+mod icon;
 
 /// The largest PNG inside an .ico file (Windows icons keep their 256 px size as a PNG): the
 /// window icon the Linux build needs (`icons/icon.png`).
@@ -58,12 +34,8 @@ fn main() {
     if target_windows && std::env::var_os("REZ_PRETEND_LINUX").is_none() {
         println!("cargo:rustc-cfg=launcher_windows");
     }
-    let logo = std::path::Path::new("..")
-        .join("branding")
-        .join("logo-ico.json");
     let icon = std::path::Path::new("icons").join("icon.ico");
-    let text = std::fs::read_to_string(&logo).expect("launcher/branding/logo-ico.json");
-    let bytes = decode_base64(&text);
+    let bytes = icon::icon_file();
     assert!(
         bytes.starts_with(&[0, 0, 1, 0]),
         "launcher/branding/logo-ico.json is not an .ico file"

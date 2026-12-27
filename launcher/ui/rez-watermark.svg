@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 42">
+  <clipPath id="horizon">
+    <path d="M0 0H64V31H0ZM0 35H64V64H0Z" />
+  </clipPath>
+  <g id="monogram" fill="#FFFFFF" clip-path="url(#horizon)" transform="translate(-8 -12)">
+    <path fill-rule="evenodd" d="M18 15h16l6 6-2 8-7 6 5 9-8 3-6-12h-3l-3 11H9Zm5 7-2 7h9l3-3 1-4Z" />
+    <path d="M43 23h13l-2 7-16 13h13l-2 7H27l2-7 16-13h-4Z" />
+  </g>
+</svg>

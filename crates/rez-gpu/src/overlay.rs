@@ -56,6 +56,8 @@ pub enum Band {
     Plain,
     /// The panel's title row.
     Title,
+    /// The startup title with the shared launcher mark.
+    BrandTitle,
     /// The row the cursor is on.
     Selected,
     /// A thin row with a line across.
@@ -545,7 +547,7 @@ fn tone(t: Tone) -> [u8; 3] {
 
 fn row_height(band: &Band, look: &Look) -> u32 {
     match band {
-        Band::Title => TITLE_H,
+        Band::Title | Band::BrandTitle => TITLE_H,
         Band::Rule => RULE_H,
         Band::Bars(_) | Band::Head => 2 * look.row,
         Band::Meter { thick, .. } => u32::from(*thick) + 3,
@@ -556,7 +558,7 @@ fn row_height(band: &Band, look: &Look) -> u32 {
 /// Where the first row starts before scaling: a title row against the
 /// border, any other a margin below it.
 fn top(panel: &Panel, look: &Look) -> u32 {
-    if panel.rows.first().is_some_and(|r| r.band == Band::Title) { 1 } else { look.margin }
+    if panel.rows.first().is_some_and(|r| matches!(r.band, Band::Title | Band::BrandTitle)) { 1 } else { look.margin }
 }
 
 /// The panel's size in pixels before scaling.
@@ -617,6 +619,7 @@ fn raster(panel: &Panel, look: Look) -> Picture {
         fill(width - one, 0, width, height, p.border_strong);
     }
     let mut y = top(panel, &look);
+    let mut brand_at = None;
     // Text, drawn once the bands are down: column, top before scaling, the
     // glyphs' size (1, or 2 for a head row's first span), text, colour.
     let mut texts: Vec<(u32, u32, u32, &str, [u8; 3])> = Vec::new();
@@ -624,7 +627,10 @@ fn raster(panel: &Panel, look: Look) -> Picture {
         let rh = row_height(&row.band, &look);
         let (y0, y1) = (px(y), px(y + rh));
         match &row.band {
-            Band::Title => {
+            Band::Title | Band::BrandTitle => {
+                if row.band == Band::BrandTitle {
+                    brand_at = Some((px(look.margin), px(y + 6), px(rh - 12)));
+                }
                 fill(one, y0, width - one, y1, p.bg_elevated);
                 fill(one, y1.saturating_sub(one), width - one, y1, p.border);
             }
@@ -693,6 +699,9 @@ fn raster(panel: &Panel, look: Look) -> Picture {
     if look.border {
         let stripe = px(2).max(1);
         fill(one, one, width.saturating_sub(one), (one + stripe).min(height), p.accent);
+    }
+    if let Some((x, y, side)) = brand_at {
+        crate::branding::paint_mark(&mut pixels, width, [x, y], side);
     }
     for (column, top, big, text, colour) in texts {
         for (i, c) in text.chars().enumerate() {

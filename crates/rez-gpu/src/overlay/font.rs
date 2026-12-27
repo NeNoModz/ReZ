@@ -454,20 +454,26 @@ mod windows_gdi {
     pub(super) fn line(text: &str, px: u32, weight: super::super::scene::Weight, spacing: i32) -> Option<super::Mask> {
         use super::super::scene::Weight;
         static CACHE: OnceLock<Mutex<HashMap<LineKey, super::Mask>>> = OnceLock::new();
-        static FACES: OnceLock<[Vec<u16>; 2]> = OnceLock::new();
+        static FACES: OnceLock<[Vec<u16>; 3]> = OnceLock::new();
         let cache = CACHE.get_or_init(Default::default);
         let key = (text.to_owned(), px, weight, spacing);
         if let Some(hit) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
             return Some(hit.clone());
         }
-        let [body, display] = FACES.get_or_init(|| {
-            [installed(&["Segoe UI Variable Text", "Segoe UI", "Tahoma"]), installed(&["Bahnschrift", "Segoe UI", "Tahoma"])]
+        let [body, display, mono] = FACES.get_or_init(|| {
+            [
+                installed(&["Segoe UI Variable Text", "Segoe UI", "Tahoma"]),
+                installed(&["Bahnschrift", "Segoe UI", "Tahoma"]),
+                installed(&["Cascadia Mono", "Consolas", "Courier New"]),
+            ]
         });
         let (face, heavy) = match weight {
             Weight::Regular => (body, FW_NORMAL),
             Weight::Semibold => (body, 600),
             Weight::Bold => (body, 700),
             Weight::Display => (display, 700),
+            Weight::Wordmark => (display, 800),
+            Weight::Mono => (mono, 600),
         };
         let units: Vec<u16> = text.encode_utf16().collect();
         let count = i32::try_from(units.len()).ok()?;
@@ -478,7 +484,7 @@ mod windows_gdi {
             if dc.is_null() {
                 return None;
             }
-            let font = CreateFontW(-(px as i32), 0, 0, 0, heavy, 0, 0, 0, 1, 0, 0, ANTIALIASED_QUALITY, 0, face.as_ptr());
+            let font = CreateFontW(-(px as i32), 0, 0, 0, heavy, u32::from(weight == Weight::Wordmark), 0, 0, 1, 0, 0, ANTIALIASED_QUALITY, 0, face.as_ptr());
             if font.is_null() {
                 DeleteDC(dc);
                 return None;

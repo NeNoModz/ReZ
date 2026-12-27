@@ -35,6 +35,7 @@ mod saves;
 mod storage;
 mod selfupdate;
 mod settings;
+mod session;
 mod cachestate;
 mod cachesize;
 mod engineprep;
@@ -3365,14 +3366,16 @@ fn play(app: AppHandle, tag: String, prepared: Option<bool>, safe: Option<bool>)
     // beta.22 on; older versions' scripts ignore the variable). Not for the start without a
     // window (`play_headless`): nobody is there to press the key.
     plan.cmd.env("REZ_PAUSE_ON_FAILURE", "1");
+    let started = std::time::SystemTime::now();
     let mut child = plan.cmd.spawn().map_err(|e| e.to_string())?;
+    let launch_stamp = session::started(started);
     // When the start ends (the game closed), its FPS summary from the runtime's own log; a start
     // that ended with an error before the game was played shows the end of what it wrote instead.
-    let started = std::time::SystemTime::now();
     let clock = std::time::Instant::now();
     let (app2, tag2, mode2, picture2, err2) = (app.clone(), plan.tag.clone(), plan.session_mode.clone(), plan.picture.clone(), plan.script_err.clone());
     std::thread::spawn(move || {
         let code = child.wait().ok().and_then(|s| s.code());
+        session::ended(launch_stamp);
         let session = finish_session(&tag2, &mode2, &picture2, started);
         if failed_early(code, clock.elapsed(), session.summary.windows > 0) {
             let since = started.checked_sub(std::time::Duration::from_secs(5)).unwrap_or(started);
@@ -3931,6 +3934,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             get_state,
+            session::session_status,
+            session::launch_capabilities,
+            session::stop_game,
             save_config,
             memory_advice,
             save_settings,

@@ -29,16 +29,15 @@ use std::time::SystemTime;
 
 #[path = "build_support/shader_output.rs"]
 mod shader_output;
-#[allow(dead_code)]
-#[path = "../../crates/rez-gpu/src/branding.rs"]
+#[path = "../../launcher/branding/icon.rs"]
 mod branding;
 
-// ReZ: the VI icon as the program's resource 1.
+// ReZ: the shared launcher mark as the program's resource 1.
 fn icon_resource() {
     use std::path::PathBuf;
-    println!("cargo:rerun-if-changed=../../crates/rez-gpu/src/branding.rs");
+    println!("cargo:rerun-if-changed=../../launcher/branding/logo-ico.json");
     let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo OUT_DIR"));
-    let icon = out.join("rez-vi.ico");
+    let icon = out.join("rez-logo.ico");
     std::fs::write(&icon, branding::icon_file()).expect("write original project icon");
     let script = out.join("rez-icon.rc");
     std::fs::write(

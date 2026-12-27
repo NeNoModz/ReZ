@@ -37,6 +37,10 @@ pub enum Weight {
     Bold,
     /// Display type (the wordmark, the frame rate).
     Display,
+    /// The heavy italic brand wordmark.
+    Wordmark,
+    /// Fixed-advance numerals and characters for telemetry.
+    Mono,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,10 +61,12 @@ pub enum Part {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
+    BrandMark { x: f32, y: f32, side: f32 },
     Rect { area: Area, radius: f32, paint: Paint, alpha: f32 },
     Border { area: Area, radius: f32, width: f32, colour: Rgb, alpha: f32 },
     /// Light spilling `spread` units out of a rounded rectangle.
     Glow { area: Area, radius: f32, spread: f32, colour: Rgb, alpha: f32 },
+    Segment { from: [f32; 2], to: [f32; 2], width: f32, colour: Rgb },
     /// A line of text whose anchor is `(x, y)`: `y` is the line's middle and
     /// `x` its start, middle or end by `align`. Cut with "..." past `max`
     /// (0: never).
@@ -85,6 +91,10 @@ impl Scene {
         Scene { width, height, items: Vec::new() }
     }
 
+    pub fn brand_mark(&mut self, x: f32, y: f32, side: f32) {
+        self.items.push(Item::BrandMark { x, y, side });
+    }
+
     pub fn rect(&mut self, area: Area, radius: f32, paint: Paint) {
         self.items.push(Item::Rect { area, radius, paint, alpha: 1.0 });
     }
@@ -99,6 +109,11 @@ impl Scene {
 
     pub fn glow(&mut self, area: Area, radius: f32, spread: f32, colour: Rgb, alpha: f32) {
         self.items.push(Item::Glow { area, radius, spread, colour, alpha });
+    }
+
+    /// An antialiased stroke, clipped to the canvas at rasterization.
+    pub fn segment(&mut self, from: [f32; 2], to: [f32; 2], width: f32, colour: Rgb) {
+        self.items.push(Item::Segment { from, to, width, colour });
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -125,7 +140,7 @@ impl Scene {
                     Part::Text { text, .. } | Part::Chip { text, .. } => Some(text.clone()),
                     Part::Gap(_) => None,
                 })),
-                Item::Rect { .. } | Item::Border { .. } | Item::Glow { .. } => {}
+                Item::BrandMark { .. } | Item::Rect { .. } | Item::Border { .. } | Item::Glow { .. } | Item::Segment { .. } => {}
             }
         }
         out.join("\n")
@@ -193,6 +208,25 @@ impl Canvas {
                     Paint::Horizontal(a, z) => lerp(a, z, ((px - b.0) / (b.2 - b.0).max(1.0)).clamp(0.0, 1.0)),
                 };
                 self.blend(x, y, colour, c * alpha);
+            }
+        }
+    }
+
+    fn segment(&mut self, [x0, y0]: [f32; 2], [x1, y1]: [f32; 2], width: f32, colour: Rgb) {
+        let radius = width / 2.0;
+        let reach = radius + 0.5;
+        let dx = x1 - x0;
+        let dy = y1 - y0;
+        let length_sq = (dx * dx + dy * dy).max(f32::EPSILON);
+        let xs = self.span(x0.min(x1) - reach, x0.max(x1) + reach, self.width);
+        let ys = self.span(y0.min(y1) - reach, y0.max(y1) + reach, self.height);
+        for y in ys {
+            for x in xs.clone() {
+                let px = x as f32 + 0.5 - x0;
+                let py = y as f32 + 0.5 - y0;
+                let at = ((px * dx + py * dy) / length_sq).clamp(0.0, 1.0);
+                let distance = (px - at * dx).hypot(py - at * dy);
+                self.blend(x, y, colour, (reach - distance).clamp(0.0, 1.0));
             }
         }
     }
@@ -285,6 +319,10 @@ pub(super) fn raster(scene: &Scene, s: f32) -> Picture {
     let bounds = |a: Area| (a.x * s, a.y * s, (a.x + a.w) * s, (a.y + a.h) * s);
     for item in &scene.items {
         match item {
+            Item::BrandMark { x, y, side } => {
+                crate::branding::paint_mark(&mut canvas.pixels, width,
+                    [(x * s).round() as u32, (y * s).round() as u32], (side * s).round() as u32);
+            }
             Item::Rect { area, radius, paint, alpha } => {
                 canvas.shade(bounds(*area), radius * s, 1.0, *paint, *alpha, |d| (0.5 - d).clamp(0.0, 1.0));
             }
@@ -299,6 +337,9 @@ pub(super) fn raster(scene: &Scene, s: f32) -> Picture {
                 canvas.shade(bounds(*area), radius * s, reach, Paint::Solid(*colour), *alpha, |d| {
                     if d <= 0.0 { 0.0 } else { (1.0 - d / reach).max(0.0).powi(2) }
                 });
+            }
+            Item::Segment { from, to, width, colour } => {
+                canvas.segment(from.map(|v| v * s), to.map(|v| v * s), width * s, *colour);
             }
             Item::Text { x, y, text, size, weight, colour, align, max } => {
                 let text = cut(text, *size, *weight, max * s, s);
@@ -412,6 +453,18 @@ fn png(picture: &Picture) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn antialiased_segment_has_partial_edge_coverage() {
+        let mut scene = Scene::new(24.0, 24.0);
+        scene.rect(area(0.0, 0.0, 24.0, 24.0), 0.0, Paint::Solid([0; 3]));
+        scene.segment([4.0, 7.0], [20.0, 15.0], 1.6, [255; 3]);
+        let picture = raster(&scene, 1.0);
+        let at = |x: usize, y: usize| picture.pixels[y * 24 + x][0];
+        assert_eq!(at(12, 20), 0);
+        assert!(at(12, 11) > at(12, 10));
+        assert!((1..255).contains(&at(12, 10)));
+    }
 
     #[test]
     fn scenes_scale_with_the_output_and_always_fit() {

@@ -160,9 +160,9 @@ fn hook(hwnd: HWND) {
         wm::SetPropW(hwnd, TITLE_PROC, title as *mut c_void);
         wm::SetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC, window_proc as *const () as isize);
         if wm::GetParent(hwnd).is_null() {
-            // ReZ: the caption and the VI icon (rez_gpu::branding).
+            // ReZ: the caption and the shared launcher mark.
             wm::SetWindowTextW(hwnd, rez_gpu::branding::window_title_wide().as_ptr());
-            // The executable's icon resource 1 (apps/bogdy/build.rs); shared, never destroyed.
+            // The executable's icon resource 1 (apps/rez/build.rs); shared, never destroyed.
             static ICON: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
             let icon = *ICON.get_or_init(|| {
                 let instance =

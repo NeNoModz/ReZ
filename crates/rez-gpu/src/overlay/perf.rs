@@ -106,11 +106,51 @@ pub(crate) fn presented_more(n: u64) {
 /// memory a frame copied.
 static BUSY: AtomicU32 = AtomicU32::new(u32::MAX);
 static COPIED: AtomicU32 = AtomicU32::new(u32::MAX);
+static RENDER_MS: AtomicU32 = AtomicU32::new(u32::MAX);
+
+/// Statistics already collected by the renderer, even with F9 hidden.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RenderingSample {
+    pub gpu_busy: Option<f32>,
+    pub rendered_fps: Option<f32>,
+    /// Dedicated usage and DXGI budget, in bytes.
+    pub vram: Option<[u64; 2]>,
+    /// Age of the input pose passed to Frame Warp, when actively measured.
+    pub warp_pose_age_ms: Option<f32>,
+}
+
+pub fn rendering_sample() -> RenderingSample {
+    let busy = f32::from_bits(BUSY.load(Ordering::Relaxed));
+    let ms = f32::from_bits(RENDER_MS.load(Ordering::Relaxed));
+    RenderingSample {
+        rendered_fps: (ms.is_finite() && ms > 0.0).then(|| 1000.0 / ms),
+        gpu_busy: busy.is_finite().then(|| busy.clamp(0.0, 100.0)),
+        vram: crate::cardmem::fresh_figures().map(|f| [f.used, f.system]).filter(|[_, budget]| *budget > 0),
+        warp_pose_age_ms: crate::framewarp::overlay_stats()
+            .filter(|f| f.backend != 0 && f.trusted && f.warped_frames != 0 && f.age_ms.is_finite())
+            .map(|f| f.age_ms),
+    }
+}
+
+/// The active D3D12 device's ray tracing tier (10 means 1.0, 11 means 1.1).
+pub fn ray_tracing_tier() -> Option<i32> {
+    use windows::Win32::Graphics::Direct3D12::{
+        D3D12_FEATURE_D3D12_OPTIONS5, D3D12_FEATURE_DATA_D3D12_OPTIONS5,
+    };
+    let host = crate::host::host()?;
+    let mut rt = D3D12_FEATURE_DATA_D3D12_OPTIONS5::default();
+    // SAFETY: the feature enum expects exactly this writable structure.
+    unsafe {
+        host.device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, (&raw mut rt).cast(), size_of_val(&rt) as u32)
+    }.ok()?;
+    Some(rt.RaytracingTier.0)
+}
 
 /// The frame line's figures of the second just counted (`host`'s meter).
-pub(crate) fn second(busy_percent: f64, copied_mb: f64) {
+pub(crate) fn second(busy_percent: f64, copied_mb: f64, rendered_ms: f64) {
     BUSY.store((busy_percent as f32).to_bits(), Ordering::Relaxed);
     COPIED.store((copied_mb as f32).to_bits(), Ordering::Relaxed);
+    RENDER_MS.store((rendered_ms as f32).to_bits(), Ordering::Relaxed);
 }
 
 /// Thread IDs and kernel + user times from a Windows x64 SystemProcessInformation snapshot.
@@ -701,7 +741,7 @@ mod sampler {
         extra: Vec<(&'static str, String, Rgb)>,
     }
 
-    const WIDTH: f32 = 420.0;
+    const WIDTH: f32 = 460.0;
     const PAD: f32 = 18.0;
     const INNER: f32 = WIDTH - 2.0 * PAD;
 
@@ -713,7 +753,7 @@ mod sampler {
 
     fn meter(scene: &mut Scene, y: f32, label: &str, value: String, share: f32, from: Rgb, to: Rgb) {
         scene.text(PAD + 4.0, y, label, 15.0, Weight::Semibold, neon::DIM, Align::Left);
-        scene.text(WIDTH - PAD - 4.0, y, value, 15.0, Weight::Semibold, neon::IVORY, Align::Right);
+        scene.text(WIDTH - PAD - 4.0, y, value, 15.0, Weight::Mono, neon::IVORY, Align::Right);
         scene.rect(area(PAD + 4.0, y + 12.0, INNER - 8.0, 5.0), 2.5, Paint::Solid(neon::LINE));
         let w = (INNER - 8.0) * share.clamp(0.0, 1.0);
         if w >= 1.0 {
@@ -721,77 +761,105 @@ mod sampler {
         }
     }
 
+    fn sparkline(scene: &mut Scene, a: super::super::scene::Area, bars: &[(f32, bool)]) {
+        let step = a.w / (GRAPH - 1) as f32;
+        let point = |i: usize, height: f32| {
+            [a.x + a.w - step * (bars.len() - 1 - i) as f32, a.y + a.h * (1.0 - height.clamp(0.0, 1.0))]
+        };
+        if let Some(&(height, hitch)) = bars.first() {
+            let p = point(0, height);
+            scene.segment(p, p, 1.8, if hitch { neon::RED } else { neon::PINK });
+        }
+        for (i, pair) in bars.windows(2).enumerate() {
+            let from = point(i, pair[0].0);
+            let to = point(i + 1, pair[1].0);
+            scene.segment(from, to, 1.7, if pair[0].1 || pair[1].1 { neon::RED } else { neon::PINK });
+        }
+    }
+
     /// The panel of `r`.
     pub(super) fn draw(r: &Readout) -> Scene {
         let mut s = Scene::new(WIDTH, 100.0);
-        // The wordmark.
-        s.flow(PAD, 24.0, Align::Left, 8.0, vec![
-            Part::Text { text: "REZ".into(), size: 19.0, weight: Weight::Display, colour: neon::IVORY, spacing: 2.0 },
-            Part::Text { text: "AMD".into(), size: 19.0, weight: Weight::Display, colour: neon::GOLD, spacing: 2.0 },
-        ]);
-        s.flow(WIDTH - PAD, 24.0, Align::Right, 0.0, vec![Part::Chip { text: "BY REZ".into(), size: 13.0, colour: neon::PINK }]);
-        let mut y = 44.0;
-        // The frame rate, large.
-        card(&mut s, y, 92.0);
-        match r.rate {
-            Some((rate, ms)) => {
-                s.flow(PAD + 4.0, y + 38.0, Align::Left, 8.0, vec![
-                    Part::Text { text: format!("{rate:.0}"), size: 60.0, weight: Weight::Display, colour: neon::IVORY, spacing: 0.0 },
-                    Part::Text { text: "FPS".into(), size: 18.0, weight: Weight::Bold, colour: neon::GOLD, spacing: 2.0 },
-                ]);
-                s.text(WIDTH - PAD - 4.0, y + 24.0, format!("{ms:.1} ms"), 22.0, Weight::Semibold, neon::CYAN, Align::Right);
-            }
-            None => s.text(PAD + 4.0, y + 38.0, "-  FPS", 40.0, Weight::Display, neon::DIM, Align::Left),
-        }
+        s.text(PAD, 24.0, tr("perf.title", "Performance"), 21.0, Weight::Display, neon::IVORY, Align::Left);
+        s.flow(WIDTH - PAD, 24.0, Align::Right, 0.0, vec![Part::Chip { text: "F9".into(), size: 13.0, colour: neon::PINK }]);
+        let (rate, ms) = r.rate.map_or_else(
+            || ("—".into(), "—".into()),
+            |(rate, ms)| (format!("{rate:.0}"), format!("{ms:.1}")),
+        );
+        let low = r.lows.map_or_else(|| "—".into(), |l| format!("{:.0}", 1000.0 / l[0].max(0.001)));
+        let headline = area(10.0, 44.0, WIDTH - 20.0, 61.0);
+        s.rect(headline, 8.0, Paint::Horizontal(neon::CARD_LIFT, neon::CARD));
+        s.border(headline, 8.0, neon::LINE, 0.85);
+        s.text(PAD + 3.0, 58.0, "RENDERED FPS", 11.0, Weight::Bold, neon::DIM, Align::Left);
+        s.text(PAD + 3.0, 84.0, rate, 34.0, Weight::Mono, neon::IVORY, Align::Left);
+
+        let mut metrics = vec![
+            (tr("perf.frame_ms", "Frame (ms)"), ms, neon::CYAN),
+            (tr("perf.low1", "1% low"), low, neon::GOLD),
+        ];
         if let Some(shown) = r.shown {
-            s.flow(WIDTH - PAD - 4.0, y + 55.0, Align::Right, 0.0, vec![Part::Chip {
-                text: format!("{} {shown:.0} FPS", tr("perf.generated", "with frame gen")),
-                size: 13.0,
-                colour: neon::MINT,
-            }]);
+            metrics.push(("Output FPS", format!("{shown:.0}"), neon::MINT));
         }
+        let details_x = 142.0;
+        let width = (WIDTH - 10.0 - details_x) / metrics.len() as f32;
+        for (i, (label, value, colour)) in metrics.into_iter().enumerate() {
+            let x = details_x + width * i as f32;
+            s.rect(area(x, 54.0, 1.0, 41.0), 0.0, Paint::Solid(neon::LINE));
+            s.text_max(x + 10.0, 60.0, label, 11.0, Weight::Semibold, neon::DIM, width - 18.0);
+            s.text_max(x + 10.0, 84.0, value, 21.0, Weight::Mono, colour, width - 18.0);
+        }
+        let mut y = 105.0;
         if let Some([rw, rh, ow, oh]) = r.sizes {
-            s.text(PAD + 4.0, y + 77.0, format!("{}  {rw}x{rh}  >  {ow}x{oh}", tr("perf.render", "RENDER")), 14.0, Weight::Semibold, neon::TEXT, Align::Left);
+            s.text(PAD, y + 13.0, format!("{}  {rw}×{rh}  →  {ow}×{oh}", tr("perf.render", "RENDER")), 13.0, Weight::Mono, neon::TEXT, Align::Left);
+            y += 23.0;
         }
-        y += 100.0;
-        let low_rows = |s: &mut Scene, y: f32, labels: &[(&str, Option<f32>, Rgb)]| {
-            let w = (WIDTH - 20.0 - 6.0 * (labels.len() as f32 - 1.0)) / labels.len() as f32;
-            for (i, &(label, ms, c)) in labels.iter().enumerate() {
-                let x = 10.0 + i as f32 * (w + 6.0);
-                let a = area(x, y, w, 56.0);
-                s.rect(a, 10.0, Paint::Solid(neon::CARD));
-                s.rect(area(x + 10.0, y, w - 20.0, 2.0), 1.0, Paint::Solid(c));
-                s.text(x + w / 2.0, y + 17.0, label, 13.0, Weight::Semibold, neon::DIM, Align::Center);
-                let value = ms.map_or_else(|| "-".to_owned(), |ms| format!("{:.0} fps  {ms:.0} ms", 1000.0 / ms.max(0.001)));
-                s.text(x + w / 2.0, y + 39.0, value, if labels.len() > 1 { 15.0 } else { 18.0 }, Weight::Bold, neon::IVORY, Align::Center);
-            }
-        };
-        let one = (tr("perf.low1", "1% low"), r.lows.map(|l| l[0]), neon::GOLD);
         if !r.full {
-            low_rows(&mut s, y, &[one]);
-            return framed(s, y + 56.0);
+            let chart = area(PAD + 2.0, y + 8.0, INNER - 4.0, 27.0);
+            sparkline(&mut s, chart, &r.bars);
+            let cpu = r.cpu.map_or_else(|| "—".into(), |(process, _, _)| format!("{process:.0}%"));
+            let gpu = r.gpu.map_or_else(|| "—".into(), |(busy, _)| format!("{busy:.0}%"));
+            let vram = r.vram.as_ref().map_or_else(|| "—".into(), |v| format!("{:.1} GB", gb(v.used)));
+            for (i, (label, value)) in [("CPU", cpu), ("GPU", gpu), ("VRAM", vram)].into_iter().enumerate() {
+                let x = PAD + i as f32 * (INNER / 3.0);
+                s.flow(x, y + 54.0, Align::Left, 6.0, vec![
+                    Part::Text { text: label.into(), size: 11.0, weight: Weight::Bold, colour: neon::DIM, spacing: 0.0 },
+                    Part::Text { text: value, size: 13.0, weight: Weight::Mono, colour: neon::IVORY, spacing: 0.0 },
+                ]);
+            }
+            return framed(s, y + 68.0);
         }
-        // The frames' times, a bar each; a hitch in pink.
-        card(&mut s, y, 80.0);
-        let step = INNER / GRAPH as f32;
-        let base = y + 72.0;
-        // Where a frame at 30 fps reaches.
-        let line = base - 62.0 * (1000.0 / 30.0 / r.top_ms.max(1.0)).min(1.0);
-        s.rect(area(PAD, line, INNER, 1.0), 0.0, Paint::Solid(neon::LINE));
-        s.text(WIDTH - PAD, line + 8.0, "33 ms", 11.0, Weight::Regular, neon::DIM, Align::Right);
-        let start = WIDTH - PAD - step * r.bars.len() as f32;
-        for (i, &(tall, hitch)) in r.bars.iter().enumerate() {
-            let h = (tall * 62.0).max(1.0);
-            let paint = if hitch { Paint::Solid(neon::PINK) } else { Paint::Vertical(neon::CYAN, neon::VIOLET) };
-            s.rect(area(start + i as f32 * step, base - h, (step * 0.7).max(1.0), h), 0.0, paint);
+        y += 6.0;
+        // Keep the distribution figures alongside the graph they describe.
+        card(&mut s, y, 137.0);
+        let graph_width = 277.0;
+        let graph_right = PAD + graph_width;
+        s.text(PAD + 4.0, y + 16.0, tr("perf.frame_time", "Frame time"), 14.0, Weight::Semibold, neon::TEXT, Align::Left);
+        s.text(graph_right, y + 16.0, format!("{:.0} ms", r.top_ms), 13.0, Weight::Mono, neon::DIM, Align::Right);
+        let base = y + 123.0;
+        let plot_height = 88.0;
+        let threshold_ms = 1000.0 / 30.0;
+        if r.top_ms >= threshold_ms {
+            let line = base - plot_height * threshold_ms / r.top_ms;
+            s.rect(area(PAD, line, graph_width, 1.0), 0.0, Paint::Solid(neon::LINE));
         }
-        y += 86.0;
-        low_rows(&mut s, y, &[
-            one,
-            (tr("perf.low01", "0.1% low"), r.lows.map(|l| l[1]), neon::PINK),
-            (tr("perf.longest", "longest"), r.lows.map(|l| l[2]), neon::VIOLET),
-        ]);
-        y += 62.0;
+        sparkline(&mut s, area(PAD, base - plot_height, graph_width, plot_height), &r.bars);
+        let stats_x = graph_right + 20.0;
+        s.rect(area(graph_right + 9.0, y + 12.0, 1.0, 113.0), 0.0, Paint::Solid(neon::LINE));
+        for (i, (label, colour)) in [
+            (tr("perf.low1", "1% low"), neon::GOLD),
+            (tr("perf.low01", "0.1% low"), neon::PINK),
+            (tr("perf.longest", "longest"), neon::VIOLET),
+        ].into_iter().enumerate() {
+            let at = y + 17.0 + 41.0 * i as f32;
+            let value = r.lows.map_or_else(|| "—".into(), |l| {
+                let ms = l[i];
+                format!("{:.0} fps  ·  {ms:.0} ms", 1000.0 / ms.max(0.001))
+            });
+            let width = WIDTH - PAD - stats_x;
+            s.text_max(stats_x, at, label, 12.0, Weight::Semibold, neon::DIM, width);
+            s.text_max(stats_x, at + 15.0, value, 13.0, Weight::Mono, colour, width);
+        }
+        y += 143.0;
         // Processors.
         let mut meters: Vec<(&str, String, f32, bool)> = Vec::new();
         if let Some((busy, copied)) = r.gpu {
@@ -820,7 +888,7 @@ mod sampler {
             card(&mut s, y, h);
             let (text, over) = vram_text(v.used, v.target, v.budget);
             s.text(PAD + 4.0, y + 17.0, "VRAM", 15.0, Weight::Bold, neon::GOLD, Align::Left);
-            s.text(WIDTH - PAD - 4.0, y + 17.0, text, 15.0, Weight::Semibold, if over { neon::RED } else { neon::IVORY }, Align::Right);
+            s.text(WIDTH - PAD - 4.0, y + 17.0, text, 14.0, Weight::Mono, if over { neon::RED } else { neon::IVORY }, Align::Right);
             let scale = v.budget.max(v.used).max(1) as f32;
             let bar = area(PAD + 4.0, y + 31.0, INNER - 8.0, 9.0);
             s.rect(bar, 4.0, Paint::Solid(neon::LINE));
@@ -833,15 +901,15 @@ mod sampler {
                 }
             }
             let mark = bar.x + (v.budget as f32 / scale).min(1.0) * bar.w - 1.0;
-            s.rect(area(mark, bar.y - 3.0, 2.0, bar.h + 6.0), 0.0, Paint::Solid(neon::IVORY));
-            s.text(PAD + 4.0, y + 54.0, format!("{} {:.1} GB", tr("perf.budget", "DXGI budget"), gb(v.budget)), 13.0, Weight::Regular, neon::DIM, Align::Left);
-            s.text(WIDTH - PAD - 4.0, y + 54.0, format!("RAM {:.1} GB", gb(r.ram)), 13.0, Weight::Semibold, neon::TEXT, Align::Right);
+            s.rect(area(mark, bar.y - 3.0, 2.0, bar.h + 6.0), 0.0, Paint::Solid(neon::AMBER));
+            s.text(PAD + 4.0, y + 54.0, format!("{} {:.1} GB", tr("perf.budget", "DXGI budget"), gb(v.budget)), 13.0, Weight::Mono, neon::DIM, Align::Left);
+            s.text(WIDTH - PAD - 4.0, y + 54.0, format!("RAM {:.1} GB", gb(r.ram)), 13.0, Weight::Mono, neon::TEXT, Align::Right);
             for (i, &(name, bytes, c)) in v.parts.iter().enumerate() {
                 let x = PAD + 4.0 + (i % 2) as f32 * (INNER / 2.0);
                 let row = y + 74.0 + 19.0 * (i / 2) as f32;
                 s.rect(area(x, row - 4.0, 8.0, 8.0), 4.0, Paint::Solid(c));
-                s.text_max(x + 13.0, row, name, 13.0, Weight::Regular, neon::TEXT, 112.0);
-                s.text(x + INNER / 2.0 - 14.0, row, size(bytes), 13.0, Weight::Semibold, neon::DIM, Align::Right);
+                s.text_max(x + 13.0, row, name, 13.0, Weight::Regular, neon::TEXT, INNER / 2.0 - 78.0);
+                s.text(x + INNER / 2.0 - 14.0, row, size(bytes), 13.0, Weight::Mono, neon::DIM, Align::Right);
             }
             y += h + 6.0;
         }
@@ -860,7 +928,7 @@ mod sampler {
             for (i, (label, value, c)) in rows.into_iter().enumerate() {
                 let row = y + 17.0 + 22.0 * i as f32;
                 s.text(PAD + 4.0, row, label, 14.0, Weight::Regular, neon::DIM, Align::Left);
-                s.text(WIDTH - PAD - 4.0, row, value, 14.0, Weight::Semibold, c, Align::Right);
+                s.text(WIDTH - PAD - 4.0, row, value, 14.0, Weight::Mono, c, Align::Right);
             }
             y += h;
         }
@@ -873,9 +941,7 @@ mod sampler {
         let all = area(0.0, 0.0, s.width, s.height);
         s.rect(all, 0.0, Paint::Vertical(neon::GROUND_TOP, neon::GROUND));
         s.border(all, 0.0, neon::LINE, 1.0);
-        s.glow(area(0.0, -6.0, s.width, 8.0), 4.0, 16.0, neon::PINK, 0.35);
-        s.rect(area(0.0, 0.0, s.width / 2.0, 3.0), 0.0, Paint::Horizontal(neon::GOLD, neon::PINK));
-        s.rect(area(s.width / 2.0, 0.0, s.width / 2.0, 3.0), 0.0, Paint::Horizontal(neon::PINK, neon::CYAN));
+        s.rect(area(1.0, 1.0, s.width - 2.0, 1.0), 0.0, Paint::Horizontal(neon::PINK, neon::MAGENTA));
         s.items.extend(body.items);
         s
     }
@@ -912,9 +978,6 @@ mod sampler {
                 lows: super::frame_lows(self.minute.iter().copied()),
                 ..Readout::default()
             };
-            if !r.full {
-                return r;
-            }
             // The graph, its top the longest frame (at least 33.3 ms, a frame
             // at 30 fps); a bar half again as long as the median is a hitch.
             let mut sorted: Vec<f32> = self.times.iter().copied().collect();
@@ -928,8 +991,11 @@ mod sampler {
             r.ram = crate::host::private_resident();
             if let Some(g) = crate::host::host().and_then(|h| h.video_memory_groups()) {
                 let target = crate::cardmem::figures().map(|f| f.target());
-                r.vram = Some(Vram { used: g[0][1], target, budget: g[0][0], parts: pools(g[0][1]) });
+                r.vram = Some(Vram { used: g[0][1], target, budget: g[0][0], parts: if r.full { pools(g[0][1]) } else { Vec::new() } });
                 r.shared = (g[1][1] >= 1 << 29).then_some((g[1][1], g[1][0]));
+            }
+            if !r.full {
+                return r;
             }
             // Reflex 2 Frame Warp metrics (only when enabled).
             if let Some(fw) = crate::framewarp::overlay_stats() {
@@ -1020,7 +1086,7 @@ mod sampler {
             s.minute = VecDeque::from([20.0, 30.0]);
             s.times.clone_from(&s.minute);
             assert_eq!(s.readout().rate.unwrap().0.round(), 40.0);
-            assert!(s.panel().texts().contains("BY REZ"));
+            assert!(s.panel().texts().contains("F9"));
         }
 
         /// The panel with made-up figures, written to `REZ_UI_SNAPSHOT`.

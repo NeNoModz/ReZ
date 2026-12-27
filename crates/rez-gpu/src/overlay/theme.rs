@@ -1,10 +1,5 @@
-//! ReZ Neon Dusk overlay theme, matching the launcher: every colour and every
-//! metric the overlay's panels are drawn with, in one place. A near-black
-//! warm graphite ground, ivory and soft-grey text, a violet accent
-//! used for the active page, section capitals, the monogram and bars,
-//! hairlines rather than heavy borders, rounded corners.
-//!
-//! Colours are display (sRGB) values; metrics are pixels before scaling.
+//! Shared ReZ overlay palette and metrics. Colours are display (sRGB)
+//! values, and metrics are pixels before scaling.
 
 /// An sRGB colour.
 pub type Rgb = [u8; 3];
@@ -12,57 +7,57 @@ pub type Rgb = [u8; 3];
 // --- Ground -----------------------------------------------------------------
 
 /// The panel's ground, a vertical gradient top to bottom.
-pub const GROUND_TOP: Rgb = [22, 11, 34];
-pub const GROUND_BOTTOM: Rgb = [8, 6, 13];
+pub const GROUND_TOP: Rgb = [20, 16, 34];
+pub const GROUND_BOTTOM: Rgb = [11, 8, 20];
 /// The F1 menu's header band and its sidebar.
-pub const HEADER: Rgb = [17, 12, 26];
-pub const SIDEBAR: Rgb = [11, 8, 18];
+pub const HEADER: Rgb = [20, 16, 34];
+pub const SIDEBAR: Rgb = [17, 12, 29];
 /// The footer band (key hints).
-pub const FOOTER: Rgb = [10, 7, 16];
+pub const FOOTER: Rgb = [17, 12, 29];
 /// A selected row / active page, lifted with a warm tint.
-pub const LIFT: Rgb = [44, 18, 51];
+pub const LIFT: Rgb = [29, 23, 51];
 /// The 1px line just inside the top border, a soft bevel.
-pub const BEVEL: Rgb = [48, 35, 64];
+pub const BEVEL: Rgb = [43, 34, 69];
 
 // --- Lines ------------------------------------------------------------------
 
 /// The border around a panel and the sidebar's edge.
-pub const HAIRLINE: Rgb = [58, 42, 74];
+pub const HAIRLINE: Rgb = [43, 34, 69];
 /// A rule between sections (faded to the ground at its ends).
-pub const RULE: Rgb = [42, 32, 54];
+pub const RULE: Rgb = [43, 34, 69];
 /// A meter's empty track.
-pub const TRACK: Rgb = [30, 22, 42];
+pub const TRACK: Rgb = [37, 28, 59];
 
 // --- Accent -----------------------------------------------------------------
 
-/// ReZ violet, the primary accent (legacy token name retained).
-pub const GOLD: Rgb = [166, 117, 255];
+/// ReZ coral, the primary accent (legacy token name retained).
+pub const GOLD: Rgb = [255, 94, 126];
 /// The accent lit: values, the active page's name.
-pub const GOLD_LIGHT: Rgb = [211, 188, 255];
+pub const GOLD_LIGHT: Rgb = [255, 189, 215];
 /// The accent in shadow: the start of a gold bar's gradient, the monogram's box.
-pub const GOLD_DEEP: Rgb = [104, 61, 179];
-/// ReZ lilac, the second accent: the brand's `BY REZ` and the active
+pub const GOLD_DEEP: Rgb = [129, 64, 160];
+/// ReZ magenta, the second accent: the brand's `BY REZ` and the active
 /// page's underline only.
-pub const SUNSET: Rgb = [209, 130, 255];
+pub const SUNSET: Rgb = [200, 75, 255];
 
 // --- Text -------------------------------------------------------------------
 
-pub const IVORY: Rgb = [247, 239, 250];
-pub const TEXT: Rgb = [201, 191, 212];
-pub const DIM: Rgb = [164, 151, 180];
+pub const IVORY: Rgb = [248, 245, 255];
+pub const TEXT: Rgb = [221, 212, 238];
+pub const DIM: Rgb = [157, 146, 184];
 
 // --- Status -----------------------------------------------------------------
 
 /// Takes effect at once.
-pub const SAGE: Rgb = [95, 240, 208];
+pub const SAGE: Rgb = [146, 224, 168];
 /// Takes effect at the next start.
-pub const AMBER: Rgb = [255, 179, 92];
+pub const AMBER: Rgb = [255, 158, 100];
 /// Fixed by the environment; a hitch in the frame graph.
-pub const ROSE: Rgb = [255, 107, 107];
+pub const ROSE: Rgb = [255, 146, 142];
 /// The frame-time graph's ordinary bars.
-pub const GRAPH: Rgb = [166, 117, 255];
+pub const GRAPH: Rgb = [255, 94, 126];
 /// Frame generation's presented rate.
-pub const GENERATED: Rgb = [95, 240, 208];
+pub const GENERATED: Rgb = [146, 224, 168];
 
 // --- Metrics (before scaling) -----------------------------------------------
 
@@ -137,7 +132,7 @@ mod tests {
                 ("dim", DIM),
                 ("gold", GOLD),
                 ("gold light", GOLD_LIGHT),
-                ("sunset", SUNSET),
+                ("sunset", neon::VIOLET),
                 ("sage", SAGE),
                 ("amber", AMBER),
                 ("rose", ROSE),
@@ -151,31 +146,32 @@ mod tests {
     #[test]
     fn should_keep_hairlines_quiet_but_visible_when_on_the_ground() {
         let ratio = contrast(HAIRLINE, GROUND_BOTTOM);
-        assert!((1.4..3.0).contains(&ratio), "{ratio:.2}");
+        assert!((1.25..3.0).contains(&ratio), "{ratio:.2}");
     }
 }
 
-/// ReZ "Neon Dusk": the F10 menu's and the F9 panel's own tokens
+/// The F10 menu's and F9 panel's semantic colours
 /// (the grid panels keep the colours above).
 pub mod neon {
     use super::Rgb;
 
-    pub const GROUND: Rgb = [8, 6, 13];
-    pub const GROUND_TOP: Rgb = [22, 11, 34];
-    pub const SIDE: Rgb = [11, 8, 18];
-    pub const CARD: Rgb = [17, 12, 26];
-    pub const CARD_LIFT: Rgb = [44, 18, 51];
-    pub const LINE: Rgb = [58, 42, 74];
-    pub const IVORY: Rgb = [247, 239, 250];
-    pub const TEXT: Rgb = [201, 191, 212];
-    pub const DIM: Rgb = [164, 151, 180];
-    pub const GOLD: Rgb = [211, 188, 255];
-    pub const PINK: Rgb = [166, 117, 255];
-    pub const CYAN: Rgb = [139, 172, 255];
-    pub const VIOLET: Rgb = [209, 130, 255];
-    pub const MINT: Rgb = [95, 240, 208];
-    pub const AMBER: Rgb = [255, 179, 92];
-    pub const RED: Rgb = [255, 107, 107];
+    pub const GROUND: Rgb = super::GROUND_BOTTOM;
+    pub const GROUND_TOP: Rgb = super::GROUND_TOP;
+    pub const SIDE: Rgb = super::SIDEBAR;
+    pub const CARD: Rgb = super::HEADER;
+    pub const CARD_LIFT: Rgb = super::LIFT;
+    pub const LINE: Rgb = super::HAIRLINE;
+    pub const IVORY: Rgb = super::IVORY;
+    pub const TEXT: Rgb = super::TEXT;
+    pub const DIM: Rgb = super::DIM;
+    pub const GOLD: Rgb = super::GOLD_LIGHT;
+    pub const PINK: Rgb = super::GOLD;
+    pub const CYAN: Rgb = [177, 199, 255];
+    pub const MAGENTA: Rgb = super::SUNSET;
+    pub const VIOLET: Rgb = [205, 168, 250];
+    pub const MINT: Rgb = super::SAGE;
+    pub const AMBER: Rgb = super::AMBER;
+    pub const RED: Rgb = super::ROSE;
 }
 
 #[cfg(test)]

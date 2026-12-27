@@ -11,7 +11,7 @@ use serde::Serialize;
 use crate::advice::PcInfo;
 use crate::f10::{self, Card};
 
-pub const LEVELS: [&str; 3] = ["low", "medium", "high"];
+pub const LEVELS: [&str; 4] = ["low", "performance", "medium", "high"];
 
 /// The game menu options a level decides; applying one clears these first.
 const MANAGED: [&str; 6] = ["upscaler_mode", "anisotropy", "texture_detail", "crowd_density", "traffic_density", "ray_tracing"];
@@ -43,6 +43,7 @@ pub fn level(name: &str, pc: &PcInfo, card: Card) -> Option<Level> {
     // The 1440p picture is for a screen that shows it.
     let (picture, ray_tracing, mut options): (_, _, Vec<(&str, &str)>) = match level {
         "low" => ("series-s-fsr", false, vec![("upscaler_mode", "performance"), ("anisotropy", "4x"), ("texture_detail", if little_vram { "1 level down" } else { "full" }), ("crowd_density", "75%"), ("traffic_density", "75%")]),
+        "performance" => ("series-s-fsr", false, vec![("upscaler_mode", "balanced"), ("anisotropy", "8x"), ("texture_detail", "full"), ("crowd_density", "75%"), ("traffic_density", "75%")]),
         "medium" => ("series-s-fsr", true, vec![("anisotropy", "16x"), ("texture_detail", "full"), ("ray_tracing", "lite")]),
         _ => (if pc.height >= 1440 { "1080p-fsr" } else { "series-s-fsr" }, true, vec![("anisotropy", "16x"), ("texture_detail", "full"), ("ray_tracing", "full")]),
     };
