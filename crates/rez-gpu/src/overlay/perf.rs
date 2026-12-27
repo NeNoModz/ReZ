@@ -862,7 +862,11 @@ mod sampler {
         }
         y += 143.0;
         if let Some(sample) = &r.passes {
-            let height = 34.0 + 19.0 * sample.rows.len().max(1) as f32;
+            let dropped = sample.dropped_queries.saturating_add(sample.dropped_labels);
+            let missed = dropped != 0 || sample.unavailable_lists != 0;
+            let show_cpu = sample.present.calls != 0;
+            let detail_rows = usize::from(missed) + usize::from(show_cpu);
+            let height = 34.0 + 19.0 * (sample.rows.len().max(1) + detail_rows) as f32;
             card(&mut s, y, height);
             s.text(PAD + 4.0, y + 15.0, tr("perf.passes", "GPU passes"), 14.0, Weight::Bold, neon::IVORY, Align::Left);
             let unit = if sample.partial {
@@ -882,6 +886,19 @@ mod sampler {
                 s.text(PAD + 4.0, row, tag, 13.0, Weight::Mono, colour, Align::Left);
                 s.text_max(PAD + 24.0, row, label.as_str(), 13.0, Weight::Regular, neon::TEXT, INNER - 112.0);
                 s.text(WIDTH - PAD - 4.0, row, format!("{ms:.2}"), 14.0, Weight::Mono, neon::IVORY, Align::Right);
+            }
+            let mut detail = y + 36.0 + 19.0 * sample.rows.len().max(1) as f32;
+            if show_cpu {
+                s.text(PAD + 4.0, detail, tr("perf.cpu_present", "CPU Present avg / max"), 13.0, Weight::Regular, neon::DIM, Align::Left);
+                s.text(WIDTH - PAD - 4.0, detail, format!("{:.2} / {:.2} ms", sample.present.average_ms(),
+                    sample.present.longest_us as f64 / 1000.0),
+                    13.0, Weight::Mono, neon::IVORY, Align::Right);
+                detail += 19.0;
+            }
+            if missed {
+                s.text(PAD + 4.0, detail, tr("perf.dropped_pass", "Dropped marks / lists"), 13.0, Weight::Regular, neon::AMBER, Align::Left);
+                s.text(WIDTH - PAD - 4.0, detail, format!("{} / {}", dropped, sample.unavailable_lists),
+                    13.0, Weight::Mono, neon::IVORY, Align::Right);
             }
             y += height + 6.0;
         }
@@ -1129,6 +1146,7 @@ mod sampler {
                 passes: full.then(|| crate::cardzones::pass_times::Snapshot {
                     partial: false,
                     rows: (0..5).map(|i| (i % 2, format!("phase {i}: example pass"), 5.0 - i as f64)).collect(),
+                    ..Default::default()
                 }),
                 gpu: Some((97.0, 12.0)),
                 cpu: Some((41.0, 55.0, Some(93.0))),

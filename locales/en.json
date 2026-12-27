@@ -141,6 +141,8 @@
     "perf.partial_ms": "Partial · ms/frame",
     "perf.pass_ms": "ms / rendered frame",
     "perf.no_pass": "No completed GPU samples",
+    "perf.cpu_present": "CPU Present avg / max",
+    "perf.dropped_pass": "Dropped marks / lists",
     "perf.title": "Performance",
     "perf.frame_ms": "Frame (ms)",
     "perf.fg_fps": "FG FPS",

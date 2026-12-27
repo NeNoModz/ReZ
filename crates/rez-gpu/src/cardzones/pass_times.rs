@@ -4,6 +4,10 @@
 //! of the most recently presented frame.
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+const MAX_LABELS: usize = 4096;
 
 pub fn enabled() -> bool {
     static ACTIVE: OnceLock<bool> = OnceLock::new();
@@ -17,6 +21,7 @@ pub(super) fn compute(hash: &str) -> Option<&'static str> {
         "2dc364df5d3278b8" => "GI gather opaque",
         "940c2635dc1312f4" => "GI gather translucent",
         "34fb51b8a0312e82" => "GI temporal",
+        "39f0e9aeb156a61c" => "GI probe activation",
         "0f9382de73901605" | "306e8053bb5c7b83" | "3adb6fc86da11a5b" | "f22a76fcb967ee59"
         | "f76abe011ea678b3" => "GI probe trace",
         "41d9434155880e8a" | "6d7fe7745ab9c6d8" | "08e50a381bf0a55d" | "0fa0a1fcb90a8d21"
@@ -45,12 +50,31 @@ pub(super) fn compute(hash: &str) -> Option<&'static str> {
 struct Window {
     ticks: [HashMap<String, u64>; 2],
     partial: bool,
+    dropped_labels: u64,
+    present: Present,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Present {
+    pub calls: u64,
+    pub total_us: u64,
+    pub longest_us: u64,
+}
+
+impl Present {
+    pub fn average_ms(self) -> f64 {
+        self.total_us as f64 / self.calls.max(1) as f64 / 1000.0
+    }
 }
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Snapshot {
     pub rows: Vec<(usize, String, f64)>,
     pub partial: bool,
+    pub dropped_labels: u64,
+    pub dropped_queries: u64,
+    pub unavailable_lists: u64,
+    pub present: Present,
 }
 
 impl Window {
@@ -73,10 +97,11 @@ impl Window {
             let map = &mut self.ticks[queue];
             if let Some(sum) = map.get_mut(name) {
                 *sum = sum.saturating_add(span);
-            } else if map.len() < 512 {
+            } else if map.len() < MAX_LABELS {
                 map.insert(name.to_owned(), span);
             } else {
                 self.partial = true;
+                self.dropped_labels = self.dropped_labels.saturating_add(1);
             }
         }
     }
@@ -84,6 +109,8 @@ impl Window {
     fn finish(self, hz: [Option<u64>; 2], frames: u32) -> Snapshot {
         let mut out = Snapshot {
             partial: self.partial,
+            dropped_labels: self.dropped_labels,
+            present: self.present,
             ..Default::default()
         };
         for (queue, map) in self.ticks.into_iter().enumerate() {
@@ -106,12 +133,32 @@ impl Window {
 static CURRENT: Mutex<Option<Window>> = Mutex::new(None);
 static LAST: Mutex<Option<Snapshot>> = Mutex::new(None);
 
-pub(super) fn missing() {
-    CURRENT
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get_or_insert_with(Window::default)
-        .partial = true;
+pub(super) enum Dropped {
+    Query,
+    Bank,
+}
+
+static DROPPED_QUERIES: AtomicU64 = AtomicU64::new(0);
+static UNAVAILABLE_LISTS: AtomicU64 = AtomicU64::new(0);
+
+pub(super) fn note_drop(reason: Dropped) {
+    let counter = match reason {
+        Dropped::Query => &DROPPED_QUERIES,
+        Dropped::Bank => &UNAVAILABLE_LISTS,
+    };
+    counter.fetch_add(1, Ordering::Relaxed);
+}
+
+pub(crate) fn present(elapsed: Duration) {
+    if !enabled() {
+        return;
+    }
+    let us = elapsed.as_micros() as u64;
+    let mut locked = CURRENT.lock().unwrap_or_else(|e| e.into_inner());
+    let present = &mut locked.get_or_insert_with(Window::default).present;
+    present.calls += 1;
+    present.total_us = present.total_us.saturating_add(us);
+    present.longest_us = present.longest_us.max(us);
 }
 
 pub(super) fn record<'a>(
@@ -134,10 +181,23 @@ pub(super) fn finish(hz: [Option<u64>; 2], frames: u32) -> Snapshot {
         .unwrap_or_else(|e| e.into_inner())
         .take()
         .unwrap_or_default();
-    let result = window.finish(hz, frames);
+    let mut result = window.finish(hz, frames);
+    result.dropped_queries = DROPPED_QUERIES.swap(0, Ordering::Relaxed);
+    result.unavailable_lists = UNAVAILABLE_LISTS.swap(0, Ordering::Relaxed);
+    result.partial |= result.dropped_queries != 0 || result.unavailable_lists != 0;
+    let mut rows: Vec<_> = result.rows.iter().take(5).cloned().collect();
+    if !rows.iter().any(|(_, title, _)| title == "the present's copy") {
+        if let Some(present) = result.rows.iter().find(|(_, title, _)| title == "the present's copy") {
+            rows.push(present.clone());
+        }
+    }
     let top = Snapshot {
+        rows,
         partial: result.partial,
-        rows: result.rows.iter().take(5).cloned().collect(),
+        dropped_labels: result.dropped_labels,
+        dropped_queries: result.dropped_queries,
+        unavailable_lists: result.unavailable_lists,
+        present: result.present,
     };
     *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(top);
     result
@@ -196,13 +256,14 @@ mod tests {
     #[test]
     fn overflow_has_a_hard_bound() {
         let mut w = Window::default();
-        for k in 0..513 {
+        for k in 0..=MAX_LABELS {
             let name = k.to_string();
             w.add(0, std::iter::once(name.as_str()), &[0, 1], false);
         }
         let s = w.finish([Some(1000); 2], 1);
         assert!(s.partial);
-        assert_eq!(s.rows.len(), 512);
+        assert_eq!(s.rows.len(), MAX_LABELS);
+        assert_eq!(s.dropped_labels, 1);
     }
 
     #[test]

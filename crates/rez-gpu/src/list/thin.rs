@@ -191,6 +191,7 @@ pub(super) struct Front {
     /// Last object retained for this recording (avoids redundant atomics on
     /// repeated binds of the same PSO/heap).
     last_ref: usize,
+    phase: Option<u16>,
     closed: bool,
     submitted: bool,
     /// Blocks [`allocate_upload`] handed out while nothing was recorded (the
@@ -267,10 +268,22 @@ impl Front {
         if self.closed || self.recording.is_none() {
             return;
         }
+        self.write_phase();
         self.words.push(op | (args.len() as u64) << 16);
         self.words.extend_from_slice(args);
         if self.words.len() >= chunk() {
             self.hand_over();
+        }
+    }
+
+    #[inline]
+    fn write_phase(&mut self) {
+        if rez_tracy::ON || crate::cardzones::pass_timing() {
+            let token = crate::cardzones::phase_token();
+            if self.phase != Some(token) {
+                self.words.extend_from_slice(&[TITLE_PHASE | (1 << 16), u64::from(token)]);
+                self.phase = Some(token);
+            }
         }
     }
 
@@ -279,6 +292,7 @@ impl Front {
         if self.closed || self.recording.is_none() {
             return;
         }
+        self.write_phase();
         let at = self.words.len();
         self.words.push(0);
         self.words.extend_from_slice(args);
@@ -305,6 +319,7 @@ impl Front {
         } else {
             std::mem::replace(&mut self.words, take_word_buf())
         };
+        self.phase = None;
         let word_count = words.len() as u64;
         let refs = std::mem::take(&mut self.refs);
         let schedule = {
@@ -2090,6 +2105,7 @@ const TABLE: u64 = after(17);
 const ROOT_VIEW: u64 = after(18);
 // after(19) .. after(21): UAV clears and discards, recorded where the list has them (not in this line:
 // its list table leaves those methods unimplemented, so they are not written down).
+const TITLE_PHASE: u64 = after(22);
 
 /// The bytes of `count` things at `items` (none if null).
 fn bytes_of<'a, T>(items: *const T, count: usize) -> &'a [u8] {
@@ -2499,12 +2515,18 @@ fn decoded_groups(w: &[u64], n: usize, fast: bool, consume: impl FnOnce(&[Group]
 /// one closed it. A recording let go of passes its calls over (all but
 /// its reset and close, and the upload blocks it took).
 fn translate(list: This, stream: &[u64], abandoned: &AtomicBool) -> (u64, bool) {
+    let _phase = (rez_tracy::ON || crate::cardzones::pass_timing())
+        .then(|| crate::cardzones::title_scope(None));
     let (mut calls, mut closed) = (0, false);
     let mut skip = abandoned.load(Acquire);
     let fast = crate::genesis::iii::enabled(crate::genesis::iii::DECODE);
     let mut original = commands(stream);
     let mut candidate = crate::genesis::iii::words(stream);
     while let Some((op, w)) = if fast { candidate.next() } else { original.next() } {
+        if op == TITLE_PHASE {
+            crate::cardzones::set_phase_token(w.first().copied().unwrap_or_default() as u16);
+            continue;
+        }
         calls += 1;
         if calls % 64 == 0 {
             skip = abandoned.load(Acquire);

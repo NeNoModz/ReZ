@@ -1149,6 +1149,7 @@ struct OwnList {
     allocator: ID3D12CommandAllocator,
     list: ID3D12GraphicsCommandList,
     sent: u64,
+    zones: crate::cardzones::OnList,
 }
 
 /// The pictures of ours a frame goes through: the title's own, kept until
@@ -1271,6 +1272,14 @@ impl Presenting {
         // SAFETY: our fence.
         let finished = unsafe { self.fence.GetCompletedValue() };
         self.retiring.retain(|(value, _)| *value > finished);
+        if crate::cardzones::lightweight() && finished != u64::MAX {
+            for list in &mut self.lists {
+                if list.sent != 0 && list.sent <= finished {
+                    crate::cardzones::retire_presentation(&list.zones);
+                    list.sent = 0;
+                }
+            }
+        }
         finished
     }
 
@@ -1278,7 +1287,7 @@ impl Presenting {
     /// finished (a new one if none has), runs it on the graphics queue and
     /// signals our fence behind it. False if there was no list or it did
     /// not run.
-    fn run(&mut self, host: &Host, record: impl FnOnce(&ID3D12GraphicsCommandList)) -> bool {
+    fn run(&mut self, host: &Host, label: &'static str, record: impl FnOnce(&ID3D12GraphicsCommandList)) -> bool {
         let finished = self.reap();
         let index = match self.lists.iter().position(|l| l.sent <= finished) {
             Some(i) => i,
@@ -1290,7 +1299,7 @@ impl Presenting {
                         let list: ID3D12GraphicsCommandList =
                             host.device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None)?;
                         list.Close()?;
-                        Ok(OwnList { allocator, list, sent: 0 })
+                        Ok(OwnList { allocator, list, sent: 0, zones: Default::default() })
                     })()
                 };
                 match made {
@@ -1311,11 +1320,14 @@ impl Presenting {
             (|| -> windows::core::Result<()> {
                 own.allocator.Reset()?;
                 own.list.Reset(&own.allocator, None)?;
+                crate::cardzones::begin_presentation(&own.list, &own.zones, label);
                 record(&own.list);
+                crate::cardzones::end_presentation(&own.list, &own.zones);
                 own.list.Close()
             })()
         };
         if let Err(error) = recorded {
+            own.zones.reset();
             tracing::warn!(%error, "frame generation: a list of ours did not record");
             return false;
         }
@@ -1361,7 +1373,7 @@ impl Presenting {
         let whole = [pictures.made_for.0, pictures.made_for.1] == size && !crate::planes::exposure_active();
         // The layer's panel over the picture, if one shows: its buffer.
         let mut panel = None;
-        let ran = self.run(host, |list| {
+        let ran = self.run(host, crate::cardzones::PRESENT_COPY, |list| {
             let mut state = D3D12_RESOURCE_STATE_PRESENT;
             let to = |state: &mut D3D12_RESOURCE_STATES, next: D3D12_RESOURCE_STATES| {
                 if *state != next {
@@ -1424,8 +1436,7 @@ impl Presenting {
     fn present(&self) {
         let _zone = rez_tracy::zone!("frame generation: swap chain Present");
         let (sync_interval, flags) = crate::host::present_params();
-        // SAFETY: our swap chain, whose current buffer a list on the queue writes.
-        crate::host::presented(unsafe { self.swap_chain.Present(sync_interval, flags) });
+        crate::host::present_swap_chain(&self.swap_chain, sync_interval, flags);
         PRESENTED.fetch_add(1, Relaxed);
     }
 
@@ -1809,7 +1820,7 @@ pub(crate) fn present(
     // Only where the interface is no plane of the present and FSR generates.
     // (Never under AMD's swap chain, whose input is the back buffer.)
     let hudless = if over.is_empty() && generator == Generator::Fsr && !amd_path { hudless } else { None };
-    let ran = p.run(host, |list| {
+    let ran = p.run(host, "Frame generation dispatch and copies", |list| {
         if feature.is_none() {
             made = Some(make_feature(wanted).map(Arc::new));
             feature = made.clone().flatten();
@@ -2246,7 +2257,7 @@ fn streamline_frame(
     let mut field = p.warp_field.take();
     let mut field_recorded = false;
     let mut field_failed = false;
-    let ran = p.run(host, |list| {
+    let ran = p.run(host, "Frame generation inputs", |list| {
         // SAFETY: an open list of ours; the title's picture read where its
         // layout holds a copy's read or bracketed to where one does; our
         // picture and input copies in their states of rest, left in them.
@@ -2545,6 +2556,7 @@ pub(crate) fn before_resize() {
     p.anew = true;
     p.earlier = None;
     p.wait();
+    p.reap();
 }
 
 /// What AMD's swap chain showed (its present callback, `generated` or the

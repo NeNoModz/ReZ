@@ -12334,6 +12334,8 @@ impl Host {
         crate::vmcalls::set(crate::vmcalls::Phase::Card);
         // Behind every copy the copy queue was sent so far, as above.
         self.behind_copies(crate::queues::GRAPHICS);
+        let profile = crate::cardzones::lightweight();
+        let mut profile_fence = None;
         for (i, group) in groups.iter().enumerate() {
             let _zone = rez_tracy::zone!("synchronous submission: run and wait");
             let started = std::time::Instant::now();
@@ -12341,6 +12343,9 @@ impl Host {
             unsafe {
                 let waited = self.send_lists(&mut submitted, crate::queues::GRAPHICS, group).and_then(|value| {
                     self.card_sent(crate::queues::GRAPHICS);
+                    if profile {
+                        profile_fence = Some(value);
+                    }
                     self.fences[crate::queues::GRAPHICS].SetEventOnCompletion(value, self.event)
                 });
                 match waited {
@@ -12422,7 +12427,17 @@ impl Host {
             let _ = (i, started);
         }
         cut_executed.fire();
-        crate::cardzones::layers_unread();
+        let completed = profile_fence.is_some_and(|value| {
+            // SAFETY: the queue's own fence, signalled by send_lists.
+            let done = unsafe { self.fences[crate::queues::GRAPHICS].GetCompletedValue() };
+            done != u64::MAX && done >= value
+        });
+        if completed {
+            for list in runs {
+                crate::cardzones::landed(crate::queues::GRAPHICS, list, crate::cardzones::Sending::default());
+            }
+        }
+        crate::cardzones::layers_sync(completed);
         FINISHED.store(this_submission, Ordering::Release);
         let gpu = prepared.elapsed();
         let prep_us = (prepared - started).as_micros() as u64;
@@ -16754,9 +16769,7 @@ impl Host {
                     crate::xefg::before_present();
                 }
                 let (sync_interval, flags) = present_params();
-                let present_t0 = std::time::Instant::now();
-                presented(p.swap_chain.Present(sync_interval, flags));
-                note_hitch_us(HITCH_PRESENT, present_t0.elapsed().as_micros() as u64);
+                present_swap_chain(&p.swap_chain, sync_interval, flags);
                 if xefg {
                     crate::xefg::after_present();
                 }
@@ -17182,6 +17195,16 @@ pub(crate) fn shown_dpi() -> Option<(u32, u32)> {
 /// The result of a swap chain's Present: one other than plain success is
 /// said once for each result, since a swap chain that shows nothing says
 /// why only there.
+pub(crate) fn present_swap_chain(swap_chain: &IDXGISwapChain3, interval: u32, flags: DXGI_PRESENT) {
+    let at = std::time::Instant::now();
+    // SAFETY: a live swap chain whose back buffer the caller submitted for presenting.
+    let result = unsafe { swap_chain.Present(interval, flags) };
+    let elapsed = at.elapsed();
+    note_hitch_us(HITCH_PRESENT, elapsed.as_micros() as u64);
+    crate::cardzones::pass_times::present(elapsed);
+    presented(result);
+}
+
 pub(crate) fn presented(result: windows::core::HRESULT) {
     crate::prof::role(crate::prof::ROLE_PRESENT);
     crate::overlay::perf::presented();

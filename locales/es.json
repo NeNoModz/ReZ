@@ -140,6 +140,8 @@
     "perf.partial_ms": "Parcial · ms/fotograma",
     "perf.pass_ms": "ms / fotograma renderizado",
     "perf.no_pass": "Sin muestras de GPU completas",
+    "perf.cpu_present": "Present en CPU, media / máx.",
+    "perf.dropped_pass": "Marcas / listas omitidas",
     "perf.title": "Rendimiento",
     "perf.frame_ms": "Cuadro (ms)",
     "perf.fg_fps": "FPS FG",

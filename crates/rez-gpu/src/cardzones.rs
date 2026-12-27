@@ -85,6 +85,7 @@
 //! close in [`PROBE_EVERY`] reads its timestamps back twice with a
 //! timestamp between, and the report scales what the first took.
 
+mod frame_queries;
 pub(crate) mod pass_times;
 pub use pass_times::enabled as pass_timing;
 
@@ -154,6 +155,9 @@ static FRAMES: AtomicU64 = AtomicU64::new(0);
 /// At each frame presented.
 #[inline(always)]
 pub(crate) fn frame() {
+    if lightweight() {
+        frame_queries::next_frame();
+    }
     if times() {
         #[cfg(feature = "genesis-v")]
         crate::genesis_v::frame();
@@ -161,17 +165,46 @@ pub(crate) fn frame() {
     }
 }
 
-thread_local! {
-    /// What the title is recording on this thread ([`title_records`]).
-    static SCOPE: Cell<Option<&'static str>> = const { Cell::new(None) };
+pub(crate) fn lightweight() -> bool {
+    pass_timing() && !times() && !rez_tracy::ON
 }
 
-/// Says what the title records on this thread from here on (`None`:
-/// nothing named), and what was said before: the name of a zone around
-/// the work recorded meanwhile. For a hook around a stretch of the
-/// title's recording, which puts back what it got.
-pub fn title_records(what: Option<&'static str>) -> Option<&'static str> {
-    SCOPE.replace(what)
+static TITLE_NAMES: OnceLock<Vec<&'static str>> = OnceLock::new();
+thread_local! {
+    static SCOPE: Cell<u16> = const { Cell::new(0) };
+}
+
+pub fn title_names(names: Vec<&'static str>) {
+    let _ = TITLE_NAMES.set(names);
+}
+
+pub struct TitleScope {
+    previous: u16,
+    thread: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+
+impl Drop for TitleScope {
+    fn drop(&mut self) {
+        SCOPE.set(self.previous);
+    }
+}
+
+pub fn title_scope(id: Option<u16>) -> TitleScope {
+    let previous = SCOPE.replace(id.map_or(0, |i| i.saturating_add(1)));
+    TitleScope { previous, thread: std::marker::PhantomData }
+}
+
+pub(crate) fn phase_token() -> u16 {
+    SCOPE.get()
+}
+
+pub(crate) fn set_phase_token(token: u16) {
+    SCOPE.set(token);
+}
+
+fn phase_name() -> Option<&'static str> {
+    let index = usize::from(phase_token().checked_sub(1)?);
+    TITLE_NAMES.get()?.get(index).copied()
 }
 
 /// The timestamps of a list and where they are read.
@@ -196,6 +229,7 @@ struct Mark {
 #[derive(Default)]
 struct Marks {
     stamps: Option<Stamps>,
+    frame: Option<frame_queries::Queries>,
     /// Mark `i` is at timestamp `i`.
     marks: Vec<Mark>,
     /// Whether this recording takes timestamps: a profiler was connected
@@ -234,6 +268,7 @@ impl OnList {
         self.key.store(0, Ordering::Relaxed);
         let mut m = self.marks();
         m.marks.clear();
+        m.frame = None;
         (m.on, m.closed, m.probed, m.clipped) = (false, 0, false, false);
     }
 }
@@ -241,14 +276,14 @@ impl OnList {
 /// A heap of `count` timestamps for a list and its read-back buffer: one
 /// for each mark the list may take, the close's, and the one a close that
 /// measures its read-back takes.
-fn stamps(count: u32) -> Option<Stamps> {
+fn stamps(count: u32, copies: u32) -> Option<Stamps> {
     let device = &crate::host::host()?.device;
     let mut heap: Option<ID3D12QueryHeap> = None;
     let mut back: Option<ID3D12Resource> = None;
     let readback = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_READBACK, ..Default::default() };
     let desc = D3D12_RESOURCE_DESC {
         Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
-        Width: u64::from(count) * 8 * 2,
+        Width: u64::from(count) * 8 * u64::from(copies),
         Height: 1,
         DepthOrArraySize: 1,
         MipLevels: 1,
@@ -282,7 +317,7 @@ pub(crate) fn mark(list: &HostList, what: u64, name: impl FnOnce() -> Cow<'stati
     if !on() {
         return;
     }
-    let scope = SCOPE.get();
+    let scope = phase_name();
     let key = (what ^ scope.map_or(0, |s| (s.as_ptr() as u64).rotate_left(32))) | 1;
     if list.zones.key.load(Ordering::Relaxed) != key {
         marked(&list.list, &list.zones, key, scope, name());
@@ -294,7 +329,7 @@ pub(crate) fn mark(list: &HostList, what: u64, name: impl FnOnce() -> Cow<'stati
 /// Preserve the finer mark sequence when the full profilers are active.
 #[inline]
 pub(crate) fn phase(list: &HostList, p: &crate::pipeline::host::HostPipeline) -> bool {
-    if !pass_timing() || times() || rez_tracy::ON {
+    if !lightweight() {
         return false;
     }
     let shader = if p.compute {
@@ -302,7 +337,7 @@ pub(crate) fn phase(list: &HostList, p: &crate::pipeline::host::HostPipeline) ->
     } else {
         None
     };
-    let Some(label) = shader.or_else(|| SCOPE.get()) else {
+    let Some(label) = shader.or_else(phase_name) else {
         return false;
     };
     mark(list, (label.as_ptr() as u64).rotate_left(8), || Cow::Borrowed(label));
@@ -332,14 +367,43 @@ fn marked(
 ) {
     zones.key.store(key, Ordering::Relaxed);
     let mut m = zones.marks();
+    if lightweight() {
+        if m.clipped {
+            if m.on {
+                pass_times::note_drop(pass_times::Dropped::Query);
+            }
+            return;
+        }
+        if m.frame.is_none() {
+            match frame_queries::Queries::new() {
+                Ok(frame) => {
+                    m.frame = Some(frame);
+                    m.on = true;
+                }
+                Err(reason) => {
+                    m.on = matches!(reason, pass_times::Dropped::Query);
+                    m.clipped = true;
+                    pass_times::note_drop(reason);
+                    return;
+                }
+            }
+        }
+        if m.frame.as_mut().is_some_and(|frame| frame.mark(list)) {
+            m.marks.push(Mark { scope, name });
+        } else {
+            m.clipped = true;
+            pass_times::note_drop(pass_times::Dropped::Query);
+        }
+        return;
+    }
     if m.marks.is_empty() && !m.clipped {
         m.on = times() || pass_timing() || rez_tracy::connected();
         if m.on && m.stamps.is_none() {
-            m.stamps = stamps(limit() as u32 + 2);
+            m.stamps = stamps(limit() as u32 + 2, 2);
             m.on = m.stamps.is_some();
             if !m.on && pass_timing() {
                 m.clipped = true;
-                pass_times::missing();
+                pass_times::note_drop(pass_times::Dropped::Bank);
             }
         }
     }
@@ -349,6 +413,9 @@ fn marked(
     if m.marks.len() == limit() {
         m.clipped = true;
         FULL.fetch_add(1, Ordering::Relaxed);
+        if pass_timing() {
+            pass_times::note_drop(pass_times::Dropped::Query);
+        }
         return;
     }
     let at = m.marks.len() as u32;
@@ -373,6 +440,11 @@ fn close_on(list: &ID3D12GraphicsCommandList, zones: &OnList) {
     let mut m = zones.marks();
     let count = m.marks.len() as u32;
     if !m.on || count == 0 {
+        return;
+    }
+    if let Some(frame) = &m.frame {
+        frame.close(list);
+        m.closed = count as usize + 1;
         return;
     }
     let Some(stamps) = &m.stamps else {
@@ -446,19 +518,24 @@ static SPARE: Mutex<Vec<Layer>> = Mutex::new(Vec::new());
 /// goes to the graphics queue at once, ahead of the submission's lists;
 /// else it runs among them. [`layer_close`] takes its last.
 pub(crate) fn layer(list: &ID3D12GraphicsCommandList, ahead: bool, name: &'static str) {
-    if !on() || !(times() || rez_tracy::connected()) {
+    if !(times() || rez_tracy::connected() || (pass_timing() && name == PRESENT_COPY)) {
         return;
     }
     let spare = SPARE.lock().unwrap_or_else(|e| e.into_inner()).pop();
     let mut layer = match spare {
         Some(layer) => layer,
         None => {
-            // One mark, the close's, and a measured read-back's.
-            let Some(stamps) = stamps(3) else {
-                return;
-            };
             let zones = OnList::default();
-            zones.marks().stamps = Some(stamps);
+            if !lightweight() {
+                // One mark, the close's, and a measured read-back's.
+                let Some(stamps) = stamps(3, 2) else {
+                    if pass_timing() {
+                        pass_times::note_drop(pass_times::Dropped::Bank);
+                    }
+                    return;
+                };
+                zones.marks().stamps = Some(stamps);
+            }
             Layer { list: 0, zones, queue: 0, ahead: false, prepended: false, at: None, sent: Sending::default() }
         }
     };
@@ -686,15 +763,20 @@ pub(crate) fn layers_sent(runs: usize, queue: usize) -> Vec<Layer> {
     layers
 }
 
-/// At the end of a submission waited for at once, once it has run: the
-/// lists of the layer's own it recorded are not read, as its title lists
-/// are not.
-pub(crate) fn layers_unread() {
+/// Retire synchronous work after its queue fence. Only read its pass
+/// timestamps when the caller has confirmed completion on the right queue.
+pub(crate) fn layers_sync(completed: bool) {
     if !on() {
         return;
     }
     SENT.take();
     let layers = LAYERS.with(|l| std::mem::take(&mut *l.borrow_mut()));
+    for layer in &layers {
+        if completed && lightweight() {
+            landed_on(crate::queues::GRAPHICS, &layer.zones, Sending::default());
+        }
+        layer.zones.reset();
+    }
     SPARE.lock().unwrap_or_else(|e| e.into_inner()).extend(layers);
 }
 
@@ -710,6 +792,7 @@ pub(crate) fn layers_landed(layers: &mut Vec<Layer>, run: usize, sent: Sending) 
     let done: Vec<Layer> = layers.drain(..n).collect();
     for layer in &done {
         landed_on(layer.queue, &layer.zones, if layer.ahead { layer.sent } else { sent });
+        layer.zones.reset();
     }
     SPARE.lock().unwrap_or_else(|e| e.into_inner()).extend(done);
 }
@@ -759,8 +842,28 @@ pub(crate) fn landed(queue: usize, list: &HostList, sent: Sending) {
 }
 
 /// [`landed`] for a list whose marks are `zones`.
+fn pass_labels(m: &Marks) -> impl Iterator<Item = &str> {
+    m.marks.iter().map(|mark| {
+        let name = mark.name.as_ref();
+        if name == START {
+            "List setup"
+        } else if let Some(layer) = name.strip_prefix("layer: ") {
+            layer
+        } else if !lightweight() {
+            mark.scope.unwrap_or(name)
+        } else {
+            name
+        }
+    })
+}
+
 fn landed_on(queue: usize, zones: &OnList, sent: Sending) {
     let m = zones.marks();
+    if let Some(frame) = m.frame.as_ref().filter(|_| m.closed == m.marks.len() + 1) {
+        let ticks = frame.ticks();
+        pass_times::record(queue, pass_labels(&m), &ticks, m.clipped);
+        return;
+    }
     let Some(stamps) = m.stamps.as_ref().filter(|_| m.closed == m.marks.len() + 1) else {
         return;
     };
@@ -768,19 +871,7 @@ fn landed_on(queue: usize, zones: &OnList, sent: Sending) {
     // into; the run is over.
     let t = unsafe { std::slice::from_raw_parts(stamps.at, m.closed + usize::from(m.probed)) };
     if pass_timing() {
-        let names = m.marks.iter().map(|mark| {
-            let name = mark.name.as_ref();
-            if name == START {
-                "List setup"
-            } else if let Some(layer) = name.strip_prefix("layer: ") {
-                layer
-            } else if times() || rez_tracy::ON {
-                mark.scope.unwrap_or(name)
-            } else {
-                name
-            }
-        });
-        pass_times::record(queue, names, &t[..m.closed], m.clipped);
+        pass_times::record(queue, pass_labels(&m), &t[..m.closed], m.clipped);
     }
     if times() {
         sum(queue, &m.marks, t);
@@ -839,6 +930,10 @@ pub(crate) fn second(frames: u32) {
     }
     tracing::info!(
         target: "rez_gpu::frame", frames, partial = snapshot.partial, ?hz,
+        dropped_queries = snapshot.dropped_queries, dropped_labels = snapshot.dropped_labels,
+        unavailable_lists = snapshot.unavailable_lists, cpu_present_calls = snapshot.present.calls,
+        cpu_present_avg_ms = snapshot.present.average_ms(),
+        cpu_present_max_ms = snapshot.present.longest_us as f64 / 1000.0,
         sizes = ?crate::dlss::dispatch_sizes(), "GPU passes ms/rendered frame:{report}"
     );
 }

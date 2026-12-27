@@ -1143,10 +1143,8 @@ extern "system" fn phase_invoke(phase: usize) -> u64 {
     let id = unsafe { ((phase + PHASE_ID.load(Ordering::Relaxed)) as *const u32).read_unaligned() };
     let names = PHASE_NAMES.get().and_then(|names| names.get(id as usize)).copied();
     let _zone = rez_tracy::Zone::named(names.map_or("title records a phase", |n| n.1));
-    let before = rez_hle::cardzones::title_records(names.map(|n| n.0));
-    let result = record();
-    rez_hle::cardzones::title_records(before);
-    result
+    let _phase = rez_hle::cardzones::title_scope(names.map(|_| id as u16));
+    record()
 }
 
 /// Install the phase hook for profiling or opt-in recording priority.
@@ -1188,6 +1186,9 @@ fn name_phases(phases: rez_game::hooks::RenderPhases) {
             })
             .collect(),
     );
+    if let Some(names) = PHASE_NAMES.get() {
+        rez_hle::cardzones::title_names(names.iter().map(|name| name.0).collect());
+    }
 }
 
 /// `frame_render_phases_create` as it was.
