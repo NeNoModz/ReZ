@@ -13,6 +13,7 @@ pub(super) struct Upload {
 
 pub(super) enum Plan {
     Direct(usize),
+    Final(usize),
     Spans(Vec<CopySpan>),
 }
 
@@ -57,9 +58,20 @@ fn interleaved(n: usize, upload: &impl Fn(usize) -> Upload) -> bool {
     true
 }
 
+fn covering_upload_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("REZ_EXPERIMENT_COVERING_UPLOAD").is_some_and(|v| v == "1"))
+}
+
 pub(super) fn prepare(n: usize, upload: impl Fn(usize) -> Upload) -> Plan {
+    prepare_with_covering(n, upload, covering_upload_enabled())
+}
+
+fn prepare_with_covering(n: usize, upload: impl Fn(usize) -> Upload, covering: bool) -> Plan {
     if linear(n, &upload) || (n >= 16 && interleaved(n, &upload)) {
         Plan::Direct(n)
+    } else if covering && let Some(last) = covering_final_upload(n, &upload) {
+        Plan::Final(last)
     } else {
         Plan::Spans(copy_spans((0..n).map(|i| {
             let c = upload(i);
@@ -68,10 +80,27 @@ pub(super) fn prepare(n: usize, upload: impl Fn(usize) -> Upload) -> Plan {
     }
 }
 
+/// Uploads read immutable staging buffers, and destinations do not alias.
+/// If the final write covers every earlier write, only its bytes survive.
+fn covering_final_upload(n: usize, upload: &impl Fn(usize) -> Upload) -> Option<usize> {
+    let last = n.checked_sub(1)?;
+    let tail = upload(last);
+    let end = tail.at.checked_add(tail.len)?;
+    if tail.len == 0 {
+        return None;
+    }
+    (0..last).all(|index| {
+        let c = upload(index);
+        c.len == 0 || (c.to == tail.to && c.at >= tail.at
+            && c.at.checked_add(c.len).is_some_and(|at| at <= end))
+    }).then_some(last)
+}
+
 impl Plan {
     pub(super) fn is_empty(&self) -> bool {
         match self {
             Self::Direct(n) => *n == 0,
+            Self::Final(_) => false,
             Self::Spans(spans) => spans.is_empty(),
         }
     }
@@ -80,13 +109,17 @@ impl Plan {
     pub(super) fn emit(
         &self,
         upload: impl Fn(usize) -> Upload,
-        copy: impl FnMut(usize, u64, u64, u64),
+        mut copy: impl FnMut(usize, u64, u64, u64),
     ) {
         match self {
             Self::Direct(n) => emit(
                 (0..*n).map(|i| (i, upload(i))),
                 copy,
             ),
+            Self::Final(i) => {
+                let c = upload(*i);
+                copy(*i, c.at, c.offset, c.len);
+            }
             Self::Spans(spans) => emit(
                 spans.iter().map(|span| {
                     let mut c = upload(span.copy);
@@ -141,6 +174,26 @@ mod tests {
         let mut sent = Vec::new();
         plan.emit(info, |index, at, offset, len| sent.push((index, at, offset, len)));
         assert_eq!(sent, [(0, 0, 0, 8), (2, 8, 8, 4)]);
+    }
+
+    #[test]
+    fn a_covering_final_write_skips_the_sweep_without_losing_other_destinations() {
+        let mut input = [(3, 12, 4), (3, 16, 4), (3, 14, 2), (3, 10, 10)];
+        let make = |input: &[(usize, u64, u64); 4], i| {
+            let (to, at, len) = input[i];
+            Upload { to, at, len, from: i, offset: 32, class: 0 }
+        };
+        let upload = |i| make(&input, i);
+        let plan = prepare_with_covering(input.len(), upload, true);
+        assert!(matches!(plan, Plan::Final(3)));
+        let mut copies = Vec::new();
+        plan.emit(upload, |i, at, from, len| copies.push((i, at, from, len)));
+        assert_eq!(copies, [(3, 10, 32, 10)]);
+        input[0].0 = 4;
+        let upload = |i| make(&input, i);
+        assert!(matches!(prepare_with_covering(input.len(), upload, true), Plan::Spans(_)));
+        input[0] = (3, 8, 6);
+        assert!(matches!(prepare_with_covering(input.len(), |i| make(&input, i), true), Plan::Spans(_)));
     }
 
     #[test]

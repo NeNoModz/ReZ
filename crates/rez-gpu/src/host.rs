@@ -24,6 +24,7 @@ use crate::askwhy::{Ask, Who};
 use crate::hostmem::Pool;
 
 mod cardwait;
+mod copy_list_pool;
 #[cfg(feature = "genesis-v")]
 pub(crate) mod copy_progress;
 mod genesis_queue;
@@ -334,8 +335,8 @@ static SMALL_COMPUTE_LISTS: Mutex<Vec<SmallList>> = Mutex::new(Vec::new());
 /// it went ahead of and the lease of the allocator it was recorded from:
 /// given back, and the list used again, once that submission has finished
 /// ([`FINISHED`]), which its queue ran behind the list's copies.
-type CopyList = (u64, Option<crate::allocators::Lease>, ID3D12GraphicsCommandList);
-static COPY_LISTS: Mutex<Vec<CopyList>> = Mutex::new(Vec::new());
+type CopyListPool = copy_list_pool::Pool<crate::allocators::Lease, ID3D12GraphicsCommandList>;
+static COPY_LISTS: Mutex<CopyListPool> = Mutex::new(CopyListPool::new());
 
 /// Keeps `small`, closed and sent ahead of submission `number`, with the
 /// copies it names ([`SMALL_LISTS`]).
@@ -358,7 +359,7 @@ fn keep_small_for(
 /// queue ([`COPY_LISTS`]).
 fn keep_copy(number: u64, (lease, list): Small) {
     lease.closed();
-    COPY_LISTS.lock().unwrap_or_else(|e| e.into_inner()).push((number, Some(lease), list));
+    COPY_LISTS.lock().unwrap_or_else(|e| e.into_inner()).keep(number, lease, list);
 }
 
 /// Copy-queue work still needs a fence signal ([`Host::signal_copies`]).
@@ -8758,11 +8759,7 @@ impl Host {
         let finished = FINISHED.load(Ordering::Acquire);
         let kept = {
             let mut pool = COPY_LISTS.lock().unwrap_or_else(|e| e.into_inner());
-            // Those whose submission has finished give their allocators back.
-            for (_, lease, _) in pool.iter_mut().filter(|(n, ..)| *n <= finished) {
-                *lease = None;
-            }
-            pool.iter().position(|(n, ..)| *n <= finished).map(|i| pool.swap_remove(i).2)
+            pool.take(finished)
         };
         let list = match kept {
             Some(list) => list,

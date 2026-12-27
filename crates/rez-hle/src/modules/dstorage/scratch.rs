@@ -5,8 +5,13 @@
 use std::cell::RefCell;
 use std::collections::TryReserveError;
 use std::ops::{Deref, DerefMut};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 pub(super) const RETAIN_CAP: usize = 8 << 20;
+// Bound idle scratch across workers, as in Leila v2.4. Active requests
+// still use the scheduler's staging budget and can allocate on a miss.
+const PROCESS_RETAIN_CAP: usize = 64 << 20;
+static RETAINED: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Clone, Copy)]
 enum Slot {
@@ -14,8 +19,38 @@ enum Slot {
     Intermediate,
 }
 
+struct Idle([Vec<u8>; 2]);
+
+impl Idle {
+    fn take(&mut self, index: usize) -> Vec<u8> {
+        let bytes = std::mem::take(&mut self.0[index]);
+        RETAINED.fetch_sub(bytes.capacity(), Relaxed);
+        bytes
+    }
+
+    fn keep(&mut self, index: usize, bytes: &mut Vec<u8>) {
+        let old = self.0[index].capacity();
+        let cap = bytes.capacity();
+        if cap <= old || cap + self.0[1 - index].capacity() > RETAIN_CAP {
+            return;
+        }
+        if RETAINED.try_update(Relaxed, Relaxed, |used| {
+            let next = used + cap - old;
+            (next <= PROCESS_RETAIN_CAP).then_some(next)
+        }).is_ok() {
+            self.0[index] = std::mem::take(bytes);
+        }
+    }
+}
+
+impl Drop for Idle {
+    fn drop(&mut self) {
+        RETAINED.fetch_sub(self.0.iter().map(Vec::capacity).sum::<usize>(), Relaxed);
+    }
+}
+
 thread_local! {
-    static IDLE: RefCell<[Vec<u8>; 2]> = const { RefCell::new([Vec::new(), Vec::new()]) };
+    static IDLE: RefCell<Idle> = const { RefCell::new(Idle([Vec::new(), Vec::new()])) };
 }
 
 /// A request owns its bytes until its last use, including on decoder replay.
@@ -40,13 +75,13 @@ impl Scratch {
         let mut bytes = if (1..=RETAIN_CAP).contains(&len) {
             IDLE.with_borrow_mut(|idle| {
                 let index = slot as usize;
-                if len + idle[1 - index].capacity() <= RETAIN_CAP {
-                    std::mem::take(&mut idle[index])
-                } else if matches!(slot, Slot::Read) && idle[Slot::Intermediate as usize].len() >= len {
+                if len + idle.0[1 - index].capacity() <= RETAIN_CAP {
+                    idle.take(index)
+                } else if matches!(slot, Slot::Read) && idle.0[Slot::Intermediate as usize].len() >= len {
                     // A previous two-stage decode may occupy the entire allowance.
                     // Let ordinary reads reuse that idle allocation. A live decode
                     // always owns its bytes and cannot be displaced here.
-                    std::mem::take(&mut idle[Slot::Intermediate as usize])
+                    idle.take(Slot::Intermediate as usize)
                 } else {
                     Vec::new()
                 }
@@ -90,10 +125,7 @@ impl Drop for Scratch {
             let Ok(mut idle) = cell.try_borrow_mut() else {
                 return;
             };
-            let slot = self.slot as usize;
-            if cap > idle[slot].capacity() && cap + idle[1 - slot].capacity() <= RETAIN_CAP {
-                idle[slot] = std::mem::take(&mut self.bytes);
-            }
+            idle.keep(self.slot as usize, &mut self.bytes);
         });
     }
 }
@@ -130,7 +162,7 @@ mod tests {
             assert_eq!(source.as_ptr(), at);
             assert_eq!(source.len(), 1 << 20);
         }
-        IDLE.with_borrow(|idle| assert_eq!(idle.iter().map(Vec::capacity).sum::<usize>(), RETAIN_CAP));
+        IDLE.with_borrow(|idle| assert_eq!(idle.0.iter().map(Vec::capacity).sum::<usize>(), RETAIN_CAP));
     }
 
     #[test]
@@ -143,8 +175,43 @@ mod tests {
         drop(Scratch::intermediate(RETAIN_CAP / 2 + 1).unwrap());
         drop(Scratch::read(RETAIN_CAP + 1).unwrap());
         IDLE.with_borrow(|idle| {
-            assert!(idle.iter().map(Vec::capacity).sum::<usize>() <= RETAIN_CAP)
+            assert!(idle.0.iter().map(Vec::capacity).sum::<usize>() <= RETAIN_CAP)
         });
         assert_eq!(Scratch::read(1).unwrap().as_ptr(), at);
     }
+
+    #[test]
+    fn process_cap_limits_idle_workers_and_exiting_threads_return_capacity() {
+        const CHILD: &str = "REZ_SCRATCH_BUDGET_TEST_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .arg("process_cap_limits_idle_workers_and_exiting_threads_return_capacity")
+                .env(CHILD, "1")
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        }
+        use std::sync::Barrier;
+        const WORKERS: usize = 12;
+        let ready = Barrier::new(WORKERS + 1);
+        let release = Barrier::new(WORKERS + 1);
+        std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..WORKERS).map(|_| {
+                scope.spawn(|| {
+                    drop(Scratch::read(RETAIN_CAP).unwrap());
+                    ready.wait();
+                    release.wait();
+                })
+            }).collect();
+            ready.wait();
+            assert_eq!(RETAINED.load(Relaxed), PROCESS_RETAIN_CAP);
+            release.wait();
+            for worker in workers {
+                worker.join().unwrap();
+            }
+        });
+        assert_eq!(RETAINED.load(Relaxed), 0);
+    }
+
 }

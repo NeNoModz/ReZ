@@ -1,0 +1,53 @@
+name: ReZ optimization experiment
+on:
+  push:
+    branches: [perf/rez-optimization-experiment]
+permissions:
+  contents: read
+jobs:
+  engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [baseline, candidate]
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - name: Clone experiment source
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          git clone --branch perf/rez-optimization-experiment https://github.com/NeNoModz/ReZ .
+          if ('${{ matrix.mode }}' -eq 'baseline') {
+            git checkout --detach 09a44aeae0d5bd476261964b15c6e3b15838bfed1e56b5b1e9652ed8f3e5a3a1
+          } elseif ((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) {
+            throw 'Experiment branch moved before checkout'
+          }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build Windows engine
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:REZ_BUILD_ID = 'rez-optimization-experiment-${{ matrix.mode }}'
+          ./scripts/BUILD_AMD.ps1 -CpuTarget x86-64-v3
+          $built = Get-ChildItem build/artifacts -Directory | Select-Object -First 1
+          New-Item -ItemType Directory output | Out-Null
+          Copy-Item -LiteralPath (Join-Path $built.FullName 'rez-engine.exe'), (Join-Path $built.FullName 'build-info.json') -Destination output
+          Get-ChildItem -Recurse -File (Join-Path $built.FullName 'shader-replace'), (Join-Path $built.FullName 'shader-replace-amd') | ForEach-Object {
+            $relative = [IO.Path]::GetRelativePath($built.FullName, $_.FullName).Replace('\','/')
+            "$( (Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant() )  $relative"
+          } | Sort-Object | Set-Content output/shader-hashes.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReZ-optimization-${{ matrix.mode }}
+          path: output/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ReZ-optimization-${{ matrix.mode }}-logs
+          path: build/artifacts/*/build.log
+          if-no-files-found: ignore

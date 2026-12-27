@@ -562,10 +562,9 @@ fn cache_key(
         &[u8::from(diagnostics)],
         &rules[..],
         container,
-    ]
-    .concat();
+    ];
     // Version 2 distinguishes translations made for 32-lane hosts.
-    CacheKey::for_version(id, 2, &input)
+    CacheKey::for_version_parts(id, 2, input)
 }
 
 fn read_shader(path: &Path, key: &CacheKey) -> Option<HostShader> {

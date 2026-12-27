@@ -4,6 +4,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
+use smallvec::SmallVec;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::core::Interface;
 
@@ -23,7 +24,9 @@ struct Pending {
     resource: ID3D12Resource,
     fence: ID3D12Fence,
     value: u64,
-    waited: Vec<usize>,
+    // Keep the common graphics, compute and copy queue IDs inline. More
+    // queues can spill without limiting which fence waits are recorded.
+    waited: SmallVec<[usize; 4]>,
 }
 
 struct Paging {
@@ -116,7 +119,7 @@ pub(crate) fn enqueue(device: &ID3D12Device, resource: &ID3D12Resource) -> bool 
         resource: resource.clone(),
         fence: f.fence,
         value,
-        waited: Vec::new(),
+        waited: SmallVec::new(),
     });
     PENDING.store(p.pending.len() as u64, Ordering::Release);
     ASYNC_COUNTS[0].fetch_add(1, Ordering::Relaxed);
