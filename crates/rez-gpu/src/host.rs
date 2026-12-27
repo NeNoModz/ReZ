@@ -16052,6 +16052,7 @@ impl Meter {
             return;
         }
         let drawn = crate::draw::drawn();
+        crate::cardzones::second(self.frames);
         let frames = f64::from(self.frames);
         let fps = frames / elapsed.as_secs_f64();
         let ms = elapsed.as_secs_f64() * 1000.0 / frames;
@@ -16773,8 +16774,12 @@ impl Host {
 
     /// Graphics queue timestamp frequency in Hz for GPU timing passes (`framewarp`).
     pub(crate) fn graphics_timestamp_frequency(&self) -> Option<u64> {
-        // SAFETY: live graphics command queue.
-        unsafe { self.queues[crate::queues::GRAPHICS].GetTimestampFrequency().ok() }.filter(|&f| f > 0)
+        self.timestamp_frequency(crate::queues::GRAPHICS)
+    }
+
+    pub(crate) fn timestamp_frequency(&self, queue: usize) -> Option<u64> {
+        // SAFETY: live graphics or compute command queue.
+        unsafe { self.queues[queue].GetTimestampFrequency().ok() }.filter(|&f| f > 0)
     }
 
     fn presenter(

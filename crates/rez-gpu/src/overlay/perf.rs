@@ -729,6 +729,7 @@ mod sampler {
         top_ms: f32,
         /// 1% low, 0.1% low and longest frame, milliseconds.
         lows: Option<[f32; 3]>,
+        passes: Option<crate::cardzones::pass_times::Snapshot>,
         /// Card busy percent and megabytes copied a frame.
         gpu: Option<(f32, f32)>,
         /// This process, the whole PC, and the busiest thread.
@@ -860,6 +861,30 @@ mod sampler {
             s.text_max(stats_x, at + 15.0, value, 13.0, Weight::Mono, colour, width);
         }
         y += 143.0;
+        if let Some(sample) = &r.passes {
+            let height = 34.0 + 19.0 * sample.rows.len().max(1) as f32;
+            card(&mut s, y, height);
+            s.text(PAD + 4.0, y + 15.0, tr("perf.passes", "GPU passes"), 14.0, Weight::Bold, neon::IVORY, Align::Left);
+            let unit = if sample.partial {
+                tr("perf.partial_ms", "Partial · ms/frame")
+            } else {
+                tr("perf.pass_ms", "ms / rendered frame")
+            };
+            s.text(WIDTH - PAD - 4.0, y + 15.0, unit, 12.0, Weight::Mono,
+                   if sample.partial { neon::AMBER } else { neon::DIM }, Align::Right);
+            if sample.rows.is_empty() {
+                s.text(PAD + 4.0, y + 35.0, tr("perf.no_pass", "No completed GPU samples"),
+                       13.0, Weight::Regular, neon::DIM, Align::Left);
+            }
+            for (i, (q, label, ms)) in sample.rows.iter().enumerate() {
+                let row = y + 36.0 + i as f32 * 19.0;
+                let (tag, colour) = if *q == 0 { ("G", neon::PINK) } else { ("C", neon::VIOLET) };
+                s.text(PAD + 4.0, row, tag, 13.0, Weight::Mono, colour, Align::Left);
+                s.text_max(PAD + 24.0, row, label.as_str(), 13.0, Weight::Regular, neon::TEXT, INNER - 112.0);
+                s.text(WIDTH - PAD - 4.0, row, format!("{ms:.2}"), 14.0, Weight::Mono, neon::IVORY, Align::Right);
+            }
+            y += height + 6.0;
+        }
         // Processors.
         let mut meters: Vec<(&str, String, f32, bool)> = Vec::new();
         if let Some((busy, copied)) = r.gpu {
@@ -997,6 +1022,7 @@ mod sampler {
             if !r.full {
                 return r;
             }
+            r.passes = crate::cardzones::pass_times::read();
             // Reflex 2 Frame Warp metrics (only when enabled).
             if let Some(fw) = crate::framewarp::overlay_stats() {
                 r.extra.extend(framewarp_rows(fw));
@@ -1100,6 +1126,10 @@ mod sampler {
                 bars: (0..GRAPH).map(|i| if i % 37 == 36 { (0.92, true) } else { (0.42 + (i * 13 % 17) as f32 * 0.008, false) }).collect(),
                 top_ms: 40.0,
                 lows: Some([24.0, 31.0, 38.0]),
+                passes: full.then(|| crate::cardzones::pass_times::Snapshot {
+                    partial: false,
+                    rows: (0..5).map(|i| (i % 2, format!("phase {i}: example pass"), 5.0 - i as f64)).collect(),
+                }),
                 gpu: Some((97.0, 12.0)),
                 cpu: Some((41.0, 55.0, Some(93.0))),
                 ram: 9 << 30,

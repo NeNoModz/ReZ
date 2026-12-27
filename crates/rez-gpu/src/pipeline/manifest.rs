@@ -196,6 +196,9 @@ const RUNTIME_ONLY: &[&str] = &[
     "REZ_WORKER_STACK_MB",
     "REZ_LOG",
     "REZ_CARD_TIMES",
+    "REZ_PASS_TIMES",
+    "REZ_COMMAND_TRACE",
+    "REZ_COMMAND_EVENTS",
     // Selects a separate host instance-translation PSO, never a title PSO.
     "REZ_RT_INSTANCE_LOOKUP",
     // Selects host memory synchronization work; no translated title PSO input.
@@ -946,7 +949,8 @@ mod tests {
             "REZ_PRELOAD", "REZ_PRELOAD_FLUSH_S", "REZ_KEEP_GRAPHICS_PIPELINES", "REZ_KEEP_DRAWN_PIPELINES",
             "REZ_KEEP_WORLD_LOAD", "REZ_QUAD_PREWARM", "REZ_QUAD_VARIANT_WAIT", "REZ_PIPELINE_BLOBS_MEMORY_MB",
             "REZ_PIPELINE_WAIT_MS", "REZ_PIPELINE_HOLD_PRIORITY", "REZ_WORKER_STACK_MB", "REZ_LOG",
-            "REZ_LOG_FILE", "REZ_CARD_TIMES", "REZ_WARM_MANIFEST", "REZ_HIDE_PIPELINE_BANNER",
+            "REZ_LOG_FILE", "REZ_CARD_TIMES", "REZ_PASS_TIMES", "REZ_COMMAND_TRACE", "REZ_COMMAND_EVENTS",
+            "REZ_WARM_MANIFEST", "REZ_HIDE_PIPELINE_BANNER",
             "REZ_RT_INSTANCE_LOOKUP",
             "REZ_CARD_FUSED",
             "REZ_GAME_LANGUAGE", "REZ_WEATHER_FIX", "REZ_VSYNC", "REZ_NO_TEARING", "rez_log", "PATH", "BOGDYX",

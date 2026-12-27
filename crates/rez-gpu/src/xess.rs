@@ -672,6 +672,7 @@ pub(crate) fn dispatch(
     // SAFETY: an initialised context, an open host list and live host
     // resources in the states the runtime asks.
     let result = unsafe { (api.execute)(runtime.handle, list.list.as_raw(), &params) };
+    crate::cardzones::after_effect(list);
     drop(s);
     // The runtime set its own heaps, root signature and pipeline.
     state.after_foreign(list);

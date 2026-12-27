@@ -700,6 +700,7 @@ pub(crate) fn record_from(
     if let Some(capture) = capture {
         capture.finish(list, output);
     }
+    crate::cardzones::after_effect(list);
     list.keep(src);
     state.after_foreign(list);
     PASSES.fetch_add(1, Relaxed);

@@ -1,7 +1,8 @@
 //! Where the card's time goes: as zones in the profiler (builds that are
 //! its client, `rez_tracy::ON`), and in any build with
 //! `REZ_CARD_TIMES` set as sums by what ran, printed with the frame
-//! line ([`report`]). Nothing otherwise.
+//! line ([`report`]). REZ_PASS_TIMES=1 uses the same queries on title
+//! lists for per-phase F9 timing without enabling full pipeline diagnostics.
 //!
 //! A host list recorded while a profiler is connected, or with the sums
 //! on, takes a timestamp
@@ -84,6 +85,9 @@
 //! close in [`PROBE_EVERY`] reads its timestamps back twice with a
 //! timestamp between, and the report scales what the first took.
 
+pub(crate) mod pass_times;
+pub use pass_times::enabled as pass_timing;
+
 use crate::host::HostList;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -124,7 +128,7 @@ fn times_init(on: &OnceLock<bool>) -> bool {
 /// Whether lists take timestamps at all in this run.
 #[inline(always)]
 fn on() -> bool {
-    rez_tracy::ON || times()
+    rez_tracy::ON || times() || pass_timing()
 }
 
 /// Whether a draw is marked by its pipeline and not by its targets.
@@ -203,6 +207,7 @@ struct Marks {
     /// The close measured its read-back ([`PROBE_EVERY`]): one more
     /// timestamp is behind those, taken after a read-back.
     probed: bool,
+    clipped: bool,
 }
 
 // SAFETY: the pointer is into a mapped buffer the struct owns.
@@ -229,7 +234,7 @@ impl OnList {
         self.key.store(0, Ordering::Relaxed);
         let mut m = self.marks();
         m.marks.clear();
-        (m.on, m.closed, m.probed) = (false, 0, false);
+        (m.on, m.closed, m.probed, m.clipped) = (false, 0, false, false);
     }
 }
 
@@ -284,6 +289,33 @@ pub(crate) fn mark(list: &HostList, what: u64, name: impl FnOnce() -> Cow<'stati
     }
 }
 
+/// Coalesce consecutive binds for a known title phase. Specific compute
+/// passes take priority over their parent phase, never charging both.
+/// Preserve the finer mark sequence when the full profilers are active.
+#[inline]
+pub(crate) fn phase(list: &HostList, p: &crate::pipeline::host::HostPipeline) -> bool {
+    if !pass_timing() || times() || rez_tracy::ON {
+        return false;
+    }
+    let shader = if p.compute {
+        p.stages.first().and_then(|s| pass_times::compute(&s.shader.hash))
+    } else {
+        None
+    };
+    let Some(label) = shader.or_else(|| SCOPE.get()) else {
+        return false;
+    };
+    mark(list, (label.as_ptr() as u64).rotate_left(8), || Cow::Borrowed(label));
+    true
+}
+
+/// Bound a vendor call even if no subsequent draw binds another pipeline.
+pub(crate) fn after_effect(list: &HostList) {
+    if pass_timing() {
+        own(list, "layer: after effect");
+    }
+}
+
 /// [`mark`] for work of the layer's own, by its name.
 #[inline(always)]
 pub(crate) fn own(list: &HostList, name: &'static str) {
@@ -300,17 +332,22 @@ fn marked(
 ) {
     zones.key.store(key, Ordering::Relaxed);
     let mut m = zones.marks();
-    if m.marks.is_empty() {
-        m.on = times() || rez_tracy::connected();
+    if m.marks.is_empty() && !m.clipped {
+        m.on = times() || pass_timing() || rez_tracy::connected();
         if m.on && m.stamps.is_none() {
             m.stamps = stamps(limit() as u32 + 2);
             m.on = m.stamps.is_some();
+            if !m.on && pass_timing() {
+                m.clipped = true;
+                pass_times::missing();
+            }
         }
     }
     if !m.on {
         return;
     }
     if m.marks.len() == limit() {
+        m.clipped = true;
         FULL.fetch_add(1, Ordering::Relaxed);
         return;
     }
@@ -730,6 +767,21 @@ fn landed_on(queue: usize, zones: &OnList, sent: Sending) {
     // SAFETY: the mapped buffer the list's run copied `closed` timestamps
     // into; the run is over.
     let t = unsafe { std::slice::from_raw_parts(stamps.at, m.closed + usize::from(m.probed)) };
+    if pass_timing() {
+        let names = m.marks.iter().map(|mark| {
+            let name = mark.name.as_ref();
+            if name == START {
+                "List setup"
+            } else if let Some(layer) = name.strip_prefix("layer: ") {
+                layer
+            } else if times() || rez_tracy::ON {
+                mark.scope.unwrap_or(name)
+            } else {
+                name
+            }
+        });
+        pass_times::record(queue, names, &t[..m.closed], m.clipped);
+    }
     if times() {
         sum(queue, &m.marks, t);
         // The list's end: its close, or behind the read-back a close that
@@ -770,6 +822,25 @@ fn landed_on(queue: usize, zones: &OnList, sent: Sending) {
         }
         i = end;
     }
+}
+
+/// Publish disjoint intervals per host queue. No waits, calibrations or
+/// query reads here. Each device queue reports its own ticks per second.
+pub(crate) fn second(frames: u32) {
+    if !pass_timing() {
+        return;
+    }
+    let hz = [0, 1].map(|q| crate::host::host()?.timestamp_frequency(q));
+    let snapshot = pass_times::finish(hz, frames);
+    let mut report = String::new();
+    for (queue, label, ms) in snapshot.rows {
+        use std::fmt::Write;
+        let _ = write!(report, " {}[{}]={ms:.3}", ["G", "C"][queue], label);
+    }
+    tracing::info!(
+        target: "rez_gpu::frame", frames, partial = snapshot.partial, ?hz,
+        sizes = ?crate::dlss::dispatch_sizes(), "GPU passes ms/rendered frame:{report}"
+    );
 }
 
 /// What the card's time by what ran holds of one kind of work on one queue

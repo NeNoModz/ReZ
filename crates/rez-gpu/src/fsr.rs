@@ -423,8 +423,13 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
             let mut context = runtime.context.lock().unwrap_or_else(|e| e.into_inner());
             result = Some(context.record(title.reset != 0, |handle, reset| {
                 d.reset = u8::from(reset);
+                if crate::cardzones::pass_timing() {
+                    crate::cardzones::own(list, "layer: upscaler (FSR)");
+                }
                 // SAFETY: the runtime's context, an open host list and live host resources.
-                unsafe { (api.dispatch)(handle, &d.header) }
+                let code = unsafe { (api.dispatch)(handle, &d.header) };
+                crate::cardzones::after_effect(list);
+                code
             }));
         } else {
             runtime.missed();
