@@ -23,7 +23,12 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          ./scripts/CHECK_SWITCHES.ps1
+          . ./scripts/ENV_AMD.ps1
+          $root = Join-Path ([IO.Path]::GetTempPath()) ('rez-pacing-' + [guid]::NewGuid())
+          $env:REZ_LAUNCHER_SWITCHES = 'GPU_VENDOR=AMD'
+          $env:REZ_HIGH_RES_FRAME_PACING = '1'
+          Set-BogdyEngineEnvironment -Root $root -Cache (Join-Path $root 'cache') -Data (Join-Path $root 'data') | Out-Null
+          if ($env:REZ_HIGH_RES_FRAME_PACING -ne '1') { throw 'Frame pacing switch was lost' }
           cargo test --locked -p rez-gpu --lib
       - name: Build Windows experiment
         shell: pwsh
