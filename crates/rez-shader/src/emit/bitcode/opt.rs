@@ -50,7 +50,7 @@
 //! Which passes run is `emit::shader_opt()` (`REZ_SHADER_OPT`), part of
 //! the translation and so of the shader cache's key.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 use super::{
