@@ -147,7 +147,9 @@ Object.assign(STRINGS.en, {
   'f10.k.antilag2': 'AMD Anti-Lag 2', 'f10.k.antilag2_max_fps': 'Anti-Lag 2 frame limit', 'f10.k.reflex': 'NVIDIA Reflex',
   'f10.k.fps_mode': 'FPS mode', 'f10.k.crowd_density': 'Crowd density', 'f10.k.traffic_density': 'Traffic density', 'f10.k.draw_scale': 'Draw distance',
   'f10.k.texture_detail': 'Texture detail', 'f10.k.anisotropy': 'Anisotropic filtering', 'f10.k.lod_scale': 'Object detail distance',
+  'f10.k.lighting_vrs': 'Lighting shading rate', 'f10.k.upscaler_mip_bias': 'Upscaler texture LOD bias',
   'f10.k.ray_tracing': 'Ray tracing level', 'f10.k.rt_directional_shadows': 'Ray-traced sun shadows', 'f10.k.rt_local_shadows': 'Ray-traced local shadows',
+  'f10.k.global_illumination_quality': 'Global illumination and reflections',
   'f10.k.motion_blur': 'Motion blur', 'f10.k.depth_of_field': 'Depth of field', 'f10.k.vignette': 'Vignette', 'f10.k.aim_vignette': 'Aim and speed vignette', 'f10.k.dark_edges': 'Dark screen edges', 'f10.k.heat_haze': 'Heat haze',
   'f10.k.first_person': 'First-person view', 'f10.k.first_person_fov': 'First-person field of view', 'f10.k.weather_fix': 'Dynamic weather fix',
   'f10.k.discord_presence': 'Discord presence', 'f10.k.panel_scale': 'F9 overlay size',
@@ -158,6 +160,9 @@ Object.assign(STRINGS.en, {
   'f10.v.fsr': 'AMD FSR', 'f10.v.xess': 'Intel XeSS', 'f10.v.dlss': 'NVIDIA DLSS', 'f10.v.upscaler.off': 'The game\u2019s (TAAU)', 'f10.v.native': 'Native', 'f10.v.ultra quality': 'Ultra quality', 'f10.v.quality': 'Quality', 'f10.v.balanced': 'Balanced', 'f10.v.performance': 'Performance', 'f10.v.ultra performance': 'Ultra performance',
   'f10.v.rcas': 'AMD RCAS', 'f10.v.cas': 'AMD CAS', 'f10.v.boost': 'On + Boost', 'f10.v.max': 'Max', 'f10.v.full': 'Full', 'f10.v.lite': 'Lite', 'f10.v.1 level down': '1 level down', 'f10.v.2 levels down': '2 levels down',
   'f10.v.low': 'Low', 'f10.v.medium': 'Medium', 'f10.v.high': 'High', 'f10.v.ultra': 'Ultra', 'f10.v.auto': 'Automatic', 'f10.v.strong': 'Strong', 'f10.v.weak': 'Weak',
+  'f10.v.global_illumination_quality.high': 'High · Half-resolution reflections',
+  'f10.v.global_illumination_quality.ultra': 'Ultra · Full-resolution reflections',
+  'f10.v.auto-soft': 'Automatic (mild)',
   'f10.v.blue': 'Blue', 'f10.v.red': 'Red', 'f10.v.amber': 'Amber', 'f10.v.magenta': 'Magenta', 'f10.v.white': 'White',
 });
 
