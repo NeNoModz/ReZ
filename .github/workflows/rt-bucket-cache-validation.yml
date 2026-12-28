@@ -1,0 +1,36 @@
+name: RT cache partial validation
+on: {push: {branches: [perf/rt-bucket-cache-experiment]}}
+permissions: {contents: read}
+jobs:
+  validate:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Candidate tests and synthetic CPU comparison
+        shell: pwsh
+        run: |
+            # Partial only: this does not run the deep-native baseline guard or measure native FPS.
+            rustc --edition=2024 -O --test crates/rez-gpu/src/rt/instance_lookup.rs -o "$env:RUNNER_TEMP/rt-tests.exe"
+            if ($LASTEXITCODE) { throw 'Lookup test compilation failed' }
+            & "$env:RUNNER_TEMP/rt-tests.exe" --nocapture
+            if ($LASTEXITCODE) { throw 'Lookup tests failed' }
+            $base = git merge-base HEAD origin/perf/standard-renderer-targeted
+            if ($LASTEXITCODE) { throw 'Could not find comparison base' }
+            Write-Host "Candidate: $(git rev-parse HEAD); base: $base"
+            git diff --stat $base HEAD
+            git worktree add --detach ../rt-cache-base $base
+            if ($LASTEXITCODE) { throw 'Base worktree failed' }
+            rustc --edition=2024 -O tools/rt_instance_bench.rs -o "$env:RUNNER_TEMP/candidate-bench.exe"
+            if ($LASTEXITCODE) { throw 'Candidate bench compilation failed' }
+            Push-Location ../rt-cache-base
+            rustc --edition=2024 -O tools/rt_instance_bench.rs -o "$env:RUNNER_TEMP/base-bench.exe"
+            if ($LASTEXITCODE) { throw 'Base bench compilation failed' }
+            Pop-Location
+            foreach ($which in @('base','candidate','candidate','base')) { Write-Host "=== $which synthetic CPU bench ==="; & "$env:RUNNER_TEMP/$which-bench.exe"; if ($LASTEXITCODE) { throw "$which bench failed" } }
+            cargo test --locked -p rez-gpu --lib -- --nocapture
+            if ($LASTEXITCODE) { throw 'GPU integration tests failed' }
+            cargo check --locked -p rez-gpu --features diagnostics
+            if ($LASTEXITCODE) { throw 'Diagnostics build failed' }
