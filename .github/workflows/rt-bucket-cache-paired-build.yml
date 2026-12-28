@@ -1,0 +1,17 @@
+{
+  "name": "RT cache paired build",
+  "on": {"push": {"branches": ["perf/rt-bucket-cache-experiment"], "paths": [".github/workflows/rt-bucket-cache-paired-build.yml"]}},
+  "permissions": {"contents": "read"},
+  "jobs": {
+    "paired": {
+      "runs-on": "windows-2025",
+      "timeout-minutes": 90,
+      "steps": [
+        {"name":"Fetch exact revisions","shell":"bash","run":"git init --object-format=sha256 src\ncd src\ngit config core.autocrlf false\ngit remote add origin https://github.com/NeNoModz/ReZ\ngit fetch --depth=64 origin \"$GITHUB_SHA\" refs/heads/perf/standard-renderer-targeted:refs/remotes/origin/base\ngit checkout --detach \"$GITHUB_SHA\"\nbase=$(git merge-base HEAD refs/remotes/origin/base)\ntest \"$(git rev-parse --short=7 \"$base\")\" = b3ff989\ngit cat-file -e 3e28243^{commit}\ngit worktree add --detach ../base \"$base\"\ngit worktree add --detach ../candidate 3e28243\ngit -C ../base rev-parse HEAD\ngit -C ../candidate rev-parse HEAD"},
+        {"uses":"ilammy/msvc-dev-cmd@v1","with":{"arch":"x64"}},
+        {"name":"Build matching AMD engine packages","shell":"pwsh","run":"$ErrorActionPreference = 'Stop'\n$PSNativeCommandUseErrorActionPreference = $true\nforeach ($name in @('base','candidate')) {\n  Push-Location $name\n  $env:REZ_BUILD_ID = 'rt-cache-paired'\n  ./scripts/BUILD_AMD.ps1 -CpuTarget x86-64-v3\n  $built = Get-ChildItem build/artifacts -Directory | Select-Object -First 1\n  if (!$built) { throw 'No package directory' }\n  $dest = Join-Path .. ('output/' + $name)\n  New-Item -ItemType Directory -Force $dest | Out-Null\n  foreach ($item in @('rez-engine.exe','build-info.json','shader-replace','shader-replace-amd')) { Copy-Item -Recurse -LiteralPath (Join-Path $built.FullName $item) -Destination $dest -ErrorAction Stop }\n  New-Item -ItemType Directory -Force (Join-Path $dest 'scripts') | Out-Null\n  Copy-Item -LiteralPath scripts/engine-switches.txt -Destination (Join-Path $dest 'scripts') -ErrorAction Stop\n  foreach ($pack in @('shader-replace','shader-replace-amd')) { if (@(Get-ChildItem (Join-Path $dest $pack) -Recurse -Filter '*.dxil').Count -eq 0) { throw ('Empty shader pack: ' + $pack) } }\n  if ((Get-Item (Join-Path $dest 'rez-engine.exe')).Length -eq 0) { throw 'Empty engine' }\n  Pop-Location\n}"},
+        {"uses":"actions/upload-artifact@v4","with":{"name":"ReZ-RT-cache-paired","path":"output/","if-no-files-found":"error"}}
+      ]
+    }
+  }
+}
