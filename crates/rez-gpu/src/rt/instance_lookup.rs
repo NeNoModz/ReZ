@@ -61,11 +61,14 @@ pub fn pack_with(table: &[u64], offsets: &[u32], split: bool) -> Option<Packed> 
     let buckets = if split { n } else { 1usize << bits };
     let bucket = |k| slot(hash(k), bits, n, split);
     let mut directory = zeroed::<u32>(n)?;
-    for (pair, &offset) in table.chunks_exact(2).zip(offsets) {
+    let mut slot_ids = zeroed::<u32>(n)?;
+    for ((pair, &offset), slot_id) in table.chunks_exact(2).zip(offsets).zip(slot_ids.iter_mut()) {
         if pair[1] & (TOP | 255) != top || (offset != u32::MAX && (offset & 15 != 0 || offset == 0xffff_fff0)) {
             return None;
         }
-        let count = &mut directory[bucket(pair[0])];
+        let b = bucket(pair[0]);
+        *slot_id = b as u32;
+        let count = &mut directory[b];
         *count += 1;
         if *count > MAX_CHAIN {
             return None;
@@ -77,8 +80,8 @@ pub fn pack_with(table: &[u64], offsets: &[u32], split: bool) -> Option<Packed> 
         *d = end | (*d << 24);
     }
     let mut packed = zeroed::<u64>(2 * n)?;
-    for (pair, &offset) in table.chunks_exact(2).zip(offsets).rev() {
-        let d = &mut directory[bucket(pair[0])];
+    for ((pair, &offset), &slot_id) in table.chunks_exact(2).zip(offsets).zip(&slot_ids).rev() {
+        let d = &mut directory[slot_id as usize];
         *d -= 1;
         let at = (*d & 0xff_ffff) as usize * 2;
         packed[at] = pair[0];
