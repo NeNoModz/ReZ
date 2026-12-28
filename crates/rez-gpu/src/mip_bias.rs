@@ -74,7 +74,7 @@ pub(crate) fn parse(value: &str) -> Mode {
 /// The mode configured by `REZ_MIP_BIAS` at startup.
 fn mode() -> Mode {
     static MODE: OnceLock<Mode> = OnceLock::new();
-    *MODE.get_or_init(|| std::env::var(SWITCH).map_or(Mode::Off, |v| parse(&v)))
+    *MODE.get_or_init(|| rez_core::switches::var(SWITCH).as_deref().map_or(Mode::Off, parse))
 }
 
 /// Updates the render-to-display width ratio used by `REZ_MIP_BIAS=auto`

@@ -2108,7 +2108,7 @@ fn piece_constants(list: &HostList, address: u64, size: u32) -> Option<Constants
         inc_card_constants(10);
         return None;
     };
-    let Some((buffer, offset, _, to)) = list.scratch_view(u64::from(size)) else {
+    let Some((buffer, offset, _, to)) = list.scratch_immediate_view(u64::from(size)) else {
         inc_card_constants(11);
         return None;
     };
@@ -8773,11 +8773,24 @@ impl State {
             let recorded =
                 self.record_before(list, false, || format!("draw {count}x{instances} from {from} instance {first_instance}"));
             list.note_gpu_work();
+            let vrs = if crate::vrs::active() && crate::cardzones::in_lighting()
+                && vertices == 3 && instances == 1 && first == 0 && first_instance == 0
+                && self.topology == windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST.0 as u32
+                && self.viewports.len() == 1 && self.depth == 0 && self.targets.len() == 1
+                && crate::pipeline::peek_host_pipeline(self.pipeline as This).is_some_and(|pipeline| {
+                    pipeline.lighting_vrs_eligible && pipeline.pso.as_raw() as usize == self.host_pipeline
+                })
+            {
+                crate::vrs::DrawRate::begin(&list.list)
+            } else {
+                None
+            };
             // SAFETY: an open list with everything set.
             unsafe {
                 list.list
                     .DrawInstanced(count, instances, from, first_instance)
             };
+            drop(vrs);
             #[cfg(feature = "diagnostics")]
             crate::passrec::after(list, recorded);
             #[cfg(feature = "diagnostics")]

@@ -906,6 +906,7 @@ pub(crate) struct HostPipeline {
     pub(crate) compute: bool,
     /// A mesh pipeline (graphics without vertex input).
     pub(crate) mesh: bool,
+    pub(crate) lighting_vrs_eligible: bool,
     pub(crate) pso: ID3D12PipelineState,
     pub(crate) root: ID3D12RootSignature,
     /// Pre-cast `IUnknown` handles so `State::bind` skips COM `QueryInterface` per switch (`upstream#4234`).
@@ -1364,6 +1365,7 @@ impl HostPipeline {
                 samples: 1,
                 sample_mask: u32::MAX,
                 quad_stage: false,
+                lighting_vrs_eligible: false,
                 card_name: std::sync::OnceLock::new(),
                 group_base,
             });
@@ -1446,6 +1448,7 @@ impl HostPipeline {
                 samples: g.samples.Count.max(1),
                 sample_mask: g.sample_mask,
                 quad_stage: quad_stage.is_some(),
+                lighting_vrs_eligible: false,
                 card_name: std::sync::OnceLock::new(),
                 group_base: None,
             });
@@ -1607,6 +1610,16 @@ impl HostPipeline {
         let (inputs, input_ranges) = input_layout(if zero_gs_rect { Vec::new() } else { g.elements() });
         let pso_unk = pso.cast::<windows::core::IUnknown>().ok();
         let root_unk = root.cast::<windows::core::IUnknown>().ok();
+        let lighting_vrs_eligible = crate::vrs::active()
+            && !quad && !depth_bounds && g.samples.Count == 1 && g.sample_mask == u32::MAX
+            && g.inputs.is_empty() && g.targets.NumRenderTargets == 1
+            && !g.depth.DepthEnable.as_bool() && !g.depth.StencilEnable.as_bool()
+            && g.rasterizer.ForcedSampleCount == 0 && !g.blend.AlphaToCoverageEnable.as_bool()
+            && bound.iter().all(|stage| {
+                let shader = stage.translated();
+                !shader.stores && !shader.stores_images && !shader.stores_by_address
+            })
+            && dxils.get(1).and_then(Option::as_deref).is_some_and(rez_shader::emit::host::coarse_color_pixel);
         Some(HostPipeline {
             bind_trace: BindTrace::new(blob),
             compute: false,
@@ -1630,6 +1643,7 @@ impl HostPipeline {
             samples: g.samples.Count.max(1),
             sample_mask: g.sample_mask,
             quad_stage: quad_stage.is_some(),
+            lighting_vrs_eligible,
             card_name: std::sync::OnceLock::new(),
             group_base: None,
             state: {

@@ -26,6 +26,25 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
+      - name: Verify profiling and lighting switches reach the engine
+        shell: pwsh
+        run: |
+          . ./scripts/ENV_AMD.ps1
+          $root = Join-Path ([IO.Path]::GetTempPath()) ('rez-lighting-' + [guid]::NewGuid())
+          $trial = @{
+            REZ_PASS_TIMES = '1'
+            REZ_DX12_PIPELINE_LIBRARY = '1'
+            REZ_UPLOAD_FRAME_RING = '1'
+            REZ_LIGHTING_VRS = 'balanced'
+            REZ_MIP_BIAS = 'auto-soft'
+          }
+          foreach ($item in $trial.GetEnumerator()) { Set-Item "env:$($item.Key)" $item.Value }
+          Set-BogdyEngineEnvironment -Root $root -Cache (Join-Path $root 'cache') -Data (Join-Path $root 'data') | Out-Null
+          foreach ($item in $trial.GetEnumerator()) {
+            if ([Environment]::GetEnvironmentVariable($item.Key) -ne $item.Value) {
+              throw "Renderer switch was lost: $($item.Key)"
+            }
+          }
       - name: Run Command replay parity checks
         shell: pwsh
         run: |
@@ -39,8 +58,8 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          cargo check --locked -p rez -p rez-gpu -p rez-shader --tests --bins
-          cargo test --locked -p rez -p rez-gpu -p rez-shader --lib --bins
+          cargo check --locked -p rez -p rez-game -p rez-gpu -p rez-shader -p rez-hle --tests --bins
+          cargo test --locked -p rez -p rez-game -p rez-gpu -p rez-shader -p rez-hle --lib --bins
 
   package:
     if: contains(github.event.head_commit.message, '[package]')

@@ -31,6 +31,7 @@ mod genesis_queue;
 #[cfg(any(not(feature = "diagnostics"), test))]
 mod flight_window;
 mod sweepfree;
+mod upload_ring;
 mod owner_index;
 mod present_latency;
 mod refresh_cache;
@@ -1761,7 +1762,7 @@ pub(crate) const HITCH_HEAPFEED: usize = 8;
 pub(crate) const HITCH_PSO_WAIT: usize = 9;
 static HITCH_US: [std::sync::atomic::AtomicU64; 10] = [const { std::sync::atomic::AtomicU64::new(0) }; 10];
 // Work observed between presents, including recording on other threads.
-static HITCH_WORK: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+static HITCH_WORK: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
 static HITCH_WAIT_MAX: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 pub(crate) const SLOW_RENDER_WAIT_US: u64 = 8_000;
 
@@ -1770,6 +1771,7 @@ pub(crate) enum HitchWork {
     BlasRecorded,
     TlasRecorded,
     SynchronousSubmission,
+    SynchronousUploadBytes,
     SynchronousReadbackList,
     CopyQueueWait,
 }
@@ -2024,7 +2026,10 @@ pub(crate) fn host() -> Option<&'static Host> {
 /// Called before starting title code, after the usual upscaler probes.
 /// Reuse their device or original failure without retrying initialization.
 pub fn require_gameplay_device() -> Result<(), &'static str> {
-    host_for(HostUse::Gameplay).map(|_| ())
+    let host = host_for(HostUse::Gameplay)?;
+    upload_ring::initialize(host);
+    crate::vrs::initialize(host);
+    Ok(())
 }
 
 struct DeviceFailure {
@@ -2506,9 +2511,9 @@ fn create(usage: HostUse) -> Result<Host, DeviceFailure> {
         }
         let description = String::from_utf16_lossy(&desc.Description);
         let name = description.trim_end_matches('\0');
-        let shadow_od = crate::shader_replace::needs_shadow_od(desc.VendorId, on_wine(), name, || {
-            selected.CheckInterfaceSupport(&IDXGIDevice::IID).ok().map(|v| v as u64)
-        });
+        let driver = std::cell::OnceCell::new();
+        let driver_version = || *driver.get_or_init(|| selected.CheckInterfaceSupport(&IDXGIDevice::IID).ok().map(|v| v as u64));
+        let shadow_od = crate::shader_replace::needs_shadow_od(desc.VendorId, on_wine(), name, driver_version);
         tracing::info!(
             name,
             vendor = format_args!("{:#06x}", desc.VendorId),
@@ -2517,15 +2522,24 @@ fn create(usage: HostUse) -> Result<Host, DeviceFailure> {
             rdna2,
             "host device: selected hardware adapter"
         );
-        if crate::cardzones::pass_timing() {
-            let driver_version = selected.CheckInterfaceSupport(&IDXGIDevice::IID).ok().map(|raw| {
-                let raw = raw as u64;
+        let capturing = crate::cardzones::pass_timing() || crate::cardzones::times();
+        let driver = if capturing || crate::pipeline::library::requested() {
+            driver_version()
+        } else {
+            None
+        };
+        crate::pipeline::library::install(&device, &desc, driver);
+        if capturing {
+            let driver_version = driver.map(|raw| {
                 format!("{}.{}.{}.{}", raw >> 48, (raw >> 32) & 65535, (raw >> 16) & 65535, raw & 65535)
             });
             let switches: std::collections::BTreeMap<_, _> =
                 include_str!("../../../scripts/engine-switches.txt").lines()
                     .map(str::trim)
                     .filter(|name| name.starts_with("REZ_"))
+                    // The launcher also gives these through its own choices or the game's settings file.
+                    .chain(["REZ_ANTILAG2", "REZ_ANTILAG2_MAX_FPS", "REZ_F10_START", "REZ_PICTURE_MODE",
+                        "REZ_RESOLUTION_SOURCE", "REZ_RT_OFF_FROM_FILE"])
                     .filter_map(|name| rez_core::switches::var(name).map(|value| (name, value)))
                     .collect();
             tracing::info!(name, vendor = desc.VendorId, device = desc.DeviceId,
@@ -2771,6 +2785,7 @@ pub(crate) struct HostList {
     /// Upload memory for data the list's draws make (expanded vertices),
     /// reused after a reset.
     scratch: Mutex<Scratch>,
+    upload_page: upload_ring::Lease,
     /// The title textures the list names, by host copy: by a use of a
     /// command of the title's ([`HostList::uses`]) or by a barrier of the
     /// title's ([`HostList::stated`]). The list moves none of them itself
@@ -7916,16 +7931,17 @@ fn read_backs(list: &HostList, synchronous: bool) {
     // what they held at its submission.
     #[cfg(feature = "diagnostics")]
     list.deferred().heap_constants.compare();
-    let (texture_backs, readback_backs) = {
+    let texture_backs = {
         let mut deferred = list.deferred();
         if synchronous && (!deferred.texture_backs.is_empty() || !deferred.readback_backs.is_empty() || !deferred.backs.is_empty()) {
             note_hitch_work(HitchWork::SynchronousReadbackList, 1);
         }
-        (std::mem::take(&mut deferred.texture_backs), std::mem::take(&mut deferred.readback_backs))
+        std::mem::take(&mut deferred.texture_backs)
     };
     if !texture_backs.is_empty() {
         crate::copyback::ran(texture_backs);
     }
+    let readback_backs = std::mem::take(&mut list.deferred().readback_backs);
     if !readback_backs.is_empty() {
         crate::copyback::readbacks::land(readback_backs);
     }
@@ -8294,6 +8310,7 @@ impl Host {
                 used_lately_copy: Default::default(),
                 used_lately_wanted: Default::default(),
                 scratch: Mutex::default(),
+                upload_page: Default::default(),
                 named: Mutex::default(),
                 entries: Mutex::default(),
                 away: Mutex::default(),
@@ -13221,6 +13238,7 @@ impl HostList {
             self.notes.lock().unwrap_or_else(|e| e.into_inner()).clear();
         }
         if dirty & DIRTY_SCRATCH != 0 {
+            self.upload_page.clear();
             let mut scratch = self.scratch.lock().unwrap_or_else(|e| e.into_inner());
             (scratch.current, scratch.used) = (0, 0);
             // Every submission of the list has run: nothing reads its
@@ -14225,6 +14243,20 @@ impl HostList {
         self.scratch_at(len, false, 256).map(|(_, gpu, data)| (gpu, data))
     }
 
+    // CPU-written bytes with no queued GPU write to their backing memory.
+    pub(crate) fn scratch_immediate(&self, len: u64) -> Option<(u64, *mut u8)> {
+        self.scratch_immediate_view(len).map(|(_, _, gpu, data)| (gpu, data))
+    }
+
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn scratch_immediate_view(&self, len: u64) -> Option<(windows::core::InterfaceRef<'_, ID3D12Resource>, u64, u64, *mut u8)> {
+        if let Some(range) = self.upload_page.cut(len, 256) {
+            self.mark_dirty(DIRTY_SCRATCH);
+            return Some((range.resource, range.offset, range.gpu, range.data));
+        }
+        self.scratch_view(len)
+    }
+
     /// As [`Self::scratch`], for a view of the bytes: the buffer they are
     /// in and their offset there, the host GPU address and the CPU pointer.
     ///
@@ -14249,7 +14281,12 @@ impl HostList {
     /// keeping a command list's tables in one chunk and avoiding cross-chunk copies.
     #[allow(clippy::type_complexity)]
     pub(crate) fn scratch_words(&self, words: usize) -> Option<(windows::core::InterfaceRef<'_, ID3D12Resource>, u64, u64, *mut u8)> {
-        let (place, gpu, data) = self.scratch_at(words as u64 * 4, true, 16)?;
+        let len = words as u64 * 4;
+        if let Some(range) = self.upload_page.cut(len, 16) {
+            self.mark_dirty(DIRTY_SCRATCH);
+            return Some((range.resource, range.offset, range.gpu, range.data));
+        }
+        let (place, gpu, data) = self.scratch_at(len, true, 16)?;
         let (buffer, offset) = place?;
         Some((buffer, offset, gpu, data))
     }
@@ -14726,6 +14763,7 @@ impl HostList {
         if self.has_dirty(DIRTY_CARD_CLOSED) {
             self.card_closed.lock().unwrap_or_else(|e| e.into_inner()).clear();
         }
+        let mut synchronous_upload_bytes = 0;
         for step in &self.deferred().copies {
             // The profiler's zone of the step, by kind (fine zones).
             let _zone = if rez_tracy::fine() {
@@ -14817,6 +14855,7 @@ impl HostList {
                     // show it (`crate::safecopy::read`).
                     let read = crate::safecopy::step();
                     copy_mapped(dst as *mut u8, src as *const u8, len, false);
+                    synchronous_upload_bytes += len as u64;
                     #[cfg(feature = "diagnostics")]
                     crate::safecopy::count_step(made, read.how(), len);
                     drop(read);
@@ -14922,6 +14961,7 @@ impl HostList {
             PREPARING[0].fetch_add(since(), Ordering::Relaxed);
             PREPARING[1].fetch_add(copied as u64, Ordering::Relaxed);
         }
+        note_hitch_work(HitchWork::SynchronousUploadBytes, synchronous_upload_bytes);
     }
 }
 
@@ -16094,8 +16134,8 @@ impl Meter {
         let h_us = HITCH_US.each_ref().map(|c| c.swap(0, Ordering::Relaxed));
         #[cfg(feature = "diagnostics")]
         let fence_waits = crate::fence::waits::drain();
-        let [pso_compiles, blas_recorded, tlas_recorded, synchronous_submissions, synchronous_readback_lists, copy_queue_waits] =
-            HITCH_WORK.each_ref().map(|counter| counter.swap(0, Ordering::Relaxed));
+        let [pso_compiles, blas_recorded, tlas_recorded, synchronous_submissions, synchronous_upload_bytes,
+            synchronous_readback_lists, copy_queue_waits] = HITCH_WORK.each_ref().map(|counter| counter.swap(0, Ordering::Relaxed));
         let [gpu_wait_max_us, thin_wait_max_us] = HITCH_WAIT_MAX.each_ref().map(|c| c.swap(0, Ordering::Relaxed));
         let drawn_now = crate::draw::drawn();
         let frame_draws = drawn_now.saturating_sub(HITCH_DRAWN_PREV.swap(drawn_now, Ordering::Relaxed));
@@ -16134,7 +16174,7 @@ impl Meter {
                     copyback_mb = format_args!("{:.2}", back[1] as f64 / 1e6),
                     gpu_wait_max_us, thin_wait_max_us,
                     pso_compiles, blas_recorded, tlas_recorded, synchronous_submissions,
-                    synchronous_readback_lists, copy_queue_waits,
+                    synchronous_upload_bytes, synchronous_readback_lists, copy_queue_waits,
                     frame_token = crate::frame::current(),
                     hitch, long_wait,
                     draws = frame_draws,

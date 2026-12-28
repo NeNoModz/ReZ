@@ -930,7 +930,7 @@ pub(crate) fn making() -> u64 {
 /// translation and the driver's compile), and queued and not made yet.
 pub(crate) fn host_counts() -> [u64; 4] {
     use std::sync::atomic::Ordering::Relaxed;
-    [blobs::MADE.load(Relaxed), blobs::LOADED.load(Relaxed), make::making_now(), make::waiting()]
+    [blobs::MADE.load(Relaxed), blobs::LOADED.load(Relaxed) + blobs::LIBRARY_LOADED.load(Relaxed), make::making_now(), make::waiting()]
 }
 
 /// Draws and dispatches dropped since the last [`take_drops`], by reason
@@ -1240,6 +1240,7 @@ pub(crate) mod host;
 pub(crate) mod samplers;
 mod make;
 mod manifest;
+pub(crate) mod library;
 
 pub use host::compiler_guard::with_offline_shader;
 

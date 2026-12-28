@@ -121,6 +121,8 @@ pub const F10_OPTIONS: &[Option10] = &[
     row("performance", "draw_scale", Need::Any, &["40%", "60%", "80%", "100%", "125%", "150%"]),
     row("detail", "texture_detail", Need::Any, &["full", "1 level down", "2 levels down"]),
     row("detail", "anisotropy", Need::Any, &["2x", "4x", "8x", "16x"]),
+    row("detail", "lighting_vrs", Need::Any, &["off", "balanced", "performance"]),
+    row("detail", "upscaler_mip_bias", Need::Any, &["off", "auto-soft", "-0.5", "-1"]),
     row("detail", "lod_scale", Need::Any, DETAIL),
     row("rt", "ray_tracing", Need::RayTracing, &["off", "lite", "full"]),
     row("rt", "rt_directional_shadows", Need::RayTracing, LEVELS),

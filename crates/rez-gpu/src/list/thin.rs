@@ -278,7 +278,7 @@ impl Front {
 
     #[inline]
     fn write_phase(&mut self) {
-        if rez_tracy::ON || crate::cardzones::pass_timing() {
+        if rez_tracy::ON || crate::cardzones::pass_timing() || crate::vrs::tracks_phases() {
             let token = crate::cardzones::phase_token();
             if self.phase != Some(token) {
                 self.words.extend_from_slice(&[TITLE_PHASE | (1 << 16), u64::from(token)]);
@@ -2530,7 +2530,7 @@ fn decoded_groups(w: &[u64], n: usize, fast: bool, consume: impl FnOnce(&[Group]
 /// one closed it. A recording let go of passes its calls over (all but
 /// its reset and close, and the upload blocks it took).
 fn translate(list: This, stream: &[u64], abandoned: &AtomicBool) -> (u64, bool) {
-    let _phase = (rez_tracy::ON || crate::cardzones::pass_timing())
+    let _phase = (rez_tracy::ON || crate::cardzones::pass_timing() || crate::vrs::tracks_phases())
         .then(|| crate::cardzones::title_scope(None));
     let (mut calls, mut closed) = (0, false);
     let mut skip = abandoned.load(Acquire);

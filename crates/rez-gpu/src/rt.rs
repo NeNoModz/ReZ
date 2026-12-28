@@ -1526,7 +1526,7 @@ fn upload_instance_table(list: &HostList, live: &Live) -> Option<[u64; 2]> {
     debug_assert_eq!(live.lookup, 0);
     let offsets_at = (live.table.len() * size_of::<u64>()).max(16);
     let size = offsets_at + (live.offsets.len() * size_of::<u32>()).max(16);
-    let (gpu, data) = list.scratch(size as u64)?;
+    let (gpu, data) = list.scratch_immediate(size as u64)?;
     // SAFETY: the list holds `size` upload bytes and the two slices fit
     // in disjoint regions of that allocation.
     unsafe {
@@ -3810,7 +3810,7 @@ fn place_transforms(l: &HostList, jobs: &mut Vec<Job>) {
     if n == 0 {
         return;
     }
-    let Some((gpu, data)) = l.scratch(48 * n as u64) else {
+    let Some((gpu, data)) = l.scratch_immediate(48 * n as u64) else {
         C[C_NO_MEMORY].fetch_add(1, Ordering::Relaxed);
         let mut m = map();
         jobs.retain(|j| {

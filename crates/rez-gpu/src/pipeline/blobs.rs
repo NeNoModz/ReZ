@@ -216,6 +216,7 @@ pub(crate) fn prepare_host() {
 /// Host pipelines made, and created from their blobs, since the start.
 pub(crate) static MADE: AtomicU64 = AtomicU64::new(0);
 pub(crate) static LOADED: AtomicU64 = AtomicU64::new(0);
+pub(crate) static LIBRARY_LOADED: AtomicU64 = AtomicU64::new(0);
 
 /// The pipeline creations running now: thread, what (load, make), the
 /// pipeline, and since when (`crate::host::now_us`).
@@ -238,13 +239,13 @@ pub(super) fn label_now() -> String {
 }
 
 /// A creation of this thread, listed in [`CALLS`] until dropped.
-struct Call(u32, u64, #[allow(dead_code)] rez_tracy::Zone);
+pub(super) struct Call(u32, u64, #[allow(dead_code)] rez_tracy::Zone);
 
-fn call(what: &'static str, name: &str) -> Call {
+pub(super) fn call(what: &'static str, name: &str) -> Call {
     let (thread, since) = (crate::host::thread_id(), crate::host::now_us());
     let label = LABEL.with(|l| l.borrow().clone());
     let zone = rez_tracy::Zone::at(match what {
-        "load" => rez_tracy::location!("pipeline: load"),
+        "load" | "load library" => rez_tracy::location!("pipeline: load"),
         _ => rez_tracy::location!("pipeline: create"),
     });
     zone.text(format_args!("{label}"));
@@ -355,7 +356,7 @@ fn hex_pair(pair: &[u8; 2]) -> Option<u8> {
     Some((digit(pair[0])? << 4) | digit(pair[1])?)
 }
 
-fn parse_hex<const N: usize>(hex: &str) -> Option<[u8; N]> {
+pub(super) fn parse_hex<const N: usize>(hex: &str) -> Option<[u8; N]> {
     let (pairs, remainder) = hex.as_bytes().as_chunks::<2>();
     if pairs.len() != N || !remainder.is_empty() {
         return None;
@@ -485,6 +486,7 @@ pub(crate) enum Made {
     Unknown = 0,
     FromBlob = 1,
     Compiled = 2,
+    FromLibrary = 3,
 }
 
 impl Made {
@@ -492,6 +494,7 @@ impl Made {
         match v {
             1 => Made::FromBlob,
             2 => Made::Compiled,
+            3 => Made::FromLibrary,
             _ => Made::Unknown,
         }
     }
@@ -738,6 +741,7 @@ static QUEUED: Mutex<Option<HashMap<String, Arc<[u8]>>>> = Mutex::new(None);
 pub(super) struct Attempt<'a> {
     name: &'a str,
     pub(super) cached: Option<&'a [u8]>,
+    library: bool,
 }
 
 impl Attempt<'_> {
@@ -746,6 +750,10 @@ impl Attempt<'_> {
         &self,
         desc: rez_shader::emit::host::PipelineDesc<'_>,
     ) -> windows::core::Result<ID3D12PipelineState> {
+        if self.library {
+            // SAFETY: the caller supplies a live descriptor.
+            return unsafe { super::library::load(self.name, desc) };
+        }
         let mode = if self.cached.is_some() { "load" } else { "make" };
         // SAFETY: the caller supplies a live descriptor for this attempt.
         unsafe { super::host::compiler_guard::create(desc, self.name, mode) }
@@ -767,12 +775,17 @@ pub(super) fn pipeline(
     }
     let kind = KINDS.iter().position(|&k| k == kind).unwrap_or(KINDS.len() - 1);
     let began = Instant::now();
+    if super::library::active() && let Ok(pso) = create(Attempt { name, cached: None, library: true }) {
+        note_how(Made::FromLibrary, began.elapsed());
+        LIBRARY_LOADED.fetch_add(1, Relaxed);
+        return Ok(pso);
+    }
     let (found, replace) = match read(name) {
         Found::Blob(blob) => {
             let created = Instant::now();
             let made = {
                 let _call = call("load", name);
-                create(Attempt { name, cached: Some(&blob) })
+                create(Attempt { name, cached: Some(&blob), library: false })
             };
             match made {
                 Ok(pso) => {
@@ -780,6 +793,7 @@ pub(super) fn pipeline(
                     note_how(Made::FromBlob, created.elapsed());
                     COUNTS.blob_bytes[kind].fetch_add(blob.len() as u64, Relaxed);
                     LOADED.fetch_add(1, Relaxed);
+                    super::library::store(name, &pso);
                     crate::host::trail(|| {
                         format!(
                             "pipeline blobs: created {} from its blob in {:.1} ms",
@@ -825,10 +839,11 @@ pub(super) fn pipeline(
     let created = Instant::now();
     let pso = {
         let _call = call("make", name);
-        create(Attempt { name, cached: None })?
+        create(Attempt { name, cached: None, library: false })?
     };
     COUNTS.without[kind].add(created.elapsed());
     note_how(Made::Compiled, created.elapsed());
+    super::library::store(name, &pso);
     MADE.fetch_add(1, Relaxed);
     crate::host::trail(|| {
         format!(
@@ -1117,6 +1132,7 @@ fn send(job: Job) -> bool {
                     },
                     || {
                         save_created();
+                        super::library::flush();
                         say("a save of the list");
                     },
                 );
@@ -1222,7 +1238,7 @@ pub(crate) fn save_soon() {
 }
 
 fn metadata_pending() -> bool {
-    super::created::waiting() || super::manifest::waiting()
+    super::created::waiting() || super::manifest::waiting() || super::library::pending()
 }
 
 /// Cumulative shader-translation and pipeline-blob cache counts since start
@@ -1262,6 +1278,7 @@ pub(super) fn report_cache_reuse(checkpoint: &'static str) {
         shader_misses = summary.shader_misses,
         shader_store_failures = summary.shader_store_failures,
         loaded_with_blob = summary.loaded_with_blob,
+        loaded_from_library = LIBRARY_LOADED.load(Relaxed),
         made_without = summary.made_without,
         no_entry = summary.no_entry,
         damaged = summary.damaged,

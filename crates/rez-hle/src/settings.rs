@@ -711,6 +711,7 @@ fn ours_status(target: Target) -> String {
             rez_gpu::fsr::version().map_or_else(String::new, |v| format!("FSR running: {v}."))
         }
         Target::Switch(Switch::Exposure) => rez_gpu::exposure_status(),
+        Target::Switch(Switch::LightingVrs) => rez_gpu::vrs::status(),
         Target::Switch(Switch::NvapiCvv) => rez_gpu::nvapi::status(),
         Target::Switch(Switch::DiscordPresence) => crate::discord::status(),
         Target::Switch(Switch::PadButton(n)) => {
@@ -1813,6 +1814,8 @@ mod tests {
         ("texture_detail", "1 level down"),
         ("texture_detail", "2 levels down"),
         ("anisotropy", "2x 4x 8x 16x"),
+        ("lighting_vrs", "off balanced performance"),
+        ("upscaler_mip_bias", "off auto-soft -0.5 -1"),
         ("lod_scale", "0.5 0.75 1 1.5 2 4"),
         ("tex_lod_scale_global", "0.5 0.75 1 1.5 2 4"),
         ("ray_tracing", "off lite full"),

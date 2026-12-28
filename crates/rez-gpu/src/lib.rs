@@ -139,6 +139,7 @@ pub mod resource;
 pub mod root;
 pub mod rootsize;
 mod renderopt;
+pub mod vrs;
 mod rt;
 pub use rt::{refit_every as rt_refit_every, refits_skipped_take as rt_refits_skipped_take, set_lite as rt_set_lite};
 mod sampler;

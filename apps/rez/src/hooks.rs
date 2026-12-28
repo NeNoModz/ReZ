@@ -1136,7 +1136,7 @@ extern "system" fn phase_invoke(phase: usize) -> u64 {
     // SAFETY: the address the detour stored, of the function's moved start.
     let original: extern "system" fn(usize) -> u64 = unsafe { std::mem::transmute(PHASE_INVOKE.load(Ordering::Acquire)) };
     let record = || rez_hle::modules::placement::with_recording_priority(|| original(phase));
-    if !rez_tracy::ON && !rez_hle::cardzones::pass_timing() {
+    if !rez_tracy::ON && !rez_hle::cardzones::pass_timing() && !rez_gpu::vrs::tracks_phases() {
         return record();
     }
     // SAFETY: the title's record of the phase, which it is about to read.
@@ -1151,7 +1151,7 @@ extern "system" fn phase_invoke(phase: usize) -> u64 {
 /// Call before the title runs.
 pub fn render_phases(blake3_hex: &str, base: usize) {
     let priority = rez_hle::modules::placement::recording_priority_enabled();
-    let timed = rez_tracy::ON || rez_hle::cardzones::pass_timing();
+    let timed = rez_tracy::ON || rez_hle::cardzones::pass_timing() || rez_gpu::vrs::tracks_phases();
     if !timed && !priority {
         return;
     }

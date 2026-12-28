@@ -31,8 +31,8 @@ pub(super) fn compute(hash: &str) -> Option<&'static str> {
         "6697dff15287e544" | "e71c92f2a86c8760" => "Froxel march",
         "1aa247ed3653b616" => "Water tile lists",
         "6871d6e4b3ac9a10" | "926c46bab3b86bd6" | "a10179ab7eda0dc3" => "Water transmission",
-        "002e93a6cc2aa355" | "07c93bfb77fecebb" | "0e64f14fae060d04" | "559d9f0184e15fe3"
-        | "96ccb14ef981fd85" => "Shadow ray tiles",
+        "002e93a6cc2aa355" | "07c93bfb77fecebb" | "0e64f14fae060d04" | "96ccb14ef981fd85" => "Shadow ray tiles",
+        "559d9f0184e15fe3" => "Checkerboard shadow rays",
         "1250dc0656b3c091" | "7ec122fc9eedf367" | "ffd9788ba9fec033" | "221925bf9ed4e06e"
         | "22f3f0f74693bff9" | "693d1d787d4a22eb" | "813783478ebb80e6" => "Temporal RT shadows",
         "0ea6fac38d096770" => "Shadow denoise",

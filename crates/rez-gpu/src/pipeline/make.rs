@@ -1126,6 +1126,7 @@ static EPISODE: Mutex<Option<Episode>> = Mutex::new(None);
 /// Library loads and compiles so far.
 fn made_so_far() -> u64 {
     super::blobs::MADE.load(Ordering::Relaxed) + super::blobs::LOADED.load(Ordering::Relaxed)
+        + super::blobs::LIBRARY_LOADED.load(Ordering::Relaxed)
 }
 
 /// Episodes under a second, and their milliseconds (said in the
@@ -1151,6 +1152,7 @@ fn note_in_play_wait(p: &Pending) -> &'static str {
     let (how, us) = unpack_how(p.how.load(Ordering::Relaxed));
     let (n, t, name) = match how {
         super::blobs::Made::FromBlob => (0, Some(1), "from_blob"),
+        super::blobs::Made::FromLibrary => (0, Some(1), "from_library"),
         super::blobs::Made::Compiled => (2, Some(3), "compiled"),
         super::blobs::Made::Unknown => (4, None, "unknown"),
     };
@@ -1167,6 +1169,12 @@ fn note_in_play_wait(p: &Pending) -> &'static str {
 pub(crate) fn in_play_split() -> (u64, f64, u64, f64, u64) {
     let r = |i: usize| IN_PLAY_SPLIT[i].load(Ordering::Relaxed);
     (r(0), r(1) as f64 / 1e3, r(2), r(3) as f64 / 1e3, r(4))
+}
+
+/// The native library trial leaves driver calls to the existing PSO
+/// workers in play. Required title work can still wait for its pipeline.
+fn caller_can_compile() -> bool {
+    !super::library::active() || bulk_building() || !workers()
 }
 
 /// Waits for `p` until it is made: on this thread if no worker has taken
@@ -1204,7 +1212,7 @@ fn wait_for(p: &Arc<Pending>, frame: u64) {
         }
     }
     let started = Instant::now();
-    let made_here_flag = claim(p);
+    let made_here_flag = caller_can_compile() && claim(p);
     if made_here_flag {
         let _noted = crate::stall::doing(crate::stall::Doing::PipelineMake, frame);
         make_here(p);
@@ -1516,7 +1524,7 @@ fn wait_lasting(p: &Arc<Pending>, frame: u64) {
         return;
     }
     let started = Instant::now();
-    if !p.computes() && claim(p) {
+    if !p.computes() && caller_can_compile() && claim(p) {
         make_here(p);
     } else {
         bump(p);
@@ -2510,7 +2518,7 @@ fn wait(p: &Pending, frame: u64) {
     let started = Instant::now();
     // (A graphics pipeline takes a driver well under the budget mostly;
     // one made here can take longer, and the frame's budget is spent then.)
-    if !p.computes() && claim(p) {
+    if !p.computes() && caller_can_compile() && claim(p) {
         make_here(p);
     } else {
         until_made(p, left);

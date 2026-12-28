@@ -54,6 +54,19 @@ fn sig(dxil: &[u8], fourcc: FourCC) -> Result<Vec<SigElement>, String> {
     }
 }
 
+/// Coarse lighting only needs a color result. Keep per-sample inputs
+/// and depth, coverage or other system outputs on the full-rate path.
+pub fn coarse_color_pixel(dxil: &[u8]) -> bool {
+    let Ok(inputs) = sig(dxil, FourCC(*b"ISG1")) else { return false };
+    let Ok(outputs) = sig(dxil, FourCC(*b"OSG1")) else { return false };
+    outputs.len() == 1 && outputs[0].name.eq_ignore_ascii_case("SV_Target")
+        && inputs.iter().all(|input| {
+            let name = &input.name;
+            !name.get(..3).is_some_and(|prefix| prefix.eq_ignore_ascii_case("SV_"))
+                || name.eq_ignore_ascii_case("SV_Position")
+        })
+}
+
 fn format(e: &SigElement) -> DXGI_FORMAT {
     let i = usize::from(e.cols.clamp(1, 4)) - 1;
     match e.comp {

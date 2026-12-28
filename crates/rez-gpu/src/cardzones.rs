@@ -207,6 +207,10 @@ fn phase_name() -> Option<&'static str> {
     TITLE_NAMES.get()?.get(index).copied()
 }
 
+pub(crate) fn in_lighting() -> bool {
+    phase_name() == Some("phase 1: lighting")
+}
+
 /// The timestamps of a list and where they are read.
 struct Stamps {
     heap: ID3D12QueryHeap,
@@ -338,10 +342,11 @@ pub(crate) fn phase(list: &HostList, p: &crate::pipeline::host::HostPipeline) ->
         None
     };
     let phase = phase_name();
-    let label = if phase.is_some_and(|name| name == "phase 1: lighting") {
+    let label = if phase == Some("phase 1: lighting") {
         match shader {
             Some("Deferred gather") => Some("Lighting: Deferred gather"),
             Some("Shadow ray tiles") => Some("Lighting: RT shadow trace"),
+            Some("Checkerboard shadow rays") => Some("Lighting: Checkerboard shadow trace"),
             Some("Temporal RT shadows" | "Shadow denoise") => Some("Lighting: RT shadow denoise"),
             Some("Cascade shadow resolve") => Some("Lighting: Cascade shadow resolve"),
             Some("RT V-buffer trace") => Some("Lighting: RT reflection trace"),
@@ -974,6 +979,7 @@ pub(crate) fn second(frames: u32) {
         unavailable_lists = snapshot.unavailable_lists, cpu_present_calls = snapshot.present.calls,
         cpu_present_avg_ms = snapshot.present.average_ms(),
         cpu_present_max_ms = snapshot.present.longest_us as f64 / 1000.0,
+        lighting_vrs_draws_total = crate::vrs::draws(),
         sizes = ?crate::dlss::dispatch_sizes(), "GPU passes ms/rendered frame:{report}"
     );
 }
