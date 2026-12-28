@@ -6,8 +6,13 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-        with: {fetch-depth: 0}
+      - name: Clone tested revision
+        shell: pwsh
+        run: |
+            git clone --no-checkout https://github.com/NeNoModz/ReZ .
+            if ($LASTEXITCODE) { throw 'Clone failed' }
+            git checkout --detach $env:GITHUB_SHA
+            if ($LASTEXITCODE) { throw 'Checkout failed' }
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Candidate tests and synthetic CPU comparison
         shell: pwsh
