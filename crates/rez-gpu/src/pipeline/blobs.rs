@@ -504,6 +504,9 @@ pub(crate) fn take_last_how() -> (Made, u64) {
 }
 
 fn note_how(how: Made, took: Duration) {
+    if matches!(how, Made::Compiled) {
+        crate::host::note_hitch_work(crate::host::HitchWork::PsoCompile, 1);
+    }
     LAST_HOW.with(|h| h.set((how, u64::try_from(took.as_micros()).unwrap_or(u64::MAX))));
 }
 

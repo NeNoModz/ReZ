@@ -4579,6 +4579,11 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
         write_copies(&ready.copies, l, &jobs, &writes);
         passes = true;
     }
+    if crate::host::hitch_tracking() {
+        let top = descs.iter().filter(|(_, job, _)| jobs[*job].top).count();
+        crate::host::note_hitch_work(crate::host::HitchWork::TlasRecorded, top as u64);
+        crate::host::note_hitch_work(crate::host::HitchWork::BlasRecorded, (descs.len() - top) as u64);
+    }
     crate::cardzones::own(l, "layer: ray-tracing structure builds");
     // SAFETY: an open list; the structures, scratch and inputs live while the list holds
     // them; the geometry descriptions live through the calls.

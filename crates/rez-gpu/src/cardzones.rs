@@ -337,7 +337,26 @@ pub(crate) fn phase(list: &HostList, p: &crate::pipeline::host::HostPipeline) ->
     } else {
         None
     };
-    let Some(label) = shader.or_else(phase_name) else {
+    let phase = phase_name();
+    let label = if phase.is_some_and(|name| name == "phase 1: lighting") {
+        match shader {
+            Some("Deferred gather") => Some("Lighting: Deferred gather"),
+            Some("Shadow ray tiles") => Some("Lighting: RT shadow trace"),
+            Some("Temporal RT shadows" | "Shadow denoise") => Some("Lighting: RT shadow denoise"),
+            Some("Cascade shadow resolve") => Some("Lighting: Cascade shadow resolve"),
+            Some("RT V-buffer trace") => Some("Lighting: RT reflection trace"),
+            Some("GI probe activation") => Some("Lighting: GI probe activation"),
+            Some("GI gather opaque" | "GI gather translucent") => Some("Lighting: GI gather"),
+            Some("GI probe trace") => Some("Lighting: GI probe trace"),
+            Some("GI temporal") => Some("Lighting: GI temporal"),
+            Some(name) => Some(name),
+            None if p.compute => Some("Lighting: Unclassified compute"),
+            None => Some("Lighting: Raster"),
+        }
+    } else {
+        shader.or(phase)
+    };
+    let Some(label) = label else {
         return false;
     };
     mark(list, (label.as_ptr() as u64).rotate_left(8), || Cow::Borrowed(label));

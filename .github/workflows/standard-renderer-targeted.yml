@@ -2,7 +2,7 @@ name: Standard renderer verification
 
 on:
   push:
-    branches: [perf/standard-renderer-targeted]
+    branches: [perf/standard-renderer-targeted, perf/standard-lighting]
 
 permissions:
   contents: read

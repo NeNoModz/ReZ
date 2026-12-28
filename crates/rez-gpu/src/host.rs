@@ -1760,12 +1760,39 @@ pub(crate) const HITCH_FRAME_WAIT: usize = 7;
 pub(crate) const HITCH_HEAPFEED: usize = 8;
 pub(crate) const HITCH_PSO_WAIT: usize = 9;
 static HITCH_US: [std::sync::atomic::AtomicU64; 10] = [const { std::sync::atomic::AtomicU64::new(0) }; 10];
+// Work observed between presents, including recording on other threads.
+static HITCH_WORK: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+static HITCH_WAIT_MAX: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+pub(crate) const SLOW_RENDER_WAIT_US: u64 = 8_000;
+
+pub(crate) enum HitchWork {
+    PsoCompile,
+    BlasRecorded,
+    TlasRecorded,
+    SynchronousSubmission,
+    SynchronousReadbackList,
+    CopyQueueWait,
+}
+
+pub(crate) fn note_hitch_work(work: HitchWork, count: u64) {
+    if count != 0 && hitch_tracking() {
+        HITCH_WORK[work as usize].fetch_add(count, Ordering::Relaxed);
+    }
+}
+
+pub(crate) fn hitch_tracking() -> bool {
+    hitch_threshold_us() != 0 || crate::cardzones::pass_timing()
+}
+
 static HITCH_DRAWN_PREV: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[inline]
 pub(crate) fn note_hitch_us(slot: usize, us: u64) {
-    if us > 0 && hitch_threshold_us() != 0 {
+    if us != 0 && hitch_tracking() {
         HITCH_US[slot].fetch_add(us, Ordering::Relaxed);
+        if matches!(slot, HITCH_GPU_WAIT | HITCH_THIN_WAIT) {
+            HITCH_WAIT_MAX[slot - HITCH_GPU_WAIT].fetch_max(us, Ordering::Relaxed);
+        }
     }
 }
 
@@ -2490,6 +2517,21 @@ fn create(usage: HostUse) -> Result<Host, DeviceFailure> {
             rdna2,
             "host device: selected hardware adapter"
         );
+        if crate::cardzones::pass_timing() {
+            let driver_version = selected.CheckInterfaceSupport(&IDXGIDevice::IID).ok().map(|raw| {
+                let raw = raw as u64;
+                format!("{}.{}.{}.{}", raw >> 48, (raw >> 32) & 65535, (raw >> 16) & 65535, raw & 65535)
+            });
+            let switches: std::collections::BTreeMap<_, _> =
+                include_str!("../../../scripts/engine-switches.txt").lines()
+                    .map(str::trim)
+                    .filter(|name| name.starts_with("REZ_"))
+                    .filter_map(|name| rez_core::switches::var(name).map(|value| (name, value)))
+                    .collect();
+            tracing::info!(name, vendor = desc.VendorId, device = desc.DeviceId,
+                vram_mib = desc.DedicatedVideoMemory >> 20, ?driver_version, ?switches,
+                "GPU profiler configuration: configured renderer switches");
+        }
         // NVIDIA path only; AMD never loads Streamline.
         if nvidia {
             if usage.needs_streamline(crate::xefg::on()) {
@@ -7383,6 +7425,21 @@ fn relay_wait(why: usize, done: impl Fn(&Line) -> bool) {
     LATE_WAITED[why.min(10)].fetch_add(us, Ordering::Relaxed);
     SUBMISSION_US[1].fetch_add(us, Ordering::Relaxed);
     note_hitch_us(HITCH_GPU_WAIT, us);
+    if us >= SLOW_RENDER_WAIT_US && hitch_tracking() {
+        let reason = match why {
+            WHY_SYNC => "synchronous submit or drain",
+            WHY_VALUE => "title value wait",
+            WHY_STALE => "stale tracked resource",
+            WHY_READ => "title memory read",
+            WHY_RUN => "ordered submit",
+            WHY_MOST => "flight limit",
+            WHY_FENCE => "title fence wait",
+            _ => "other",
+        };
+        tracing::warn!(frame_token = crate::frame::current(), reason, wait_us = us,
+            submitted = STARTED.load(Ordering::Relaxed), finished = finished(),
+            "slow GPU wait: relay landing");
+    }
 }
 
 /// What the thread that lands flights fetches card copies' pieces with
@@ -7852,18 +7909,23 @@ fn declared_writes(runs: &[&HostList]) -> Vec<Declared> {
 /// ([`late`]) did not, at any stage: the flights' lists were settled
 /// without it, so the title read a buffer nobody wrote, as before read-backs
 /// were made (the exposure metering's two small float targets, every frame).
-fn read_backs(list: &HostList) {
+fn read_backs(list: &HostList, synchronous: bool) {
     #[cfg(feature = "replay")]
     crate::sharpen::replay::record::land(list);
     // Diagnostics: the constants the list read in the heap view, against
     // what they held at its submission.
     #[cfg(feature = "diagnostics")]
     list.deferred().heap_constants.compare();
-    let texture_backs = std::mem::take(&mut list.deferred().texture_backs);
+    let (texture_backs, readback_backs) = {
+        let mut deferred = list.deferred();
+        if synchronous && (!deferred.texture_backs.is_empty() || !deferred.readback_backs.is_empty() || !deferred.backs.is_empty()) {
+            note_hitch_work(HitchWork::SynchronousReadbackList, 1);
+        }
+        (std::mem::take(&mut deferred.texture_backs), std::mem::take(&mut deferred.readback_backs))
+    };
     if !texture_backs.is_empty() {
         crate::copyback::ran(texture_backs);
     }
-    let readback_backs = std::mem::take(&mut list.deferred().readback_backs);
     if !readback_backs.is_empty() {
         crate::copyback::readbacks::land(readback_backs);
     }
@@ -8894,6 +8956,7 @@ impl Host {
             fail(format_args!("a host queue could not be told to wait for the copy queue ({e})"));
         }
         COPY_WAITS[1].fetch_add(1, Ordering::Relaxed);
+        note_hitch_work(HitchWork::CopyQueueWait, 1);
         crate::cardzones::behind_copy(queue, value);
         #[cfg(feature = "genesis-v")]
         {
@@ -10689,7 +10752,7 @@ impl Host {
                     last = flight.number;
                     for (run, &i) in flight.order.iter().enumerate() {
                         crate::cardzones::layers_landed(&mut flight.layers, run, flight.sent_at);
-                        read_backs(flight.lists[i].host());
+                        read_backs(flight.lists[i].host(), false);
                         crate::cardzones::landed(flight.queue, flight.lists[i].host(), flight.sent_at);
                     }
                     crate::cardzones::layers_landed(&mut flight.layers, usize::MAX, flight.sent_at);
@@ -12331,6 +12394,7 @@ impl Host {
         #[cfg(not(feature = "diagnostics"))]
         let groups = [&lists[..]];
         crate::submitzones::to(crate::submitzones::Place::Sync);
+        note_hitch_work(HitchWork::SynchronousSubmission, 1);
         submitting(2, runs.len());
         crate::vmcalls::set(crate::vmcalls::Phase::Card);
         // Behind every copy the copy queue was sent so far, as above.
@@ -12453,6 +12517,11 @@ impl Host {
         SUBMISSION_US[1].fetch_add(gpu_us, Ordering::Relaxed);
         note_hitch_us(HITCH_PREP, prep_us);
         note_hitch_us(HITCH_GPU_WAIT, gpu_us);
+        if gpu_us >= SLOW_RENDER_WAIT_US && hitch_tracking() {
+            tracing::warn!(frame_token = crate::frame::current(), submission = this_submission,
+                lists = runs.len(), wait_us = gpu_us, declared_write_groups = back.len(),
+                card_readback = card.is_some(), "slow GPU wait: synchronous submission");
+        }
         #[cfg(feature = "diagnostics")]
         crate::copystat::card_waited(gpu.as_micros() as u64, || {
             let pipelines: std::collections::BTreeSet<String> = runs
@@ -12518,7 +12587,7 @@ impl Host {
         for list in runs {
             // Read backs first: a value written at the bottom of the pipe
             // may be what tells the title that they are there.
-            read_backs(list);
+            read_backs(list, true);
             for &(at, what, bytes) in &list.deferred().writes {
                 what.write(at as *mut u8, bytes);
             }
@@ -14119,7 +14188,7 @@ impl HostList {
 
     #[cfg(test)]
     pub(crate) fn land_readbacks_for_test(&self) {
-        read_backs(self);
+        read_backs(self, false);
     }
 
     /// Stores `what` (`bytes` of it) at `dst` once the list has run.
@@ -16025,10 +16094,13 @@ impl Meter {
         let h_us = HITCH_US.each_ref().map(|c| c.swap(0, Ordering::Relaxed));
         #[cfg(feature = "diagnostics")]
         let fence_waits = crate::fence::waits::drain();
+        let [pso_compiles, blas_recorded, tlas_recorded, synchronous_submissions, synchronous_readback_lists, copy_queue_waits] =
+            HITCH_WORK.each_ref().map(|counter| counter.swap(0, Ordering::Relaxed));
+        let [gpu_wait_max_us, thin_wait_max_us] = HITCH_WAIT_MAX.each_ref().map(|c| c.swap(0, Ordering::Relaxed));
         let drawn_now = crate::draw::drawn();
         let frame_draws = drawn_now.saturating_sub(HITCH_DRAWN_PREV.swap(drawn_now, Ordering::Relaxed));
         let thresh = hitch_threshold_us();
-        let [copies, back] = if thresh != 0 {
+        let [copies, back] = if hitch_tracking() {
             [
                 self.prep_copies.sample(PREPARING.each_ref().map(|v| v.load(Ordering::Relaxed))),
                 self.back_copies.sample(COPY_BACK.each_ref().map(|v| v.load(Ordering::Relaxed))),
@@ -16039,7 +16111,9 @@ impl Meter {
         if let Some(before) = self.presented.replace(now) {
             let dt_us = (now - before).as_micros().min(u128::from(u32::MAX)) as u32;
             self.intervals.push(dt_us);
-            if thresh > 0 && u64::from(dt_us) >= thresh && !crate::pipeline::startup_active() {
+            let long_wait = gpu_wait_max_us >= SLOW_RENDER_WAIT_US || thin_wait_max_us >= SLOW_RENDER_WAIT_US;
+            let hitch = thresh > 0 && u64::from(dt_us) >= thresh && !crate::pipeline::startup_active();
+            if hitch || long_wait {
                 // Samples overlap across workers and nested waits. They
                 // cannot be summed or subtracted from wall-clock time.
                 tracing::warn!(
@@ -16058,9 +16132,15 @@ impl Meter {
                     copies_mb = format_args!("{:.2}", copies[1] as f64 / 1e6),
                     copyback_ms = format_args!("{:.1}", back[0] as f64 / 1e3),
                     copyback_mb = format_args!("{:.2}", back[1] as f64 / 1e6),
+                    gpu_wait_max_us, thin_wait_max_us,
+                    pso_compiles, blas_recorded, tlas_recorded, synchronous_submissions,
+                    synchronous_readback_lists, copy_queue_waits,
+                    frame_token = crate::frame::current(),
+                    hitch, long_wait,
                     draws = frame_draws,
                     making = crate::pipeline::making(),
-                    "hitch: frame interval exceeded threshold"
+                    "{}",
+                    if hitch { "hitch: frame interval exceeded threshold" } else { "slow wait: activity since last Present" }
                 );
                 #[cfg(feature = "diagnostics")]
                 if let Some([(title_count, title_us), (null_count, null_us)]) = fence_waits {

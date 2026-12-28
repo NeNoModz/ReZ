@@ -1803,6 +1803,10 @@ pub(crate) fn submitted(lists: &[This]) -> Vec<This> {
     out.truncate(written);
     let total_us = thin_t0.elapsed().as_micros() as u64;
     crate::host::note_hitch_us(crate::host::HITCH_THIN_WAIT, total_us);
+    if crate::host::hitch_tracking() && total_us >= crate::host::SLOW_RENDER_WAIT_US {
+        tracing::warn!(frame_token = crate::frame::current(), total_us, incomplete, lists = lists.len(),
+            "slow command translation: submit thread waited for recorded lists");
+    }
     if threshold != 0 && total_us >= threshold {
         tracing::info!(
             total_us, closed_us, inline_us, sleep_us, inline_lists, waits, incomplete,
