@@ -125,6 +125,7 @@ pub const F10_OPTIONS: &[Option10] = &[
     row("detail", "upscaler_mip_bias", Need::Any, &["off", "auto-soft", "-0.5", "-1"]),
     row("detail", "lod_scale", Need::Any, DETAIL),
     row("rt", "ray_tracing", Need::RayTracing, &["off", "lite", "full"]),
+    row("rt", "global_illumination_quality", Need::RayTracing, LEVELS),
     row("rt", "rt_directional_shadows", Need::RayTracing, LEVELS),
     row("rt", "rt_local_shadows", Need::RayTracing, LEVELS),
     row("effects", "motion_blur", Need::Any, OFF_ON),

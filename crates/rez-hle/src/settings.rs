@@ -1819,6 +1819,7 @@ mod tests {
         ("lod_scale", "0.5 0.75 1 1.5 2 4"),
         ("tex_lod_scale_global", "0.5 0.75 1 1.5 2 4"),
         ("ray_tracing", "off lite full"),
+        ("global_illumination_quality", "low medium high ultra"),
         ("rt_directional_shadows", "low medium high ultra"),
         ("rt_local_shadows", "low medium high ultra"),
         ("motion_blur", "off on"),

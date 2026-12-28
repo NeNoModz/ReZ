@@ -1537,7 +1537,7 @@ pub const SETTINGS: &[Setting] = &[
     pad("pad_left", "Gamepad d-pad left", 12),
     pad("pad_right", "Gamepad d-pad right", 13),
     untested("directional_shadow_quality", "Sun shadow quality", "Quality of the sun's shadows.", 0x4a0, Kind::I32, QUALITY, When::Reset),
-    on_page(Page::RayTracing, "global_illumination_quality", "Global illumination quality", "Ultra requests full-resolution reflections and can raise GPU time and VRAM use.", 0x4a8, Kind::I32, QUALITY, When::Start("the title allocates lighting and reflection targets")),
+    on_page(Page::RayTracing, "global_illumination_quality", "Global illumination and reflections", "High traces reflections at half width and height and reconstructs them at render resolution. Ultra traces reflections at full render resolution. This also sets global illumination quality.", 0x4a8, Kind::I32, QUALITY, When::Start("the title allocates lighting and reflection targets")),
     untested("lighting_quality", "Lighting quality", "Quality of the lighting.", 0x4b4, Kind::I32, QUALITY, When::Now),
     untested("local_shadow_quality", "Local shadow quality", "Quality of the shadows of local lights.", 0x4b8, Kind::I32, QUALITY, When::Reset),
     on_page(Page::RayTracing, "mirror_quality", "Mirror quality", "Quality of mirror reflections.", 0x4bc, Kind::I32, QUALITY, When::Reset),

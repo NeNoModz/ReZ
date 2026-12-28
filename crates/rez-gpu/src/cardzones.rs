@@ -345,11 +345,16 @@ pub(crate) fn phase(list: &HostList, p: &crate::pipeline::host::HostPipeline) ->
     let label = if phase == Some("phase 1: lighting") {
         match shader {
             Some("Deferred gather") => Some("Lighting: Deferred gather"),
-            Some("Shadow ray tiles") => Some("Lighting: RT shadow trace"),
-            Some("Checkerboard shadow rays") => Some("Lighting: Checkerboard shadow trace"),
+            Some("Full-rate shadow rays") => Some("Lighting: Shadow rays (full)"),
+            Some("Half-rate shadow rays") => Some("Lighting: Shadow rays (half)"),
+            Some("Quarter-rate shadow rays") => Some("Lighting: Shadow rays (quarter)"),
+            Some("Eighth-rate shadow rays") => Some("Lighting: Shadow rays (eighth)"),
+            Some("Checkerboard shadow rays") => Some("Lighting: Shadow rays (checkerboard)"),
             Some("Temporal RT shadows" | "Shadow denoise") => Some("Lighting: RT shadow denoise"),
             Some("Cascade shadow resolve") => Some("Lighting: Cascade shadow resolve"),
             Some("RT V-buffer trace") => Some("Lighting: RT reflection trace"),
+            Some("Reflection temporal resolve") => Some("Lighting: Reflection temporal resolve"),
+            Some("Reflection spatial filter") => Some("Lighting: Reflection spatial filter"),
             Some("GI probe activation") => Some("Lighting: GI probe activation"),
             Some("GI gather opaque" | "GI gather translucent") => Some("Lighting: GI gather"),
             Some("GI probe trace") => Some("Lighting: GI probe trace"),
